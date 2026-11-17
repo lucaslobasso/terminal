@@ -1,0 +1,178 @@
+# Reel
+
+A lightweight, self-hosted alternative to Plex for series, anime and movies. Reel is a small app for the browser and for Samsung TVs. It plays what your Jellyfin server already holds, with a calm interface, smart intro skipping and sensible anime defaults. "Reel" is a working name.
+
+- **For people who run their own media.** You own a NAS or a PC, you are comfortable with Docker, and the Plex and Jellyfin TV clients feel heavy to you.
+- **Plays the file as it is.** Direct play whenever the device can, a repackage or an audio-only conversion when it cannot. Reel builds no video transcoder of its own.
+- **Skips intros once, everywhere.** Mark the intro in one episode and Reel finds it in the rest of the season.
+- **Made for anime.** Japanese audio with English subtitles by default, styled subtitles in the browser, specials after the seasons.
+
+> **Status: early version (v0.1.0).** Unit tests cover the logic. The Tizen app builds and passes an automated Chromium 63 compatibility check, but it has not been run on a real TV yet. The Docker image has not been built yet. See [Status and limits](#status-and-limits).
+
+**[Features](#features) · [How it works](#how-it-works) · [Requirements](#requirements) · [Quick start](#quick-start) · [TV app](#install-on-a-samsung-tv) · [Using it](#using-it) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits) · [Roadmap](#roadmap)**
+
+## Features
+
+- **Two shells, one codebase.** A web app and a Samsung Tizen 5.0+ TV app, both written in TypeScript with Preact.
+- **Smart skip.** For each episode, in order: a mark made for that episode, then ranges Jellyfin already knows (media segments), then chapters named OP, Intro, ED or Credits, then the season template fitted to that episode's chapters. An intro that starts after a cold open is still found.
+- **Subtitles.** The browser renders ASS subtitles fully styled with libass (through JASSUB). On the TV, ASS is shown as clean plain-text dialogue; signs, karaoke and drawings are dropped, because 2019 TV chips are too slow for libass. Image subtitles (PGS, VobSub) are burned in by the server.
+- **Per-library audio and subtitle language.** For example Japanese audio and English subtitles for your anime library. A track you pick by hand is remembered per series.
+- **Specials** are listed after the regular seasons.
+- **Jellyfin sign-in.** Profile tiles (a user without a password signs in with one press), a Quick Connect code on the TV, or name and password.
+- **Works with or without the companion.** Without it the app connects straight to a Jellyfin address. Skip marks and preferences then stay on that device.
+
+### Out of scope
+
+Music, photos, live TV, plugins, cloud accounts and remote access. For remote access, use your own VPN or reverse proxy.
+
+## How it works
+
+```
+ Samsung TV app ──┐
+                  ├──> MediaApi ──> Jellyfin adapter ──> Jellyfin 10.10+
+ Web app ─────────┘      (own interface)                     │
+        │                                                    │
+        │  skip marks, audio/subtitle preferences            │
+        └──────────> Reel companion (SQLite)                 │
+                                                             │
+ Video streams go straight from Jellyfin to the device <─────┘
+```
+
+- **MediaApi.** The app never talks to Jellyfin directly. It talks to its own small, backend-neutral interface in [`client/src/api/types.ts`](client/src/api/types.ts). Today the only implementation is a Jellyfin adapter.
+- **Companion.** A tiny .NET 11 Native AOT minimal API with SQLite. It serves the web app and stores what Jellyfin has no place for: skip marks and per-library audio and subtitle preferences. Port 7335 by default. Video never passes through it.
+- **Playback.** The client sends Jellyfin a profile of what the device can play. Jellyfin direct plays, remuxes (repackages without re-encoding) or converts only the audio when it can. If a file's video cannot be decoded on the device, Jellyfin's transcoder takes over and the player shows a "Transcoding" badge.
+- **Later.** The plan is to replace Jellyfin with Reel's own lightweight server that implements the same `MediaApi`, without rewriting the app. The companion is the seed of that server.
+
+## Requirements
+
+- Jellyfin 10.10 or newer, reachable from your devices. Tested end to end only against Jellyfin 12.4.0.
+- Docker with Compose, for the companion. You can also run the companion with the .NET 11 SDK (see [Development](#development)).
+- For the TV app: a Samsung TV with Tizen 5.0 or newer (2019 models and later), Developer Mode, and Tizen Studio on a PC.
+- A modern browser for the web app.
+
+## Quick start
+
+Run these from the `docker/` folder.
+
+```bash
+cd docker
+cp .env.example .env      # then edit .env
+docker compose up -d --build
+```
+
+Open `http://<your-host>:7335` in a browser. The first sign-in asks for the address of the Reel companion; it finds Jellyfin through it.
+
+Settings in `docker/.env`:
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `JELLYFIN_URL` | yes | Jellyfin address **as other devices on your network reach it**, for example `http://192.168.1.10:8096`. It is handed to the TV and web clients, so it must not be `localhost` or `127.0.0.1`. |
+| `JELLYFIN_INTERNAL_URL` | no | Address Reel itself uses to reach Jellyfin, for example `http://jellyfin:8096` inside the compose network. Defaults to `JELLYFIN_URL`. |
+| `MEDIA_PATH` | only with the `jellyfin` profile | Host folder with your media, mounted read-only into the bundled Jellyfin. |
+
+The image fixes `REEL_PORT=7335`, `REEL_DATA=/data` and `REEL_WEB=/app/wwwroot`. The compose file keeps the SQLite data in `docker/data/`. Do not commit `.env` or that folder.
+
+**No Jellyfin yet?** The compose file has an optional Jellyfin service, behind the `jellyfin` profile:
+
+```bash
+docker compose --profile jellyfin up -d --build
+```
+
+Jellyfin then listens on port 8096. Set `JELLYFIN_URL` to `http://<your-host>:8096` and `MEDIA_PATH` to your media folder, then finish Jellyfin's setup wizard and add your libraries.
+
+## Install on a Samsung TV
+
+Reel is not in the Samsung store. A TV needs Developer Mode and a sideloaded package. The short version:
+
+```bash
+cd client
+npm install
+npm run package:tizen -- --profile MyProfile --install 192.168.1.50 --run
+```
+
+Setup (Tizen Studio, certificate, Developer Mode), options and notes are in [`client/shells/tizen/README.md`](client/shells/tizen/README.md). On first start, enter the address of your companion, for example `192.168.1.10:7335`.
+
+This has not been tried on a real TV yet. Expect rough edges and please report them.
+
+## Using it
+
+**Remote keys**
+
+| Key | Action |
+| --- | --- |
+| Arrows | Move focus |
+| Enter | Select |
+| Back | Go back (leaves the app from the first screen) |
+| Play / Pause | Play or pause |
+| Rewind / Fast forward | Jump 30 seconds back or forward |
+| Previous / Next | Previous or next episode |
+
+In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back.
+
+**Mark an intro or credits**
+
+1. Open any episode and start playback.
+2. At the start of the intro, choose **Mark intro**. The button changes to **Intro ends here**.
+3. At the end of the intro, choose **Intro ends here**. Back cancels.
+4. If the season already has a mark, Reel asks whether to save it for **This episode only** or the **Whole season**.
+
+Credits work the same way with **Mark credits** and **Credits end here**. The intro is measured from the start of the episode and the credits from its end, so the same mark fits episodes of different lengths. A **Skip** button then appears in the other episodes.
+
+**Audio and subtitle language per library**
+
+Open a library and use the **Audio** and **Subtitles** buttons in its toolbar to cycle through the options. The choice is saved per library. With the companion it is shared by all your devices.
+
+## Development
+
+Client (Node.js, in `client/`):
+
+```bash
+npm install
+npm run dev            # Vite dev server on http://localhost:5173
+npm test               # unit tests (Vitest)
+npm run typecheck      # tsc --noEmit
+npm run build          # type check and web build into dist/
+npm run build:tizen    # TV build into dist-tizen/app/, with a compatibility guard
+npm run package:tizen  # build, then sign into dist-tizen/Reel.wgt
+```
+
+Companion (.NET 11 SDK, in `server/`):
+
+```bash
+dotnet test
+JELLYFIN_URL=http://192.168.1.10:8096 dotnet run --project Reel.Server    # PowerShell: $env:JELLYFIN_URL = "..."
+```
+
+`server/nuget.config` pins package restore to nuget.org. Without `REEL_WEB` pointing at a built client (`client/dist`), the companion serves only its API. To publish the Native AOT binary you also need a C++ toolchain. The `docker/Dockerfile` does the whole build, including the web client.
+
+[`CLAUDE.md`](CLAUDE.md) lists the conventions and the Tizen 5.0 constraints that the code follows.
+
+## Project layout
+
+```
+client/                 TypeScript + Preact + Vite
+  src/api/              MediaApi (types.ts), Jellyfin adapter, companion client
+  src/player/           playback, subtitles, track choice, smart skip
+  src/ui/               app shell, focus navigation, screens
+  shells/tizen/         Samsung TV packaging (own README)
+server/
+  Reel.Server/          the companion (.NET 11 Native AOT, SQLite)
+  Reel.Server.Tests/    API tests
+docker/                 Dockerfile, compose.yaml, .env.example
+```
+
+## Status and limits
+
+- **Early version, v0.1.0.** Unit tests cover the logic.
+- **Not run on a real TV.** The Tizen app builds and passes an automated Chromium 63 check (Chromium 63 is the engine of Tizen 5.0). The TV player (`webapis.avplay`) is untested on hardware.
+- **Docker image not built yet.** The Dockerfile and compose file are written but unverified.
+- **Not in the Samsung store.** TVs need Developer Mode sideloading, and the certificate expires.
+- **Samsung TVs since 2018 do not decode DTS or TrueHD.** The server converts that audio.
+- **10-bit H.264 and, on 2019 TVs, AV1** need the server's video transcode.
+- **ASS on the TV is plain text.** Signs, karaoke and drawings are dropped.
+
+## Roadmap
+
+- Reel's own lightweight server behind the same `MediaApi`, replacing Jellyfin.
+- Validation on real Samsung TVs.
+- A Samsung store release.

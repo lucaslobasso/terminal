@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { probeCompanion } from '../../api/companion'
-import { login, publicUsers, quickConnectPoll, quickConnectStart, serverName } from '../../api/jellyfin'
+import { login, publicUsers, quickConnectPoll, quickConnectStart, serverName, WrongPasswordError } from '../../api/jellyfin'
 import type { PublicUser, QuickConnect, Session } from '../../api/jellyfin'
 import { isTizen } from '../../platform'
 import { loadLastAddress, saveLastAddress } from '../../store'
@@ -146,6 +146,26 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
     }
   }
 
+  /** A profile press: profiles without a password sign straight in, the rest are asked for one. */
+  const pickProfile = async (name: string) => {
+    if (busy || !server) return
+    setUser(name)
+    setBusy(true)
+    setError('')
+    try {
+      const session = await login(server.url, clientInfo(), name, '')
+      finish(session)
+    } catch (e) {
+      if (!alive.current) return
+      if (e instanceof WrongPasswordError) {
+        go('password')
+      } else {
+        setError(errorText(e))
+        setBusy(false)
+      }
+    }
+  }
+
   // Quick Connect: wait for the code to be approved on another device.
   useEffect(() => {
     if (step !== 'users' || !qc || !server) return
@@ -231,11 +251,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
                 data-f=""
                 data-f-first={i === 0 ? '' : undefined}
                 tabIndex={-1}
-                onClick={() => {
-                  setUser(u.name)
-                  if (u.hasPassword) go('password')
-                  else signIn(u.name, '')
-                }}
+                onClick={() => pickProfile(u.name)}
               >
                 <span class="profile-avatar">{u.name.charAt(0).toUpperCase()}</span>
                 <span class="profile-name">{u.name}</span>

@@ -120,13 +120,27 @@ function onKeyDown(e: KeyboardEvent): void {
 export function ScreenFrame(props: { active: boolean; class?: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
   const last = useRef<HTMLElement | null>(null)
+  // Remembered as it happens: once the screen is hidden the browser has already moved the
+  // focus away, so it cannot be read on the way out.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target as HTMLElement
+      const holder = t && t.closest ? (t.closest('[data-f]') as HTMLElement | null) : null
+      if (holder) last.current = holder
+    }
+    el.addEventListener('focusin', onFocusIn)
+    return () => el.removeEventListener('focusin', onFocusIn)
+  }, [])
   useEffect(() => {
     const el = ref.current
     if (!props.active || !el) return
     pushScope(el)
     if (!(last.current && el.contains(last.current) && focusEl(last.current))) ensureFocus()
     return () => {
-      last.current = focused()
+      const f = focused()
+      if (f) last.current = f
       popScope(el)
     }
   }, [props.active])

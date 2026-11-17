@@ -671,6 +671,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     }
     // This episode uses exactly what was marked, even where the server has its own range.
     const own = Object.assign({}, m.skipData.item)
+    // A mark saved earlier for this episode alone would win over the new one next time.
+    if (own[kind]) saving = saving.then(() => extras.saveItemMark(it.id, kind, range))
     own[kind] = range
     setSkipDataM({ season, item: own })
     saving.then(

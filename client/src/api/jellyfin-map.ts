@@ -244,7 +244,11 @@ export function toDeviceProfile(caps: DeviceCaps): Dto {
   }
 }
 
-export function playbackInfoBody(userId: string, caps: DeviceCaps, req: PlaybackRequest): Dto {
+/**
+ * `mediaSourceId` should be passed whenever it is known: without it Jellyfin (seen in 12.4)
+ * replaces the requested audio/subtitle indices with the user's remembered selection.
+ */
+export function playbackInfoBody(userId: string, caps: DeviceCaps, req: PlaybackRequest, mediaSourceId?: string): Dto {
   const body: Dto = {
     UserId: userId,
     DeviceProfile: toDeviceProfile(caps),
@@ -259,6 +263,7 @@ export function playbackInfoBody(userId: string, caps: DeviceCaps, req: Playback
     AutoOpenLiveStream: false,
   }
   if (req.audioIndex != null) body.AudioStreamIndex = req.audioIndex
+  if (mediaSourceId) body.MediaSourceId = mediaSourceId
   return body
 }
 

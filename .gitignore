@@ -8,5 +8,6 @@ obj/
 *.db-shm
 *.db-wal
 .env
+docker/data/
 .claude/worktrees/
 .vs/

@@ -94,7 +94,7 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 0 0 0.2rem var(--focus);
   transform: scale(1.05);
 }
-.btn[disabled] { opacity: 0.6; cursor: default; }
+.btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 
 .field {
   display: flex;

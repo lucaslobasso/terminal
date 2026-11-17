@@ -68,9 +68,9 @@ object.video-surface { background: transparent; }
 .subs-top { top: 4rem; }
 .subs-bottom { bottom: 5rem; transition: transform 150ms ease-out; }
 
-/* Make room for the controls instead of hiding lines behind them. */
-.osd-full .subs-bottom { transform: translateY(-13rem); }
-.osd-compact .subs-bottom { transform: translateY(-5rem); }
+/* Make room for the controls instead of hiding lines behind them. The compact bar sits as
+   high as the full one (the hidden buttons keep their space), so both lift the same. */
+.osd-full .subs-bottom, .osd-compact .subs-bottom { transform: translateY(-13rem); }
 
 .sub-cue {
   display: block;
@@ -277,10 +277,9 @@ object.video-surface { background: transparent; }
   transition: transform 150ms ease-out;
 }
 
-.osd-full .skip-btn, .osd-full .next-card { transform: translateY(-13rem); }
-.osd-compact .skip-btn, .osd-compact .next-card { transform: translateY(-5rem); }
-.osd-full .skip-btn:focus { transform: translateY(-13rem) scale(1.08); }
-.osd-compact .skip-btn:focus { transform: translateY(-5rem) scale(1.08); }
+.osd-full .skip-btn, .osd-full .next-card,
+.osd-compact .skip-btn, .osd-compact .next-card { transform: translateY(-13rem); }
+.osd-full .skip-btn:focus, .osd-compact .skip-btn:focus { transform: translateY(-13rem) scale(1.08); }
 
 .skip-btn {
   padding: 1.1rem 2.2rem;

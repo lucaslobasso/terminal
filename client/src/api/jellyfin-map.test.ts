@@ -290,6 +290,11 @@ describe('playbackInfoBody', () => {
     expect(playbackInfoBody('u1', caps, { audioIndex: 0 }).AudioStreamIndex).toBe(0)
     expect(playbackInfoBody('u1', caps, {}).DeviceProfile.Name).toBe('Reel')
   })
+
+  it('names the media source when known, so the requested tracks are kept', () => {
+    expect('MediaSourceId' in playbackInfoBody('u1', caps, { audioIndex: 2 })).toBe(false)
+    expect(playbackInfoBody('u1', caps, { audioIndex: 2 }, 'ms1')).toMatchObject({ MediaSourceId: 'ms1', AudioStreamIndex: 2 })
+  })
 })
 
 describe('buildPlan', () => {

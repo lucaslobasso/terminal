@@ -90,6 +90,8 @@ export async function serverName(base: string, client: ClientInfo): Promise<stri
 
 export async function publicUsers(base: string, client: ClientInfo): Promise<PublicUser[]> {
   const list: Dto[] = (await request(base, client, undefined, 'GET', '/Users/Public')) || []
+  // Newer Jellyfin (seen in 12.4) reports HasPassword=true for every user here, so it is only a hint:
+  // Connect tries an empty password first either way.
   return list.map((u) => ({ id: u.Id, name: u.Name, hasPassword: !!u.HasPassword }))
 }
 
@@ -97,12 +99,18 @@ function toSession(base: string, r: Dto): Session {
   return { serverUrl: base, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name }
 }
 
+export class WrongPasswordError extends Error {
+  constructor() {
+    super('Wrong name or password')
+  }
+}
+
 export async function login(base: string, client: ClientInfo, name: string, password: string): Promise<Session> {
   try {
     const r = await request(base, client, undefined, 'POST', '/Users/AuthenticateByName', { Username: name, Pw: password })
     return toSession(base, r)
   } catch (e) {
-    if (e instanceof HttpError && (e.status === 401 || e.status === 403)) throw new Error('Wrong name or password')
+    if (e instanceof HttpError && (e.status === 401 || e.status === 403)) throw new WrongPasswordError()
     throw e
   }
 }
@@ -165,7 +173,11 @@ export class JellyfinAdapter implements MediaApi {
     }
   }
 
-  private get(path: string): Promise<Dto> {
+  /** The last stop report; reads wait for it so they see the saved resume point. */
+  private stopping: Promise<void> = Promise.resolve()
+
+  private async get(path: string): Promise<Dto> {
+    await this.stopping
     return this.call('GET', path)
   }
 
@@ -273,10 +285,15 @@ export class JellyfinAdapter implements MediaApi {
     }
   }
 
+  /** Media source of each item played so far, so later requests can name it. */
+  private sources: { [itemId: string]: string } = {}
+
   async playback(itemId: string, caps: DeviceCaps, req: PlaybackRequest): Promise<PlaybackPlan> {
     const info = await this.call('POST', '/Items/' + itemId + '/PlaybackInfo?' + this.uid,
-      playbackInfoBody(this.s.userId, caps, req))
-    return buildPlan(itemId, info, this.s.serverUrl, this.s.token, caps, req)
+      playbackInfoBody(this.s.userId, caps, req, this.sources[itemId]))
+    const plan = buildPlan(itemId, info, this.s.serverUrl, this.s.token, caps, req)
+    this.sources[itemId] = plan.mediaSourceId
+    return plan
   }
 
   subtitleUrl(plan: PlaybackPlan, track: SubtitleTrack, format: 'ass' | 'json'): string {
@@ -307,6 +324,7 @@ export class JellyfinAdapter implements MediaApi {
   }
 
   reportStop(plan: PlaybackPlan, state: PlaybackState): Promise<void> {
-    return this.report('/Sessions/Playing/Stopped', plan, state)
+    this.stopping = this.report('/Sessions/Playing/Stopped', plan, state)
+    return this.stopping
   }
 }

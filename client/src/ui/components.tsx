@@ -106,7 +106,8 @@ export function Button(props: {
       data-fk={props.fk}
       data-f-first={props.first ? '' : undefined}
       tabIndex={-1}
-      disabled={props.disabled}
+      // Not the `disabled` attribute: the browser would take the focus away from the button.
+      aria-disabled={props.disabled ? 'true' : undefined}
       onClick={() => { if (!props.disabled) props.onClick() }}
     >
       {props.children}
