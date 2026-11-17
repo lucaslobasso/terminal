@@ -1,0 +1,334 @@
+// Pure translation between Jellyfin's wire format and Reel's types. No network in here,
+// so all of it is unit tested against recorded responses.
+
+import type {
+  AudioTrack, DeviceCaps, ImageRef, Library, MediaItem, PlaybackPlan, PlaybackRequest,
+  Segment, SubtitleTrack,
+} from './types'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Dto = any
+
+const TICKS_PER_MS = 10000
+
+export function ticksToMs(ticks: number | undefined | null): number {
+  return ticks ? Math.round(ticks / TICKS_PER_MS) : 0
+}
+
+export function msToTicks(ms: number): number {
+  return Math.max(0, Math.round(ms)) * TICKS_PER_MS
+}
+
+function img(id: string | undefined, type: string, tag: string | undefined): ImageRef | undefined {
+  return id && tag ? id + '|' + type + '|' + tag : undefined
+}
+
+function first(list: string[] | undefined): string | undefined {
+  return list && list.length ? list[0] : undefined
+}
+
+export function mapItem(d: Dto): MediaItem {
+  const type: string = d.Type
+  const tags = d.ImageTags || {}
+  const kind =
+    type === 'Movie' ? 'movie'
+    : type === 'Series' ? 'series'
+    : type === 'Season' ? 'season'
+    : type === 'Episode' ? 'episode'
+    : 'other'
+
+  const item: MediaItem = { id: d.Id, kind, title: d.Name || '' }
+  if (d.ProductionYear) item.year = d.ProductionYear
+  if (d.Overview) item.overview = d.Overview
+  if (d.RunTimeTicks) item.durationMs = ticksToMs(d.RunTimeTicks)
+  if (d.CommunityRating) item.rating = d.CommunityRating
+  if (d.OfficialRating) item.officialRating = d.OfficialRating
+  if (d.Genres && d.Genres.length) item.genres = d.Genres
+
+  const parentBackdrop = img(d.ParentBackdropItemId, 'Backdrop', first(d.ParentBackdropImageTags))
+  const ownBackdrop = img(d.Id, 'Backdrop', first(d.BackdropImageTags))
+
+  if (kind === 'episode') {
+    item.seriesId = d.SeriesId
+    item.seriesTitle = d.SeriesName
+    item.seasonId = d.SeasonId
+    if (d.ParentIndexNumber != null) item.seasonNumber = d.ParentIndexNumber
+    if (d.IndexNumber != null) item.episodeNumber = d.IndexNumber
+    item.poster = img(d.SeriesId, 'Primary', d.SeriesPrimaryImageTag)
+    item.thumb = img(d.Id, 'Primary', tags.Primary)
+      || img(d.ParentThumbItemId, 'Thumb', d.ParentThumbImageTag)
+      || parentBackdrop
+    item.backdrop = parentBackdrop
+  } else if (kind === 'season') {
+    item.seriesId = d.SeriesId
+    item.seriesTitle = d.SeriesName
+    if (d.IndexNumber != null) item.seasonNumber = d.IndexNumber
+    item.poster = img(d.Id, 'Primary', tags.Primary) || img(d.SeriesId, 'Primary', d.SeriesPrimaryImageTag)
+    item.backdrop = parentBackdrop
+  } else {
+    item.poster = img(d.Id, 'Primary', tags.Primary)
+    item.thumb = img(d.Id, 'Thumb', tags.Thumb) || ownBackdrop
+    item.backdrop = ownBackdrop
+  }
+
+  const ud = d.UserData
+  if (ud) {
+    if (ud.Played) item.played = true
+    if (ud.UnplayedItemCount != null) item.unplayedCount = ud.UnplayedItemCount
+    if (ud.PlaybackPositionTicks) {
+      item.positionMs = ticksToMs(ud.PlaybackPositionTicks)
+      if (ud.PlayedPercentage) item.progress = ud.PlayedPercentage / 100
+      else if (item.durationMs) item.progress = item.positionMs / item.durationMs
+    }
+  }
+
+  if (d.Chapters && d.Chapters.length) {
+    item.chapters = d.Chapters.map((c: Dto) => ({ startMs: ticksToMs(c.StartPositionTicks), name: c.Name || '' }))
+  }
+  return item
+}
+
+/**
+ * The "latest" list mixes series with single new episodes. Reel shows the series either
+ * way, once.
+ */
+export function mapLatest(list: Dto[]): MediaItem[] {
+  const out: MediaItem[] = []
+  const seen: { [id: string]: boolean } = {}
+  for (const d of list) {
+    let item: MediaItem
+    if (d.Type === 'Episode' && d.SeriesId) {
+      item = { id: d.SeriesId, kind: 'series', title: d.SeriesName || d.Name || '' }
+      item.poster = img(d.SeriesId, 'Primary', d.SeriesPrimaryImageTag)
+    } else {
+      item = mapItem(d)
+    }
+    if (!seen[item.id]) {
+      seen[item.id] = true
+      out.push(item)
+    }
+  }
+  return out
+}
+
+/** Only video libraries. Music, books, playlists and live TV are out of scope. */
+export function mapLibraries(views: Dto[]): Library[] {
+  const out: Library[] = []
+  for (const v of views) {
+    const t: string | undefined = v.CollectionType
+    if (t === 'movies') out.push({ id: v.Id, title: v.Name, kind: 'movies' })
+    else if (t === 'tvshows') out.push({ id: v.Id, title: v.Name, kind: 'series' })
+    else if (!t || t === 'mixed' || t === 'homevideos') out.push({ id: v.Id, title: v.Name, kind: 'mixed' })
+  }
+  return out
+}
+
+/** Resume items first, then next-up episodes of series that are not already listed. */
+export function mergeContinueWatching(resume: MediaItem[], nextUp: MediaItem[]): MediaItem[] {
+  const seen: { [seriesOrId: string]: boolean } = {}
+  const out: MediaItem[] = []
+  for (const it of resume.concat(nextUp)) {
+    const key = it.seriesId || it.id
+    if (seen[key]) continue
+    seen[key] = true
+    out.push(it)
+  }
+  return out
+}
+
+/** Seasons in order, with specials (season 0) moved to the end. */
+export function orderSeasons(seasons: MediaItem[]): MediaItem[] {
+  const regular = seasons.filter((s) => s.seasonNumber !== 0)
+  const specials = seasons.filter((s) => s.seasonNumber === 0)
+  return regular.concat(specials)
+}
+
+const TEXT_SUBS = ['ass', 'ssa', 'srt', 'subrip', 'vtt', 'webvtt', 'mov_text', 'text', 'smi', 'sami', 'ttml', 'microdvd']
+
+export function mapAudio(streams: Dto[]): AudioTrack[] {
+  const out: AudioTrack[] = []
+  for (const s of streams) {
+    if (s.Type !== 'Audio') continue
+    out.push({
+      index: s.Index,
+      ordinal: out.length,
+      language: (s.Language || 'und').toLowerCase(),
+      label: s.DisplayTitle || s.Title || s.Language || 'Audio ' + (out.length + 1),
+      codec: (s.Codec || '').toLowerCase(),
+      isDefault: !!s.IsDefault,
+    })
+  }
+  return out
+}
+
+export function mapSubtitles(streams: Dto[]): SubtitleTrack[] {
+  const out: SubtitleTrack[] = []
+  for (const s of streams) {
+    if (s.Type !== 'Subtitle') continue
+    const codec = (s.Codec || '').toLowerCase()
+    const isText = s.IsTextSubtitleStream != null ? !!s.IsTextSubtitleStream : TEXT_SUBS.indexOf(codec) >= 0
+    out.push({
+      index: s.Index,
+      language: (s.Language || 'und').toLowerCase(),
+      label: s.DisplayTitle || s.Title || s.Language || 'Subtitle ' + (out.length + 1),
+      codec,
+      isText,
+      isAss: codec === 'ass' || codec === 'ssa',
+      isForced: !!s.IsForced,
+      isDefault: !!s.IsDefault,
+    })
+  }
+  return out
+}
+
+export function mapSegments(items: Dto[]): Segment[] {
+  const out: Segment[] = []
+  for (const s of items || []) {
+    const kind = s.Type === 'Intro' ? 'intro' : s.Type === 'Outro' ? 'credits' : null
+    if (kind) out.push({ kind, startMs: ticksToMs(s.StartTicks), endMs: ticksToMs(s.EndTicks) })
+  }
+  return out
+}
+
+function codecProfile(codec: string, conditions: [string, string, string][]): Dto {
+  return {
+    Type: 'Video',
+    Codec: codec,
+    Conditions: conditions.map((c) => ({ Condition: c[0], Property: c[1], Value: c[2], IsRequired: false })),
+  }
+}
+
+/** Describes the device to Jellyfin so it only converts what the device cannot play. */
+export function toDeviceProfile(caps: DeviceCaps): Dto {
+  const codecProfiles: Dto[] = [
+    codecProfile('h264', [
+      ['EqualsAny', 'VideoProfile', 'high|main|baseline|constrained baseline|constrained high'],
+      ['LessThanEqual', 'VideoBitDepth', '8'],
+      ['LessThanEqual', 'VideoLevel', '52'],
+    ]),
+    codecProfile('hevc', [
+      ['EqualsAny', 'VideoProfile', caps.hevc10bit ? 'main|main 10' : 'main'],
+      ['LessThanEqual', 'VideoBitDepth', caps.hevc10bit ? '10' : '8'],
+      ['EqualsAny', 'VideoRangeType', caps.videoRanges.join('|')],
+    ]),
+  ]
+  // Text subtitles are always drawn by the app, so the server never has to burn them in.
+  const subtitleProfiles = ['ass', 'ssa', 'srt', 'subrip', 'vtt', 'webvtt', 'mov_text', 'text']
+    .map((f) => ({ Format: f, Method: 'External' }))
+
+  return {
+    Name: 'Reel',
+    MaxStreamingBitrate: 200000000,
+    MaxStaticBitrate: 200000000,
+    MusicStreamingTranscodingBitrate: 384000,
+    DirectPlayProfiles: [{
+      Type: 'Video',
+      Container: caps.containers.join(','),
+      VideoCodec: caps.videoCodecs.join(','),
+      AudioCodec: caps.audioCodecs.join(','),
+    }],
+    TranscodingProfiles: [{
+      Type: 'Video',
+      Container: 'mp4',
+      Protocol: 'hls',
+      Context: 'Streaming',
+      VideoCodec: caps.hlsVideoCodecs.join(','),
+      AudioCodec: caps.hlsAudioCodecs.join(','),
+      MaxAudioChannels: String(caps.maxAudioChannels),
+      MinSegments: 1,
+      BreakOnNonKeyFrames: true,
+    }],
+    ContainerProfiles: [],
+    CodecProfiles: codecProfiles,
+    SubtitleProfiles: subtitleProfiles,
+  }
+}
+
+export function playbackInfoBody(userId: string, caps: DeviceCaps, req: PlaybackRequest): Dto {
+  const body: Dto = {
+    UserId: userId,
+    DeviceProfile: toDeviceProfile(caps),
+    MaxStreamingBitrate: 200000000,
+    // -1 means "none": without it Jellyfin burns in the file's default subtitle.
+    SubtitleStreamIndex: req.burnSubtitleIndex != null ? req.burnSubtitleIndex : -1,
+    EnableDirectPlay: !req.forceRemux,
+    EnableDirectStream: !req.forceRemux,
+    EnableTranscoding: true,
+    AllowVideoStreamCopy: true,
+    AllowAudioStreamCopy: true,
+    AutoOpenLiveStream: false,
+  }
+  if (req.audioIndex != null) body.AudioStreamIndex = req.audioIndex
+  return body
+}
+
+/** Reasons in a Jellyfin stream URL that mean the picture itself is being re-encoded. */
+function reencodesVideo(transcodingUrl: string): boolean {
+  const m = /[?&]TranscodeReasons=([^&]*)/i.exec(transcodingUrl)
+  if (!m) return false
+  const reasons = decodeURIComponent(m[1]).toLowerCase().split(',')
+  for (const r of reasons) {
+    if (r.indexOf('video') === 0 || r.indexOf('subtitle') === 0 || r.indexOf('containerbitrate') === 0
+      || r.indexOf('refframes') === 0 || r.indexOf('anamorphic') === 0 || r.indexOf('interlaced') === 0) {
+      return true
+    }
+  }
+  return false
+}
+
+const FONT_FILE = /\.(ttf|otf|ttc|woff2?)$/i
+
+export function buildPlan(
+  itemId: string, info: Dto, baseUrl: string, token: string, caps: DeviceCaps, req: PlaybackRequest,
+): PlaybackPlan {
+  const src = info.MediaSources && info.MediaSources[0]
+  if (!src) throw new Error(info.ErrorCode ? 'Cannot play this item: ' + info.ErrorCode : 'Nothing to play for this item')
+
+  const streams: Dto[] = src.MediaStreams || []
+  const audio = mapAudio(streams)
+  const subtitles = mapSubtitles(streams)
+  const key = 'ApiKey=' + encodeURIComponent(token)
+
+  let audioIndex = req.audioIndex != null ? req.audioIndex
+    : src.DefaultAudioStreamIndex != null ? src.DefaultAudioStreamIndex
+    : audio.length ? audio[0].index : -1
+
+  const canDirect = !req.forceRemux && (src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl))
+  let url: string
+  let hls = false
+  let method: PlaybackPlan['method']
+  if (canDirect) {
+    url = baseUrl + '/Videos/' + itemId + '/stream?static=true&mediaSourceId=' + encodeURIComponent(src.Id) + '&' + key
+    method = 'direct'
+    // A browser plays the first audio track of a raw file and offers no way to switch.
+    if (caps.firstAudioOnly && audio.length) audioIndex = audio[0].index
+  } else if (src.TranscodingUrl) {
+    url = baseUrl + src.TranscodingUrl
+    hls = true
+    method = reencodesVideo(src.TranscodingUrl) ? 'transcode' : 'remux'
+  } else {
+    throw new Error('This device cannot play this file and the server cannot convert it')
+  }
+
+  const fontUrls: string[] = []
+  for (const a of src.MediaAttachments || []) {
+    const isFont = (a.MimeType && /font|truetype|opentype/i.test(a.MimeType)) || (a.FileName && FONT_FILE.test(a.FileName))
+    if (isFont) fontUrls.push(baseUrl + '/Videos/' + itemId + '/' + src.Id + '/Attachments/' + a.Index + '?' + key)
+  }
+
+  return {
+    itemId,
+    mediaSourceId: src.Id,
+    sessionId: info.PlaySessionId || '',
+    url,
+    hls,
+    method,
+    durationMs: ticksToMs(src.RunTimeTicks),
+    audio,
+    subtitles,
+    audioIndex,
+    defaultSubtitleIndex: src.DefaultSubtitleStreamIndex != null ? src.DefaultSubtitleStreamIndex : -1,
+    burnedSubtitleIndex: req.burnSubtitleIndex != null ? req.burnSubtitleIndex : -1,
+    fontUrls,
+  }
+}

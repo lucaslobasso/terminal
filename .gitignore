@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-tizen/
+bin/
+obj/
+*.wgt
+*.db
+*.db-shm
+*.db-wal
+.env
+.claude/worktrees/
+.vs/

@@ -1,0 +1,312 @@
+// Jellyfin backend for MediaApi. Needs Jellyfin 10.10 or newer.
+
+import {
+  buildPlan, mapItem, mapLatest, mapLibraries, mapSegments, mergeContinueWatching, msToTicks,
+  orderSeasons, playbackInfoBody,
+} from './jellyfin-map'
+import type {
+  DeviceCaps, HomeData, ImageRef, MediaApi, MediaItem, Page, PlaybackPlan, PlaybackRequest,
+  PlaybackState, Segment, SortKey, SubtitleTrack,
+} from './types'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Dto = any
+
+export interface ClientInfo {
+  device: string
+  deviceId: string
+  version: string
+}
+
+export interface Session {
+  serverUrl: string
+  token: string
+  userId: string
+  userName: string
+}
+
+export interface PublicUser {
+  id: string
+  name: string
+  hasPassword: boolean
+}
+
+const TIMEOUT_MS = 15000
+
+export class HttpError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+function authHeader(c: ClientInfo, token?: string): string {
+  const clean = (s: string) => s.replace(/["\\,]/g, ' ')
+  let h = 'MediaBrowser Client="Reel", Device="' + clean(c.device) + '", DeviceId="' + clean(c.deviceId)
+    + '", Version="' + clean(c.version) + '"'
+  if (token) h += ', Token="' + token + '"'
+  return h
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('The server did not answer in time')), ms)
+    p.then((v) => { clearTimeout(t); resolve(v) }, (e) => { clearTimeout(t); reject(e) })
+  })
+}
+
+async function request(
+  base: string, client: ClientInfo, token: string | undefined, method: string, path: string, body?: unknown,
+): Promise<Dto> {
+  const headers: { [k: string]: string } = { Authorization: authHeader(client, token), Accept: 'application/json' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  let res: Response
+  try {
+    res = await withTimeout(fetch(base + path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }), TIMEOUT_MS)
+  } catch (e) {
+    throw new Error(e instanceof Error && /time/.test(e.message) ? e.message : 'Cannot reach the server')
+  }
+  if (!res.ok) {
+    const msg = res.status === 401 ? 'Signed out by the server' : 'Server error ' + res.status
+    throw new HttpError(res.status, msg)
+  }
+  if (res.status === 204) return null
+  const text = await res.text()
+  return text ? JSON.parse(text) : null
+}
+
+// ---- signing in --------------------------------------------------------------------
+
+export async function serverName(base: string, client: ClientInfo): Promise<string> {
+  const info = await request(base, client, undefined, 'GET', '/System/Info/Public')
+  if (!info || !info.Id) throw new Error('Not a Jellyfin server')
+  return info.ServerName || 'Jellyfin'
+}
+
+export async function publicUsers(base: string, client: ClientInfo): Promise<PublicUser[]> {
+  const list: Dto[] = (await request(base, client, undefined, 'GET', '/Users/Public')) || []
+  return list.map((u) => ({ id: u.Id, name: u.Name, hasPassword: !!u.HasPassword }))
+}
+
+function toSession(base: string, r: Dto): Session {
+  return { serverUrl: base, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name }
+}
+
+export async function login(base: string, client: ClientInfo, name: string, password: string): Promise<Session> {
+  try {
+    const r = await request(base, client, undefined, 'POST', '/Users/AuthenticateByName', { Username: name, Pw: password })
+    return toSession(base, r)
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 401 || e.status === 403)) throw new Error('Wrong name or password')
+    throw e
+  }
+}
+
+export interface QuickConnect {
+  code: string
+  secret: string
+}
+
+/** Starts a Quick Connect sign-in. Returns null when the server has it switched off. */
+export async function quickConnectStart(base: string, client: ClientInfo): Promise<QuickConnect | null> {
+  try {
+    const r = await request(base, client, undefined, 'POST', '/QuickConnect/Initiate')
+    return r && r.Code ? { code: r.Code, secret: r.Secret } : null
+  } catch (e) {
+    return null
+  }
+}
+
+/** Resolves to a session once the code was approved, or null while still waiting. */
+export async function quickConnectPoll(base: string, client: ClientInfo, qc: QuickConnect): Promise<Session | null> {
+  const r = await request(base, client, undefined, 'GET', '/QuickConnect/Connect?secret=' + encodeURIComponent(qc.secret))
+  if (!r || !r.Authenticated) return null
+  const auth = await request(base, client, undefined, 'POST', '/Users/AuthenticateWithQuickConnect', { Secret: qc.secret })
+  return toSession(base, auth)
+}
+
+// ---- the adapter -------------------------------------------------------------------
+
+const LIST_FIELDS = 'PrimaryImageAspectRatio'
+const IMAGES = 'enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1'
+
+const SORT: { [k in SortKey]: string } = {
+  name: 'sortBy=SortName&sortOrder=Ascending',
+  added: 'sortBy=DateCreated,SortName&sortOrder=Descending',
+  year: 'sortBy=ProductionYear,SortName&sortOrder=Descending',
+}
+
+export class JellyfinAdapter implements MediaApi {
+  private s: Session
+  private c: ClientInfo
+  /** Called when the server rejects the token, so the app can go back to sign-in. */
+  onSignedOut: () => void = () => undefined
+
+  constructor(session: Session, client: ClientInfo) {
+    this.s = session
+    this.c = client
+  }
+
+  get userName(): string {
+    return this.s.userName
+  }
+
+  private async call(method: string, path: string, body?: unknown): Promise<Dto> {
+    try {
+      return await request(this.s.serverUrl, this.c, this.s.token, method, path, body)
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 401) this.onSignedOut()
+      throw e
+    }
+  }
+
+  private get(path: string): Promise<Dto> {
+    return this.call('GET', path)
+  }
+
+  private get uid(): string {
+    return 'userId=' + this.s.userId
+  }
+
+  imageUrl(ref: ImageRef, width: number): string {
+    const p = ref.split('|')
+    return this.s.serverUrl + '/Items/' + p[0] + '/Images/' + p[1]
+      + '?fillWidth=' + Math.round(width) + '&quality=80&format=Webp&tag=' + p[2]
+  }
+
+  async home(): Promise<HomeData> {
+    const u = this.uid
+    const [views, resume, nextUp] = await Promise.all([
+      this.get('/UserViews?' + u),
+      this.get('/UserItems/Resume?' + u + '&limit=12&mediaTypes=Video&fields=' + LIST_FIELDS + '&' + IMAGES),
+      this.get('/Shows/NextUp?' + u + '&limit=12&enableResumable=false&fields=' + LIST_FIELDS + '&' + IMAGES),
+    ])
+    const libraries = mapLibraries(views.Items || [])
+    const latestLists: Dto[][] = await Promise.all(libraries.map((lib) =>
+      this.get('/Items/Latest?' + u + '&parentId=' + lib.id + '&limit=16&fields=' + LIST_FIELDS + '&' + IMAGES)
+        .catch(() => [])))
+    return {
+      continueWatching: mergeContinueWatching((resume.Items || []).map(mapItem), (nextUp.Items || []).map(mapItem)),
+      libraries,
+      latest: libraries
+        .map((library, i) => ({ library, items: mapLatest(latestLists[i] || []) }))
+        .filter((l) => l.items.length > 0),
+    }
+  }
+
+  async libraryItems(libraryId: string, start: number, limit: number, sort: SortKey): Promise<Page<MediaItem>> {
+    const r = await this.get('/Items?' + this.uid + '&parentId=' + libraryId
+      + '&recursive=true&includeItemTypes=Movie,Series&' + SORT[sort]
+      + '&startIndex=' + start + '&limit=' + limit
+      + '&fields=' + LIST_FIELDS + '&enableImageTypes=Primary&imageTypeLimit=1')
+    return { items: (r.Items || []).map(mapItem), total: r.TotalRecordCount || 0 }
+  }
+
+  async item(id: string): Promise<MediaItem> {
+    return mapItem(await this.get('/Items/' + id + '?' + this.uid))
+  }
+
+  async seasons(seriesId: string): Promise<MediaItem[]> {
+    const r = await this.get('/Shows/' + seriesId + '/Seasons?' + this.uid + '&fields=' + LIST_FIELDS)
+    return orderSeasons((r.Items || []).map(mapItem))
+  }
+
+  async episodes(seriesId: string, seasonId: string, start: number, limit: number): Promise<Page<MediaItem>> {
+    const r = await this.get('/Shows/' + seriesId + '/Episodes?' + this.uid + '&seasonId=' + seasonId
+      + '&startIndex=' + start + '&limit=' + limit + '&fields=Overview&' + IMAGES)
+    return { items: (r.Items || []).map(mapItem), total: r.TotalRecordCount || 0 }
+  }
+
+  async nextUp(seriesId: string): Promise<MediaItem | null> {
+    const r = await this.get('/Shows/NextUp?' + this.uid + '&seriesId=' + seriesId + '&limit=1&fields=' + LIST_FIELDS + '&' + IMAGES)
+    if (r.Items && r.Items.length) return mapItem(r.Items[0])
+    // Nothing watched yet: start at the first episode of the first regular season.
+    const seasons = await this.seasons(seriesId)
+    if (!seasons.length) return null
+    const page = await this.episodes(seriesId, seasons[0].id, 0, 1)
+    return page.items.length ? page.items[0] : null
+  }
+
+  async episodeAfter(episode: MediaItem): Promise<MediaItem | null> {
+    if (!episode.seriesId) return null
+    const r = await this.get('/Shows/' + episode.seriesId + '/Episodes?' + this.uid
+      + '&adjacentTo=' + episode.id + '&fields=' + LIST_FIELDS + '&' + IMAGES)
+    const items: Dto[] = r.Items || []
+    for (let i = 0; i < items.length - 1; i++) {
+      if (items[i].Id === episode.id) return mapItem(items[i + 1])
+    }
+    return null
+  }
+
+  async search(query: string): Promise<MediaItem[]> {
+    const r = await this.get('/Items?' + this.uid + '&searchTerm=' + encodeURIComponent(query)
+      + '&recursive=true&includeItemTypes=Movie,Series&limit=40&fields=' + LIST_FIELDS
+      + '&enableImageTypes=Primary&imageTypeLimit=1')
+    return (r.Items || []).map(mapItem)
+  }
+
+  async setPlayed(id: string, played: boolean): Promise<void> {
+    await this.call(played ? 'POST' : 'DELETE', '/UserPlayedItems/' + id + '?' + this.uid)
+  }
+
+  async libraryOf(itemId: string): Promise<string | null> {
+    try {
+      const list: Dto[] = (await this.get('/Items/' + itemId + '/Ancestors?' + this.uid)) || []
+      for (const a of list) if (a.Type === 'CollectionFolder') return a.Id
+    } catch (e) {
+      // Preferences simply fall back to the defaults.
+    }
+    return null
+  }
+
+  async segments(itemId: string): Promise<Segment[]> {
+    try {
+      const r = await this.get('/MediaSegments/' + itemId + '?includeSegmentTypes=Intro&includeSegmentTypes=Outro')
+      return mapSegments(r && r.Items)
+    } catch (e) {
+      return []
+    }
+  }
+
+  async playback(itemId: string, caps: DeviceCaps, req: PlaybackRequest): Promise<PlaybackPlan> {
+    const info = await this.call('POST', '/Items/' + itemId + '/PlaybackInfo?' + this.uid,
+      playbackInfoBody(this.s.userId, caps, req))
+    return buildPlan(itemId, info, this.s.serverUrl, this.s.token, caps, req)
+  }
+
+  subtitleUrl(plan: PlaybackPlan, track: SubtitleTrack, format: 'ass' | 'json'): string {
+    const ext = format === 'ass' ? (track.codec === 'ssa' ? 'ssa' : 'ass') : 'js'
+    return this.s.serverUrl + '/Videos/' + plan.itemId + '/' + plan.mediaSourceId + '/Subtitles/' + track.index
+      + '/0/Stream.' + ext + '?ApiKey=' + encodeURIComponent(this.s.token)
+  }
+
+  private report(path: string, plan: PlaybackPlan, state: PlaybackState): Promise<void> {
+    return this.call('POST', path, {
+      ItemId: plan.itemId,
+      MediaSourceId: plan.mediaSourceId,
+      PlaySessionId: plan.sessionId,
+      PositionTicks: msToTicks(state.positionMs),
+      IsPaused: state.paused,
+      CanSeek: true,
+      AudioStreamIndex: plan.audioIndex,
+      PlayMethod: plan.method === 'direct' ? 'DirectPlay' : plan.method === 'remux' ? 'DirectStream' : 'Transcode',
+    }).then(() => undefined, () => undefined)
+  }
+
+  reportStart(plan: PlaybackPlan, state: PlaybackState): Promise<void> {
+    return this.report('/Sessions/Playing', plan, state)
+  }
+
+  reportProgress(plan: PlaybackPlan, state: PlaybackState): Promise<void> {
+    return this.report('/Sessions/Playing/Progress', plan, state)
+  }
+
+  reportStop(plan: PlaybackPlan, state: PlaybackState): Promise<void> {
+    return this.report('/Sessions/Playing/Stopped', plan, state)
+  }
+}

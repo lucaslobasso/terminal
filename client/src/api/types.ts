@@ -1,0 +1,168 @@
+// Reel's own media API. The UI and the player only ever see these types; a backend
+// (Jellyfin today, Reel's own server later) is one implementation of MediaApi.
+
+export type ItemKind = 'movie' | 'series' | 'season' | 'episode' | 'other'
+
+/** Opaque image reference; turn it into a URL with MediaApi.imageUrl. */
+export type ImageRef = string
+
+export interface Chapter {
+  startMs: number
+  name: string
+}
+
+export interface MediaItem {
+  id: string
+  kind: ItemKind
+  title: string
+  year?: number
+  overview?: string
+  durationMs?: number
+  rating?: number
+  officialRating?: string
+  genres?: string[]
+  seriesId?: string
+  seriesTitle?: string
+  seasonId?: string
+  seasonNumber?: number
+  episodeNumber?: number
+  /** 2:3 artwork. For an episode this is the series poster. */
+  poster?: ImageRef
+  /** 16:9 artwork. */
+  thumb?: ImageRef
+  backdrop?: ImageRef
+  /** Resume point, if the item was left half-watched. */
+  positionMs?: number
+  /** 0..1 */
+  progress?: number
+  played?: boolean
+  unplayedCount?: number
+  chapters?: Chapter[]
+}
+
+export interface Library {
+  id: string
+  title: string
+  kind: 'movies' | 'series' | 'mixed'
+}
+
+export interface Page<T> {
+  items: T[]
+  total: number
+}
+
+export interface HomeData {
+  continueWatching: MediaItem[]
+  libraries: Library[]
+  latest: { library: Library; items: MediaItem[] }[]
+}
+
+export type SortKey = 'name' | 'added' | 'year'
+
+export interface AudioTrack {
+  index: number
+  /** Position among the file's audio tracks, starting at 0. */
+  ordinal: number
+  language: string
+  label: string
+  codec: string
+  isDefault: boolean
+}
+
+export interface SubtitleTrack {
+  index: number
+  language: string
+  label: string
+  codec: string
+  /** Text tracks are drawn by the app; image tracks have to be burned into the video. */
+  isText: boolean
+  isAss: boolean
+  isForced: boolean
+  isDefault: boolean
+}
+
+export type PlayMethod = 'direct' | 'remux' | 'transcode'
+
+export interface PlaybackPlan {
+  itemId: string
+  mediaSourceId: string
+  sessionId: string
+  url: string
+  hls: boolean
+  method: PlayMethod
+  durationMs: number
+  audio: AudioTrack[]
+  subtitles: SubtitleTrack[]
+  /** Audio track the stream will play. */
+  audioIndex: number
+  /** Track the backend picks by default, -1 for none. */
+  defaultSubtitleIndex: number
+  /** Subtitle burned into the video by the backend, -1 for none. */
+  burnedSubtitleIndex: number
+  /** Font files embedded in the media, for styled subtitles. */
+  fontUrls: string[]
+}
+
+export interface PlaybackRequest {
+  audioIndex?: number
+  /** Only for image subtitles, which need burning in. */
+  burnSubtitleIndex?: number
+  /** Never hand out the raw file (used when the device must not pick the audio itself). */
+  forceRemux?: boolean
+}
+
+export interface PlaybackState {
+  positionMs: number
+  paused: boolean
+}
+
+export type SegmentKind = 'intro' | 'credits'
+
+export interface Segment {
+  kind: SegmentKind
+  startMs: number
+  endMs: number
+}
+
+/** What a device can play, in backend-neutral terms. See api/profile.ts. */
+export interface DeviceCaps {
+  containers: string[]
+  videoCodecs: string[]
+  audioCodecs: string[]
+  /** Audio codecs the device accepts inside an HLS stream. */
+  hlsAudioCodecs: string[]
+  /** Video codecs that may be copied into an HLS stream. */
+  hlsVideoCodecs: string[]
+  hevc10bit: boolean
+  /** Dynamic range formats the screen shows correctly, e.g. SDR, HDR10, HLG. */
+  videoRanges: string[]
+  maxAudioChannels: number
+  /** True when the player can only play the first audio track of a raw file. */
+  firstAudioOnly: boolean
+}
+
+export interface MediaApi {
+  readonly userName: string
+  imageUrl(ref: ImageRef, width: number): string
+  home(): Promise<HomeData>
+  libraryItems(libraryId: string, start: number, limit: number, sort: SortKey): Promise<Page<MediaItem>>
+  item(id: string): Promise<MediaItem>
+  seasons(seriesId: string): Promise<MediaItem[]>
+  episodes(seriesId: string, seasonId: string, start: number, limit: number): Promise<Page<MediaItem>>
+  /** The episode to watch next in a series, or null. */
+  nextUp(seriesId: string): Promise<MediaItem | null>
+  /** The episode that follows the given one, or null. */
+  episodeAfter(episode: MediaItem): Promise<MediaItem | null>
+  search(query: string): Promise<MediaItem[]>
+  setPlayed(id: string, played: boolean): Promise<void>
+  /** The library an item belongs to, or null. */
+  libraryOf(itemId: string): Promise<string | null>
+  /** Intro and credits ranges the backend already knows about. */
+  segments(itemId: string): Promise<Segment[]>
+  playback(itemId: string, caps: DeviceCaps, req: PlaybackRequest): Promise<PlaybackPlan>
+  /** URL of a text subtitle track. `ass` returns the original styled file. */
+  subtitleUrl(plan: PlaybackPlan, track: SubtitleTrack, format: 'ass' | 'json'): string
+  reportStart(plan: PlaybackPlan, state: PlaybackState): Promise<void>
+  reportProgress(plan: PlaybackPlan, state: PlaybackState): Promise<void>
+  reportStop(plan: PlaybackPlan, state: PlaybackState): Promise<void>
+}
