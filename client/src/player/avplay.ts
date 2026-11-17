@@ -32,6 +32,7 @@ export class AvPlayPlayer implements Player {
     const av = avplay()
     this.events.onState('loading')
     try {
+      try { av.close() } catch (e) { /* nothing was open */ }
       av.open(source.url)
       // The app is laid out on a 1920x1080 canvas whatever the panel resolution is.
       av.setDisplayRect(0, 0, 1920, 1080)

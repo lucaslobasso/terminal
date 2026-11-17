@@ -1,0 +1,13 @@
+**/node_modules
+**/bin
+**/obj
+**/dist
+**/dist-tizen
+.git
+.claude
+.vs
+docker/data
+docker/.env
+*.db
+*.db-shm
+*.db-wal

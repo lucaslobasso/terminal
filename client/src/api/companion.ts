@@ -36,7 +36,11 @@ function itemFromWire(s: any): ItemMarks {
 /** Asks a server whether it is a Reel companion. Resolves to the Jellyfin URL it fronts. */
 export async function probeCompanion(base: string): Promise<string | null> {
   try {
-    const res = await fetch(base + '/api/config')
+    // A fetch to an address nobody answers on can hang for a long time on a TV.
+    const res = await new Promise<Response>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('timeout')), 5000)
+      fetch(base + '/api/config').then((r) => { clearTimeout(t); resolve(r) }, (e) => { clearTimeout(t); reject(e) })
+    })
     if (!res.ok) return null
     const cfg = await res.json()
     return cfg && cfg.reel && typeof cfg.jellyfinUrl === 'string' ? cfg.jellyfinUrl : null

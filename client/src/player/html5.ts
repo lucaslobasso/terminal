@@ -23,12 +23,12 @@ export class Html5Player implements Player {
     container.appendChild(v)
     this.video = v
 
-    v.addEventListener('playing', () => events.onState('playing'))
-    v.addEventListener('pause', () => { if (!v.ended) events.onState('paused') })
+    v.addEventListener('playing', () => { if (!this.dead) events.onState('playing') })
+    v.addEventListener('pause', () => { if (!this.dead && !v.ended) events.onState('paused') })
     v.addEventListener('waiting', () => events.onState('buffering'))
     v.addEventListener('seeking', () => events.onState('buffering'))
-    v.addEventListener('seeked', () => events.onState(v.paused ? 'paused' : 'playing'))
-    v.addEventListener('ended', () => events.onState('ended'))
+    v.addEventListener('seeked', () => { if (!this.dead) events.onState(v.paused ? 'paused' : 'playing') })
+    v.addEventListener('ended', () => { if (!this.dead) events.onState('ended') })
     v.addEventListener('timeupdate', () => events.onTime(this.position()))
     v.addEventListener('error', () => {
       if (this.dead || this.hls) return
@@ -41,6 +41,10 @@ export class Html5Player implements Player {
     const startSec = source.startMs / 1000
     const nativeHls = v.canPlayType('application/vnd.apple.mpegurl') !== ''
     this.events.onState('loading')
+    if (this.hls) {
+      this.hls.destroy()
+      this.hls = null
+    }
 
     if (source.hls && !nativeHls && !__TIZEN__) {
       import('hls.js').then((mod) => {

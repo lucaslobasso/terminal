@@ -1,0 +1,28 @@
+# Run from this folder:  docker compose up -d --build
+# With the bundled Jellyfin: docker compose --profile jellyfin up -d --build
+services:
+  reel:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "7335:7335"
+    volumes:
+      - ./data:/data
+    environment:
+      JELLYFIN_URL: ${JELLYFIN_URL:?set JELLYFIN_URL in docker/.env}
+      JELLYFIN_INTERNAL_URL: ${JELLYFIN_INTERNAL_URL:-}
+    restart: unless-stopped
+
+  # Optional: only for people who do not run Jellyfin yet (profile "jellyfin").
+  jellyfin:
+    profiles: ["jellyfin"]
+    image: jellyfin/jellyfin
+    ports:
+      - "8096:8096"
+    volumes:
+      - ./jellyfin/config:/config
+      - ./jellyfin/cache:/cache
+      - ${MEDIA_PATH:-./media}:/media:ro
+    restart: unless-stopped
+

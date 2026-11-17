@@ -1,0 +1,426 @@
+/* Player screen. Sized in rem (1rem = 16px on a 1920-wide screen). Written for Chromium 63:
+   no flex gap, inset, clamp/min/max, backdrop-filter or :focus-visible; only transform and
+   opacity are animated. */
+
+/* The TV draws AVPlay video on a layer behind the page, so nothing here may paint over it. */
+html.playing, html.playing body { background: transparent; }
+
+.player { background: transparent; overflow: hidden; color: var(--text, #f2f3f5); }
+
+.player-root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* ---- video ---------------------------------------------------------------------------- */
+
+.player-video {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.video-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Only the <video> gets a black backdrop; the AVPlay <object> must stay see-through. */
+video.video-surface { background: #000; object-fit: contain; }
+object.video-surface { background: transparent; }
+
+.player-hit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- subtitles ------------------------------------------------------------------------ */
+
+.player-subs {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.subs-top, .subs-bottom {
+  position: absolute;
+  left: 8rem;
+  right: 8rem;
+  text-align: center;
+}
+
+.subs-top { top: 4rem; }
+.subs-bottom { bottom: 5rem; transition: transform 150ms ease-out; }
+
+/* Make room for the controls instead of hiding lines behind them. */
+.osd-full .subs-bottom { transform: translateY(-13rem); }
+.osd-compact .subs-bottom { transform: translateY(-5rem); }
+
+.sub-cue {
+  display: block;
+  margin-top: 0.3rem;
+  color: #fff;
+  font-size: 2.9rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: pre-line;
+  text-shadow:
+    0.14rem 0 0 #000,
+    -0.14rem 0 0 #000,
+    0 0.14rem 0 #000,
+    0 -0.14rem 0 #000,
+    0 0.2rem 0.6rem rgba(0, 0, 0, 0.8);
+}
+
+/* ---- on-screen controls --------------------------------------------------------------- */
+
+.osd {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.osd-top, .osd-bottom, .osd-buttons {
+  transition: opacity 150ms ease-out;
+}
+
+.osd-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  padding: 3rem 4rem 7rem;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+}
+
+.osd-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8rem 4rem 3rem;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
+}
+
+.osd-full .osd-top, .osd-full .osd-bottom, .osd-compact .osd-bottom { pointer-events: auto; }
+
+.osd-hidden .osd-top, .osd-hidden .osd-bottom { opacity: 0; }
+/* Compact: only the seek bar, for seeking while the controls are hidden. */
+.osd-compact .osd-top, .osd-compact .osd-buttons { opacity: 0; }
+.osd-compact .osd-buttons { pointer-events: none; }
+
+.osd-title {
+  font-size: 2.4rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.osd-subtitle {
+  margin-top: 0.4rem;
+  font-size: 1.6rem;
+  color: var(--muted, #9aa3b2);
+}
+
+.osd-badge {
+  display: inline-block;
+  margin-left: 1.2rem;
+  padding: 0.2rem 0.7rem;
+  border: 0.1rem solid rgba(255, 255, 255, 0.35);
+  border-radius: 0.4rem;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.05rem;
+  text-transform: uppercase;
+  vertical-align: middle;
+  color: var(--muted, #9aa3b2);
+}
+
+/* ---- seek bar ------------------------------------------------------------------------- */
+
+.seek {
+  position: relative;
+  padding: 1rem 0;
+  outline: none;
+  cursor: pointer;
+}
+
+.seek-track {
+  position: relative;
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  background: rgba(255, 255, 255, 0.22);
+  transition: transform 120ms ease-out;
+}
+
+.seek:focus .seek-track {
+  transform: scaleY(1.6);
+  box-shadow: 0 0 0 0.15rem var(--accent, #6ea8ff);
+}
+
+.seek-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.25rem;
+  background: var(--accent, #6ea8ff);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+.seek-zone {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  border-radius: 0.2rem;
+}
+
+.seek-zone-intro { background: rgba(120, 220, 160, 0.45); }
+.seek-zone-credits { background: rgba(190, 150, 255, 0.45); }
+
+.seek-tick {
+  position: absolute;
+  top: -0.3rem;
+  bottom: -0.3rem;
+  width: 0.2rem;
+  margin-left: -0.1rem;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.seek-thumb {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: -0.65rem 0 0 -0.65rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0.4rem rgba(0, 0, 0, 0.6);
+}
+
+.osd-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.4rem;
+}
+
+.osd-time {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted, #9aa3b2);
+}
+
+.osd-time.is-pending { color: var(--accent, #6ea8ff); font-weight: 700; }
+
+/* ---- buttons -------------------------------------------------------------------------- */
+
+.osd-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 1.6rem;
+}
+
+.pbtn {
+  display: inline-block;
+  margin: 0 1rem 0.6rem 0;
+  padding: 0.8rem 1.6rem;
+  border-radius: 0.6rem;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text, #f2f3f5);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  outline: none;
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+
+.pbtn:hover { background: rgba(255, 255, 255, 0.2); }
+
+/* Visible from across the room: filled, ringed and slightly larger. */
+.pbtn:focus, .skip-btn:focus, .player-menu-item:focus {
+  background: var(--accent, #6ea8ff);
+  color: var(--on-accent, #0d0f14);
+  box-shadow: 0 0 0 0.25rem var(--focus, #ffffff);
+  transform: scale(1.08);
+}
+
+/* ---- skip button and next-episode card ------------------------------------------------ */
+
+.skip-btn, .next-card {
+  position: absolute;
+  right: 4rem;
+  bottom: 6rem;
+  transition: transform 150ms ease-out;
+}
+
+.osd-full .skip-btn, .osd-full .next-card { transform: translateY(-13rem); }
+.osd-compact .skip-btn, .osd-compact .next-card { transform: translateY(-5rem); }
+.osd-full .skip-btn:focus { transform: translateY(-13rem) scale(1.08); }
+.osd-compact .skip-btn:focus { transform: translateY(-5rem) scale(1.08); }
+
+.skip-btn {
+  padding: 1.1rem 2.2rem;
+  border: 0.15rem solid rgba(255, 255, 255, 0.55);
+  border-radius: 0.6rem;
+  background: rgba(13, 15, 20, 0.85);
+  color: var(--text, #f2f3f5);
+  font-size: 1.7rem;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+}
+
+.next-card {
+  width: 30rem;
+  padding: 1.6rem 2rem;
+  border-radius: 0.8rem;
+  background: var(--panel, #171a22);
+}
+
+.next-card-title { font-size: 1.9rem; font-weight: 700; }
+.next-card-name { margin: 0.4rem 0 1.2rem; font-size: 1.4rem; color: var(--muted, #9aa3b2); }
+.next-card-btn { margin-bottom: 0.8rem; }
+.next-card-hint { font-size: 1.2rem; color: var(--muted, #9aa3b2); }
+
+/* ---- marking hint, toast -------------------------------------------------------------- */
+
+.mark-hint, .player-toast {
+  position: absolute;
+  left: 50%;
+  width: 60rem;
+  margin-left: -30rem;
+  padding: 1rem 1.6rem;
+  border-radius: 0.6rem;
+  background: rgba(13, 15, 20, 0.88);
+  font-size: 1.4rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.mark-hint { top: 11rem; border: 0.12rem solid var(--accent, #6ea8ff); }
+.player-toast { top: 3rem; font-weight: 600; }
+
+/* ---- menus ---------------------------------------------------------------------------- */
+
+.player-menu {
+  position: absolute;
+  right: 4rem;
+  bottom: 15rem;
+  width: 32rem;
+  padding: 1.2rem 0;
+  border-radius: 0.8rem;
+  background: var(--panel, #171a22);
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.6);
+}
+
+.player-menu-title {
+  padding: 0 2rem 0.8rem;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.05rem;
+  text-transform: uppercase;
+  color: var(--muted, #9aa3b2);
+}
+
+.player-menu-list {
+  max-height: 36rem;
+  overflow-y: auto;
+  padding: 0.4rem 1.2rem;
+}
+
+.player-menu-item {
+  position: relative;
+  margin: 0.3rem 0;
+  padding: 0.9rem 1.2rem 0.9rem 3rem;
+  border-radius: 0.5rem;
+  font-size: 1.5rem;
+  outline: none;
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+
+.player-menu-item:hover { background: rgba(255, 255, 255, 0.1); }
+.player-menu-item:focus { transform: scale(1.03); }
+
+.player-menu-item.is-current:before {
+  content: '';
+  position: absolute;
+  left: 1.1rem;
+  top: 50%;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-top: -0.4rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---- spinner, error ------------------------------------------------------------------- */
+
+.player-spinner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5rem;
+  height: 5rem;
+  margin: -2.5rem 0 0 -2.5rem;
+  border: 0.45rem solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--accent, #6ea8ff);
+  border-radius: 50%;
+  animation: player-spin 0.9s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes player-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.player-error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56rem;
+  margin-left: -28rem;
+  padding: 3rem;
+  border-radius: 0.8rem;
+  background: var(--panel, #171a22);
+  text-align: center;
+  transform: translateY(-50%);
+}
+
+.player-error-title { font-size: 2.2rem; font-weight: 700; }
+.player-error-msg { margin: 1rem 0 2rem; font-size: 1.5rem; color: var(--muted, #9aa3b2); }
+
+/* ---- phones --------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .osd-top { padding: 1.5rem 1.6rem 4rem; }
+  .osd-bottom { padding: 5rem 1.6rem 1.5rem; }
+  .skip-btn, .next-card, .player-menu { right: 1.6rem; }
+  .mark-hint, .player-toast, .player-error { left: 1.6rem; right: 1.6rem; width: auto; margin-left: 0; }
+  .subs-top, .subs-bottom { left: 2rem; right: 2rem; }
+}

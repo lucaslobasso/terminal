@@ -25,10 +25,17 @@ function sortAndDedupe(cues: Cue[]): Cue[] {
   cues.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
   const out: Cue[] = []
   for (const c of cues) {
-    const prev = out[out.length - 1]
     // Layered effects repeat the same line several times at the same moment.
-    if (prev && prev.startMs === c.startMs && prev.endMs === c.endMs && prev.text === c.text) continue
-    out.push(c)
+    let repeat = false
+    for (let i = out.length - 1; i >= 0; i--) {
+      const prev = out[i]
+      if (prev.startMs !== c.startMs || prev.endMs !== c.endMs) break
+      if (prev.text === c.text) {
+        repeat = true
+        break
+      }
+    }
+    if (!repeat) out.push(c)
   }
   return out
 }
