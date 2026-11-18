@@ -66,7 +66,7 @@ Settings in `docker/.env`:
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `JELLYFIN_URL` | yes | Jellyfin address **as other devices on your network reach it**, for example `http://192.168.1.10:8096`. It is handed to the TV and web clients, so it must not be `localhost` or `127.0.0.1`. |
+| `JELLYFIN_URL` | yes | Jellyfin address **as other devices on your network reach it**, for example `http://192.168.1.10:8096`. It is handed to the TV and web clients, so it must not be `localhost` or `127.0.0.1`. When Jellyfin runs on the same machine as Reel, set just the port (`:8096`): clients then use whatever address they reached Reel on, so a changing LAN IP breaks nothing. This form needs `JELLYFIN_INTERNAL_URL`. |
 | `JELLYFIN_INTERNAL_URL` | no | Address Reel itself uses to reach Jellyfin, for example `http://jellyfin:8096` inside the compose network. Defaults to `JELLYFIN_URL`. |
 | `MEDIA_PATH` | only with the `jellyfin` profile | Host folder with your media, mounted read-only into the bundled Jellyfin. |
 

@@ -33,6 +33,17 @@ function itemFromWire(s: any): ItemMarks {
   return out
 }
 
+/**
+ * The companion may announce Jellyfin as just a port (":8096"), meaning "the host you reached me
+ * on". That keeps working when the server's LAN address changes.
+ */
+export function resolveJellyfinUrl(companionBase: string, announced: string): string | null {
+  const url = announced.trim().replace(/\/+$/, '')
+  if (!/^:\d{1,5}$/.test(url)) return url || null
+  const m = /^(https?:\/\/)(\[[^\]]+\]|[^\/:?#]+)/i.exec(companionBase)
+  return m ? m[1] + m[2] + url : null
+}
+
 /** Asks a server whether it is a Reel companion. Resolves to the Jellyfin URL it fronts. */
 export async function probeCompanion(base: string): Promise<string | null> {
   try {
@@ -43,7 +54,7 @@ export async function probeCompanion(base: string): Promise<string | null> {
     })
     if (!res.ok) return null
     const cfg = await res.json()
-    return cfg && cfg.reel && typeof cfg.jellyfinUrl === 'string' ? cfg.jellyfinUrl : null
+    return cfg && cfg.reel && typeof cfg.jellyfinUrl === 'string' ? resolveJellyfinUrl(base, cfg.jellyfinUrl) : null
   } catch (e) {
     return null
   }

@@ -63,7 +63,7 @@ Also:
 - Native AOT: JSON is source-generated (`ReelJson`). No reflection, no runtime-generated serializers. Add new request and response types to the JSON context.
 - `AddEndpointFilter` must be its own statement (`var authed = api.MapGroup(""); authed.AddEndpointFilter(...)`), not chained on `MapGroup(...)`. Chained, the AOT request-delegate generator skips the routes.
 - The API is authenticated by validating the Jellyfin token (`X-Reel-Token`) against Jellyfin. Validate every id and value that reaches SQLite.
-- Config comes from environment variables: `JELLYFIN_URL` (required), `JELLYFIN_INTERNAL_URL`, `REEL_PORT` (7335), `REEL_DATA`, `REEL_WEB`.
+- Config comes from environment variables: `JELLYFIN_URL` (required; a full URL, or just `:port` meaning "same host the client reached Reel on", which clients resolve in `resolveJellyfinUrl` and which requires `JELLYFIN_INTERNAL_URL`), `JELLYFIN_INTERNAL_URL`, `REEL_PORT` (7335), `REEL_DATA`, `REEL_WEB`.
 
 ## Testing and honesty
 
