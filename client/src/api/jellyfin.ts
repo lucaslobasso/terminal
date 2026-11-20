@@ -7,7 +7,7 @@ import {
 import { filterHidden } from './hidden'
 import type {
   DeviceCaps, HiddenEntry, HomeData, ImageRef, MediaApi, MediaItem, Page, PlaybackPlan, PlaybackRequest,
-  PlaybackState, Segment, SortKey, SubtitleTrack,
+  PlaybackState, Segment, SortKey, SubtitleTrack, UserSummary,
 } from './types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -167,6 +167,10 @@ export class JellyfinAdapter implements MediaApi {
     return this.s.userName
   }
 
+  get userId(): string {
+    return this.s.userId
+  }
+
   private async call(method: string, path: string, body?: unknown): Promise<Dto> {
     try {
       return await request(this.s.serverUrl, this.c, this.s.token, method, path, body)
@@ -284,6 +288,17 @@ export class JellyfinAdapter implements MediaApi {
 
   async setPlayed(id: string, played: boolean): Promise<void> {
     await this.call(played ? 'POST' : 'DELETE', '/UserPlayedItems/' + id + '?' + this.uid)
+  }
+
+  async users(): Promise<UserSummary[]> {
+    let list: Dto[]
+    try {
+      // The full list needs an administrator; everyone else sees the public profiles.
+      list = (await this.get('/Users')) || []
+    } catch (e) {
+      list = (await this.get('/Users/Public')) || []
+    }
+    return list.filter((u) => u && u.Id).map((u) => ({ id: u.Id, name: u.Name || '' }))
   }
 
   async libraryOf(itemId: string): Promise<string | null> {

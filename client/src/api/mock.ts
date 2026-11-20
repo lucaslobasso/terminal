@@ -1,0 +1,491 @@
+// Development-only fake backend: `npm run dev`, then open the app with `?mock=1`. Every screen
+// renders from made-up fixtures with generated artwork, so UI work needs no Jellyfin server.
+// `&nocomp=1` drops the companion features (LocalExtras); `&video=<url>` gives playback a real
+// file to load. app.tsx only reaches this file behind `import.meta.env.DEV`, so production
+// builds tree-shake it away. Keep it free of top-level side effects for that reason.
+
+import type {
+  HiddenEntry, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, Person,
+  Segment, SortKey, UserSummary,
+} from './types'
+import { filterHidden } from './hidden'
+import {
+  DEFAULT_SETTINGS, type Capabilities, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
+  type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
+} from './companion'
+import type { TrailerQuality } from './youtube'
+import type { ItemMarks, SkipData } from '../player/skip'
+import type { TrackPrefs } from '../player/tracks'
+
+// ---- artwork ---------------------------------------------------------------------------
+
+function hash(s: string): number {
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
+  return Math.abs(h)
+}
+
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function svg(w: number, h: number, body: string): ImageRef {
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">'
+    + body + '</svg>')
+}
+
+function palette(seed: string): [string, string, string] {
+  const h = hash(seed) % 360
+  return ['hsl(' + h + ',45%,32%)', 'hsl(' + ((h + 40) % 360) + ',55%,14%)', 'hsl(' + ((h + 180) % 360) + ',70%,62%)']
+}
+
+function backdropArt(seed: string): ImageRef {
+  const [a, b, c] = palette(seed)
+  const x = 900 + (hash(seed + 'x') % 700)
+  const y = 150 + (hash(seed + 'y') % 400)
+  return svg(1600, 900,
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + a + '"/>'
+    + '<stop offset="1" stop-color="' + b + '"/></linearGradient>'
+    + '<radialGradient id="r"><stop offset="0" stop-color="' + c + '" stop-opacity="0.75"/>'
+    + '<stop offset="1" stop-color="' + c + '" stop-opacity="0"/></radialGradient></defs>'
+    + '<rect width="1600" height="900" fill="url(#g)"/>'
+    + '<circle cx="' + x + '" cy="' + y + '" r="420" fill="url(#r)"/>'
+    + '<path d="M0 720 L420 520 L760 690 L1120 480 L1600 640 L1600 900 L0 900 Z" fill="#000" fill-opacity="0.35"/>')
+}
+
+function posterArt(seed: string, title: string): ImageRef {
+  const [a, b, c] = palette(seed)
+  const words = title.split(' ')
+  const lines: string[] = []
+  let cur = ''
+  for (const w of words) {
+    if ((cur + ' ' + w).trim().length > 11 && cur) {
+      lines.push(cur)
+      cur = w
+    } else cur = (cur + ' ' + w).trim()
+  }
+  if (cur) lines.push(cur)
+  const text = lines.slice(0, 3).map((l, i) =>
+    '<text x="30" y="' + (500 + i * 46) + '" font-family="Georgia,serif" font-size="42" font-weight="700" fill="#fff">'
+    + esc(l) + '</text>').join('')
+  return svg(400, 600,
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + a + '"/>'
+    + '<stop offset="1" stop-color="' + b + '"/></linearGradient></defs>'
+    + '<rect width="400" height="600" fill="url(#g)"/>'
+    + '<circle cx="' + (120 + (hash(seed) % 180)) + '" cy="200" r="110" fill="' + c + '" fill-opacity="0.55"/>' + text)
+}
+
+function thumbArt(seed: string, label: string): ImageRef {
+  const [a, b, c] = palette(seed)
+  return svg(640, 360,
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + a + '"/>'
+    + '<stop offset="1" stop-color="' + b + '"/></linearGradient></defs>'
+    + '<rect width="640" height="360" fill="url(#g)"/>'
+    + '<circle cx="' + (200 + (hash(seed) % 300)) + '" cy="140" r="90" fill="' + c + '" fill-opacity="0.5"/>'
+    + '<text x="24" y="330" font-family="Arial,sans-serif" font-size="26" fill="#fff" fill-opacity="0.8">' + esc(label) + '</text>')
+}
+
+function logoArt(title: string): ImageRef {
+  const w = Math.max(400, title.length * 46)
+  return svg(w, 160,
+    '<text x="0" y="118" font-family="Georgia,serif" font-size="112" font-weight="700" fill="#fff" letter-spacing="2">'
+    + esc(title.toUpperCase()) + '</text>')
+}
+
+function portraitArt(name: string): ImageRef {
+  const [a, b] = palette(name)
+  const initials = name.split(' ').map((p) => p.charAt(0)).join('').slice(0, 2)
+  return svg(300, 450,
+    '<rect width="300" height="450" fill="' + b + '"/><circle cx="150" cy="170" r="80" fill="' + a + '"/>'
+    + '<rect x="50" y="270" width="200" height="200" rx="100" fill="' + a + '"/>'
+    + '<text x="150" y="195" text-anchor="middle" font-family="Arial,sans-serif" font-size="64" fill="#fff">' + esc(initials) + '</text>')
+}
+
+// ---- fixtures --------------------------------------------------------------------------
+
+const MOVIE_TITLES = [
+  'The Long Night Train', 'Amber Coast', 'Paper Satellites', 'Hollow Pines', 'A Quiet Engine', 'The Glass Orchard',
+  'Northbound', 'Saltwater Kings', 'Midnight Ledger', 'The Cartographer', 'Small Hours', 'Iron Lullaby',
+  'Velvet Static', 'Second Sunrise', 'The Last Lighthouse', 'Copper Rain', 'Borrowed Time', 'Signal & Noise',
+  'Winter Arcade', 'The Understudy', 'Low Tide', 'Electric Garden', 'Far From Kansas City, A Very Long Title Indeed',
+  'Ghost Frequency', 'The Weight of Water', 'Dust Choir', 'Neon Parish', 'Seven Bridges', 'Kite Season', 'Red Meridian',
+  'The Ninth Floor', 'Orbital', 'Harbor Lights', 'Field Notes', 'The Last Courier', 'Blue Hour', 'Static Bloom',
+  'Thousand Doors', 'Afterglow', 'Lantern Road',
+]
+const SERIES_TITLES = [
+  'Station Eleven Below', 'The Cold Archive', 'Moonlit Kitchen', 'Parallel Lines', 'Starfall Academy', 'Office of Lost Things',
+  'Kaiju Weather', 'Tidewater', 'The Night Market', 'Spirit Courier',
+]
+const GENRES = ['Drama', 'Sci-Fi', 'Thriller', 'Comedy', 'Adventure', 'Mystery', 'Animation', 'Romance', 'Crime', 'Fantasy']
+const NAMES = [
+  'Ada Okafor', 'Bruno Salgado', 'Chiara Neri', 'Dmitri Volkov', 'Elena Park', 'Felix Moreau', 'Grace Lindqvist',
+  'Hiro Tanaka', 'Isabel Cruz', 'Jonah Reyes', 'Kira Mendes', 'Liam Doyle', 'Maya Haddad', 'Noah Fischer',
+]
+const OVERVIEW = 'When a retired cartographer receives a map of a coastline that does not exist, she sets out with '
+  + 'her estranged son to find it, chasing rumours through fog-bound harbour towns and the memories they both '
+  + 'tried to leave behind. Along the way, old debts surface, a storm closes the only road home, and the line '
+  + 'between the places we draw and the places we lose starts to blur.'
+
+const DAY = 86400000
+
+function iso(daysAgo: number): string {
+  return new Date(Date.now() - daysAgo * DAY).toISOString()
+}
+
+interface Store {
+  libraries: Library[]
+  items: { [id: string]: MediaItem }
+  byLibrary: { [libId: string]: string[] }
+  seasons: { [seriesId: string]: string[] }
+  episodes: { [seasonId: string]: string[] }
+  added: { [id: string]: number }
+}
+
+function people(seed: string): Person[] {
+  const out: Person[] = []
+  const start = hash(seed) % NAMES.length
+  for (let i = 0; i < 9; i++) {
+    const name = NAMES[(start + i) % NAMES.length]
+    const kind = i === 7 ? 'director' : i === 8 ? 'writer' : 'actor'
+    out.push({
+      id: 'p-' + hash(name), name, kind,
+      role: kind === 'actor' ? 'Character ' + (i + 1) : kind === 'director' ? 'Director' : 'Writer',
+      image: i === 5 ? undefined : portraitArt(name),
+    })
+  }
+  return out
+}
+
+function build(): Store {
+  const s: Store = {
+    libraries: [
+      { id: 'lib-movies', title: 'Movies', kind: 'movies' },
+      { id: 'lib-shows', title: 'Shows', kind: 'series' },
+      { id: 'lib-anime', title: 'Anime', kind: 'series' },
+    ],
+    items: {}, byLibrary: { 'lib-movies': [], 'lib-shows': [], 'lib-anime': [] }, seasons: {}, episodes: {}, added: {},
+  }
+  MOVIE_TITLES.forEach((title, i) => {
+    const id = 'm' + i
+    const h = hash(title)
+    const it: MediaItem = {
+      id, kind: 'movie', title, year: 1978 + (h % 47), overview: i % 9 === 4 ? undefined : OVERVIEW,
+      durationMs: (84 + (h % 70)) * 60000, rating: 5 + (h % 45) / 10, officialRating: ['PG', 'PG-13', 'R', 'TV-MA'][h % 4],
+      genres: [GENRES[h % GENRES.length], GENRES[(h >> 3) % GENRES.length]].filter((g, k, a) => a.indexOf(g) === k),
+      poster: i === 13 ? undefined : posterArt(title, title), backdrop: backdropArt(title), thumb: backdropArt(title + 't'),
+      logo: i % 3 === 0 ? logoArt(title) : undefined,
+      tagline: i % 2 === 0 ? 'Some maps lead home. This one leads further.' : undefined,
+      studios: ['Northlight Pictures'],
+    }
+    if (i === 1 || i === 6) { it.positionMs = it.durationMs! * 0.42; it.progress = 0.42; it.lastPlayedAt = iso(1 + i) }
+    if (i % 5 === 2) { it.played = true; it.lastPlayedAt = iso(10 + i) }
+    s.items[id] = it
+    s.byLibrary['lib-movies'].push(id)
+    s.added[id] = i
+  })
+  SERIES_TITLES.forEach((title, i) => {
+    const id = 's' + i
+    const h = hash(title)
+    const lib = i >= 6 ? 'lib-anime' : 'lib-shows'
+    const series: MediaItem = {
+      id, kind: 'series', title, year: 2005 + (h % 20), overview: OVERVIEW, rating: 6 + (h % 35) / 10,
+      officialRating: 'TV-14', genres: [GENRES[h % GENRES.length], 'Drama'],
+      poster: posterArt(title, title), backdrop: backdropArt(title), thumb: backdropArt(title + 't'),
+      logo: i % 2 === 0 ? logoArt(title) : undefined, tagline: i === 0 ? 'The end was only the beginning.' : undefined,
+      unplayedCount: 0,
+    }
+    s.items[id] = series
+    s.byLibrary[lib].push(id)
+    s.added[id] = 50 + i
+    s.seasons[id] = []
+    const seasonCount = 1 + (h % 4)
+    let unplayed = 0
+    for (let sn = 1; sn <= seasonCount; sn++) {
+      const sid = id + '-s' + sn
+      s.items[sid] = { id: sid, kind: 'season', title: 'Season ' + sn, seasonNumber: sn, seriesId: id, seriesTitle: title, poster: series.poster }
+      s.seasons[id].push(sid)
+      s.episodes[sid] = []
+      const epCount = 6 + ((h >> sn) % 7)
+      for (let en = 1; en <= epCount; en++) {
+        const eid = sid + '-e' + en
+        const ep: MediaItem = {
+          id: eid, kind: 'episode', title: ['Pilot', 'The Arrival', 'Undertow', 'Glass Houses', 'Night Shift', 'Echoes', 'Lanterns',
+            'Crossing', 'The Long Way Round', 'Fault Lines', 'Afterimage', 'Homecoming'][(en - 1) % 12],
+          seriesId: id, seriesTitle: title, seasonId: sid, seasonNumber: sn, episodeNumber: en, overview: OVERVIEW.slice(0, 160),
+          durationMs: (22 + (h % 3) * 20) * 60000, poster: series.poster, thumb: thumbArt(eid, 'S' + sn + ' E' + en),
+          backdrop: series.backdrop, logo: series.logo,
+        }
+        // The first series is half-way through season 2; others vary.
+        const watchedUpTo = i === 0 ? (sn === 1 ? 99 : sn === 2 ? 3 : 0) : i === 1 ? (sn === 1 ? 99 : 0) : i === 3 ? 2 : 0
+        if (en <= watchedUpTo) { ep.played = true; ep.lastPlayedAt = iso(3 + sn) } else unplayed++
+        if (i === 0 && sn === 2 && en === 4) { ep.positionMs = ep.durationMs! * 0.3; ep.progress = 0.3; ep.lastPlayedAt = iso(0.2) }
+        s.items[eid] = ep
+        s.episodes[sid].push(eid)
+      }
+    }
+    series.unplayedCount = unplayed
+  })
+  return s
+}
+
+function delay<T>(v: T, ms = 120): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(v), ms))
+}
+
+function copy(it: MediaItem): MediaItem {
+  return Object.assign({}, it)
+}
+
+export class MockApi implements MediaApi {
+  readonly userName = 'Mock Viewer'
+  readonly userId = 'u-me'
+  private s = build()
+  private video: string
+
+  constructor(video?: string) {
+    this.video = video || ''
+  }
+
+  imageUrl(ref: ImageRef): string {
+    return ref
+  }
+
+  private list(ids: string[]): MediaItem[] {
+    return ids.map((id) => copy(this.s.items[id]))
+  }
+
+  private nextUpSync(seriesId: string): MediaItem | null {
+    let started = false
+    let candidate: MediaItem | null = null
+    for (const sid of this.s.seasons[seriesId] || []) {
+      for (const eid of this.s.episodes[sid]) {
+        const ep = this.s.items[eid]
+        if (ep.played || ep.positionMs) started = true
+        if (!ep.played && !candidate) candidate = ep
+      }
+    }
+    return started && candidate ? copy(candidate) : null
+  }
+
+  async home(hidden?: HiddenEntry[]): Promise<HomeData> {
+    const all = Object.keys(this.s.items).map((k) => this.s.items[k])
+    const resume = all.filter((it) => it.positionMs && !it.played && it.kind !== 'season')
+    const next: MediaItem[] = []
+    for (const lib of this.s.libraries) {
+      for (const id of this.s.byLibrary[lib.id]) {
+        if (this.s.items[id].kind !== 'series') continue
+        const n = this.nextUpSync(id)
+        if (n && !n.positionMs) next.push(n)
+      }
+    }
+    const cw = resume.map(copy).concat(next)
+    cw.sort((a, b) => Date.parse(b.lastPlayedAt || '1970') - Date.parse(a.lastPlayedAt || '1970'))
+    return delay({
+      continueWatching: filterHidden(cw, hidden || []),
+      libraries: this.s.libraries.slice(),
+      latest: this.s.libraries.map((library) => ({
+        library,
+        items: this.list(this.s.byLibrary[library.id].slice().sort((a, b) => this.s.added[b] - this.s.added[a]).slice(0, 16)),
+      })),
+    })
+  }
+
+  async libraryItems(libraryId: string, start: number, limit: number, sort: SortKey): Promise<Page<MediaItem>> {
+    const ids = (this.s.byLibrary[libraryId] || []).slice()
+    if (sort === 'name') ids.sort((a, b) => this.s.items[a].title.localeCompare(this.s.items[b].title))
+    else if (sort === 'added') ids.sort((a, b) => this.s.added[b] - this.s.added[a])
+    else ids.sort((a, b) => (this.s.items[b].year || 0) - (this.s.items[a].year || 0))
+    return delay({ items: this.list(ids.slice(start, start + limit)), total: ids.length })
+  }
+
+  async item(id: string): Promise<MediaItem> {
+    const it = this.s.items[id]
+    if (!it) throw new Error('Not found')
+    const out = copy(it)
+    if (it.kind === 'movie' || it.kind === 'series') {
+      out.people = people(it.title)
+      out.localTrailerCount = hash(it.title) % 3 === 0 ? 1 : 0
+      out.remoteTrailers = [{ name: it.title + ' — Official Trailer', url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' }]
+      out.canDelete = true
+    }
+    return delay(out, 80)
+  }
+
+  async seasons(seriesId: string): Promise<MediaItem[]> {
+    return delay(this.list(this.s.seasons[seriesId] || []))
+  }
+
+  async episodes(_seriesId: string, seasonId: string, start: number, limit: number): Promise<Page<MediaItem>> {
+    const ids = this.s.episodes[seasonId] || []
+    return delay({ items: this.list(ids.slice(start, start + limit)), total: ids.length })
+  }
+
+  async nextUp(seriesId: string): Promise<MediaItem | null> {
+    const n = this.nextUpSync(seriesId)
+    if (n) return delay(n)
+    const first = this.s.seasons[seriesId] && this.s.seasons[seriesId][0]
+    return delay(first ? copy(this.s.items[this.s.episodes[first][0]]) : null)
+  }
+
+  async episodeAfter(episode: MediaItem): Promise<MediaItem | null> {
+    if (!episode.seasonId || !episode.seriesId) return null
+    const ids = (this.s.seasons[episode.seriesId] || []).reduce((acc: string[], sid) => acc.concat(this.s.episodes[sid]), [])
+    const i = ids.indexOf(episode.id)
+    return delay(i >= 0 && i + 1 < ids.length ? copy(this.s.items[ids[i + 1]]) : null)
+  }
+
+  async search(query: string): Promise<MediaItem[]> {
+    const q = query.toLowerCase()
+    const all = Object.keys(this.s.items).map((k) => this.s.items[k])
+    return delay(all.filter((it) => (it.kind === 'movie' || it.kind === 'series') && it.title.toLowerCase().indexOf(q) >= 0).map(copy))
+  }
+
+  async similar(id: string, limit = 16): Promise<MediaItem[]> {
+    const it = this.s.items[id]
+    const pool = it && it.kind === 'series' ? this.s.byLibrary['lib-shows'].concat(this.s.byLibrary['lib-anime']) : this.s.byLibrary['lib-movies']
+    return delay(this.list(pool.filter((x) => x !== id).slice(0, limit)))
+  }
+
+  async localTrailers(id: string): Promise<MediaItem[]> {
+    const it = this.s.items[id]
+    if (!it || hash(it.title) % 3 !== 0) return delay([])
+    return delay([{ id: id + '-trailer', kind: 'other', title: it.title + ' (trailer)', durationMs: 150000 }])
+  }
+
+  async resetProgress(id: string): Promise<void> {
+    const it = this.s.items[id]
+    if (it) { delete it.positionMs; delete it.progress }
+    return delay(undefined)
+  }
+
+  async setPlayed(id: string, played: boolean): Promise<void> {
+    const mark = (it: MediaItem) => {
+      it.played = played
+      delete it.positionMs
+      delete it.progress
+      if (played) it.lastPlayedAt = new Date().toISOString()
+    }
+    const it = this.s.items[id]
+    if (!it) throw new Error('Not found')
+    mark(it)
+    if (it.kind === 'series') {
+      for (const sid of this.s.seasons[id]) for (const eid of this.s.episodes[sid]) mark(this.s.items[eid])
+      it.unplayedCount = played ? 0 : (this.s.seasons[id] || []).reduce((n, sid) => n + this.s.episodes[sid].length, 0)
+    }
+    return delay(undefined)
+  }
+
+  async libraryOf(itemId: string): Promise<string | null> {
+    const it = this.s.items[itemId]
+    const id = it && it.seriesId ? it.seriesId : itemId
+    for (const lib in this.s.byLibrary) if (this.s.byLibrary[lib].indexOf(id) >= 0) return lib
+    return null
+  }
+
+  async segments(): Promise<Segment[]> {
+    return []
+  }
+
+  async users(): Promise<UserSummary[]> {
+    return delay([{ id: 'u-me', name: 'Mock Viewer' }, { id: 'u-2', name: 'Guest' }, { id: 'u-3', name: 'Kids' }])
+  }
+
+  async playback(itemId: string): Promise<PlaybackPlan> {
+    const it = this.s.items[itemId]
+    return delay({
+      itemId, mediaSourceId: itemId, sessionId: 'mock', url: this.video || 'mock://no-video', hls: false, method: 'direct',
+      durationMs: (it && it.durationMs) || 150000, audio: [], subtitles: [], audioIndex: -1, defaultSubtitleIndex: -1,
+      burnedSubtitleIndex: -1, fontUrls: [],
+    })
+  }
+
+  subtitleUrl(): string {
+    return ''
+  }
+
+  async reportStart(): Promise<void> { /* nothing to report */ }
+  async reportProgress(): Promise<void> { /* nothing to report */ }
+  async reportStop(): Promise<void> { /* nothing to report */ }
+}
+
+/** Companion features, all switched on, kept in memory. Deleting only pretends. */
+export class MockExtras implements Extras {
+  readonly shared = true
+  private s: ExtrasSettings = Object.assign({}, DEFAULT_SETTINGS, { autoRemoveEnabled: true })
+  private hiddenList: HiddenEntry[] = []
+  private kept: string[] = ['m6']
+  private prefs: { [id: string]: TrackPrefs } = {}
+  private video: string
+
+  constructor(video?: string) {
+    this.video = video || ''
+  }
+
+  async skip(): Promise<SkipData> {
+    return { season: {}, item: {} as ItemMarks }
+  }
+  async saveSeasonMark(): Promise<void> { /* ignored */ }
+  async saveItemMark(): Promise<void> { /* ignored */ }
+  async libraryPrefs(): Promise<{ [libraryId: string]: TrackPrefs }> {
+    return this.prefs
+  }
+  async saveLibraryPrefs(libraryId: string, prefs: TrackPrefs): Promise<void> {
+    this.prefs[libraryId] = prefs
+  }
+  async capabilities(): Promise<Capabilities> {
+    return delay({ delete: true, trailers: true, recaps: true, autoRemove: true, isAdmin: true }, 60)
+  }
+  async settings(): Promise<ExtrasSettings> {
+    return delay(Object.assign({}, this.s))
+  }
+  async saveSettings(partial: Partial<ExtrasSettings>): Promise<void> {
+    this.s = Object.assign({}, this.s, partial)
+    return delay(undefined)
+  }
+  async hidden(): Promise<HiddenEntry[]> {
+    return this.hiddenList.slice()
+  }
+  async hide(itemId: string): Promise<void> {
+    this.hiddenList = this.hiddenList.filter((h) => h.itemId !== itemId).concat([{ itemId, hiddenAt: new Date().toISOString() }])
+  }
+  async unhide(itemId: string): Promise<void> {
+    this.hiddenList = this.hiddenList.filter((h) => h.itemId !== itemId)
+  }
+  async keep(): Promise<string[]> {
+    return this.kept.slice()
+  }
+  async setKeep(itemId: string, on: boolean): Promise<void> {
+    this.kept = this.kept.filter((k) => k !== itemId).concat(on ? [itemId] : [])
+  }
+  async deleteItem(_itemId: string, scope: DeleteScope): Promise<DeleteResult> {
+    return delay({ deleted: scope === 'item' ? 1 : 6, message: 'Pretended to delete (' + scope + ') — mock mode' }, 400)
+  }
+  async pendingRemovals(): Promise<PendingRemoval[]> {
+    const day = (d: number) => new Date(Date.now() + d * DAY).toISOString()
+    return delay([
+      { itemId: 'm2', title: 'Paper Satellites', kind: 'movie', watchedAt: iso(5), removeAt: day(2), kept: false },
+      { itemId: 's1-s1-e1', title: 'The Cold Archive · S1 E1', kind: 'episode', watchedAt: iso(4), removeAt: day(3), kept: false },
+      { itemId: 'm6', title: 'Northbound', kind: 'movie', watchedAt: iso(6), removeAt: day(1), kept: true },
+    ])
+  }
+  async removalLog(): Promise<RemovalLogEntry[]> {
+    return delay([
+      { itemId: 'x1', title: 'Harbor Lights', kind: 'movie', removedAt: iso(1), reason: 'auto', by: 'auto-remove' },
+      { itemId: 'x2', title: 'Tidewater · S1 E3', kind: 'episode', removedAt: iso(2), reason: 'manual', by: 'Mock Viewer' },
+    ])
+  }
+  async trailers(): Promise<TrailerInfo> {
+    return delay({ local: 0, remote: [{ name: 'Official Trailer', youtubeId: 'aaaaaaaaaaa' }, { name: 'Teaser', youtubeId: 'bbbbbbbbbbb' }] })
+  }
+  async recaps(): Promise<Recap[]> {
+    return delay([
+      { youtubeId: 'ccccccccccc', title: 'Everything you need to know before the new season', channel: 'Recap Channel', durationSec: 512 },
+      { youtubeId: 'ddddddddddd', title: 'Season recap in 5 minutes', channel: 'Another Channel', durationSec: 301 },
+    ])
+  }
+  ytStreamUrl(youtubeId: string, quality: TrailerQuality): string {
+    return this.video ? this.video + '#' + youtubeId + '-' + quality : 'mock://yt/' + youtubeId + '?q=' + quality
+  }
+}
+

@@ -6,6 +6,7 @@ import type { ComponentChildren } from 'preact'
 import { CompanionExtras, LocalExtras } from '../api/companion'
 import type { Extras } from '../api/companion'
 import { JellyfinAdapter } from '../api/jellyfin'
+import { MockApi, MockExtras } from '../api/mock'
 import type { ClientInfo } from '../api/jellyfin'
 import { browserCaps, tizenCaps } from '../api/profile'
 import type { DeviceCaps, Library, MediaApi, MediaItem } from '../api/types'
@@ -22,6 +23,23 @@ import { PlayerScreen } from './screens/PlayerScreen'
 import { Search } from './screens/Search'
 
 export const VERSION = '0.1.0'
+
+/**
+ * Development only: `?mock=1` runs the app on made-up data (api/mock.ts), `&nocomp=1` without
+ * companion features, `&video=<url>` with a real file for playback. Always false in builds,
+ * which then drop api/mock.ts.
+ */
+const MOCK = import.meta.env.DEV && /[?&]mock=/.test(window.location.search)
+
+function mockParam(name: string): string {
+  const m = new RegExp('[?&]' + name + '=([^&]*)').exec(window.location.search)
+  return m ? decodeURIComponent(m[1]) : ''
+}
+
+const MOCK_CONNECTION: Connection = {
+  session: { serverUrl: 'mock://', token: 'mock', userId: 'u-me', userName: 'Mock Viewer' },
+  companionUrl: 'mock://',
+}
 
 export function clientInfo(): ClientInfo {
   return { device: deviceName(), deviceId: deviceId(), version: VERSION }
@@ -153,15 +171,16 @@ export function ScreenFrame(props: { active: boolean; class?: string; children: 
 
 function Main(props: { conn: Connection; onSignOut: () => void }) {
   const { conn } = props
-  const api = useMemo(() => {
+  const api: MediaApi = useMemo(() => {
+    if (MOCK) return new MockApi(mockParam('video'))
     const a = new JellyfinAdapter(conn.session, clientInfo())
     a.onSignedOut = props.onSignOut
     return a
   }, [conn])
-  const extras: Extras = useMemo(
-    () => (conn.companionUrl ? new CompanionExtras(conn.companionUrl, conn.session.token) : new LocalExtras()),
-    [conn],
-  )
+  const extras: Extras = useMemo(() => {
+    if (MOCK) return mockParam('nocomp') ? new LocalExtras() : new MockExtras(mockParam('video'))
+    return conn.companionUrl ? new CompanionExtras(conn.companionUrl, conn.session.token) : new LocalExtras()
+  }, [conn])
   const caps = useMemo(() => (isTizen ? tizenCaps() : browserCaps()), [])
   const [libraries, setLibraries] = useState<Library[]>([])
   const [stack, setStack] = useState<Entry[]>([{ key: 0, route: { name: 'home' } }])
@@ -247,7 +266,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
 }
 
 export function App() {
-  const [conn, setConn] = useState<Connection | null>(loadConnection)
+  const [conn, setConn] = useState<Connection | null>(() => (MOCK ? MOCK_CONNECTION : loadConnection()))
 
   useEffect(() => {
     registerRemoteKeys()

@@ -80,6 +80,12 @@ export interface MediaItem {
   chapters?: Chapter[]
 }
 
+/** A profile on the media server (for picking whose watch history counts). */
+export interface UserSummary {
+  id: string
+  name: string
+}
+
 export interface Library {
   id: string
   title: string
@@ -183,6 +189,7 @@ export interface DeviceCaps {
 
 export interface MediaApi {
   readonly userName: string
+  readonly userId: string
   imageUrl(ref: ImageRef, width: number): string
   /**
    * `hidden` is the user's hidden Continue Watching list (from Extras.hidden()); entries it
@@ -205,6 +212,8 @@ export interface MediaApi {
   /** Forgets the resume point (leaves the played flag alone). */
   resetProgress(id: string): Promise<void>
   setPlayed(id: string, played: boolean): Promise<void>
+  /** Profiles on the server: all of them for an administrator, else the public ones. */
+  users(): Promise<UserSummary[]>
   /** The library an item belongs to, or null. */
   libraryOf(itemId: string): Promise<string | null>
   /** Intro and credits ranges the backend already knows about. */
