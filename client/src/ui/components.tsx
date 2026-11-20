@@ -413,9 +413,14 @@ export function TopBar(props: { current: string }) {
       <nav class="tabs" data-hscroll="">
         {tab('home', 'Home', () => nav.tab({ name: 'home' }))}
         {libraries.map((l) => tab(l.id, l.title, () => nav.tab({ name: 'library', id: l.id, title: l.title })))}
-        {tab('search', 'Search', () => nav.tab({ name: 'search' }))}
       </nav>
       <div class="topbar-end">
+        <Button
+          class={'btn-sm btn-icon' + (props.current === 'search' ? ' btn-chip is-current' : '')}
+          icon="search"
+          label="Search"
+          onClick={() => nav.tab({ name: 'search' })}
+        />
         <Button
           class={'btn-sm btn-icon' + (props.current === 'settings' ? ' btn-chip is-current' : '')}
           icon="gear"

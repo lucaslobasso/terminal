@@ -119,14 +119,14 @@ This has not been tried on a real TV yet. Expect rough edges and please report t
 | Rewind / Fast forward | Jump 30 seconds back or forward |
 | Previous / Next | Previous or next episode |
 
-In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back, the context-menu key or a right-click opens an item's actions, and the mouse moves the focus.
+In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back, the context-menu key or a right-click opens an item's actions, and the mouse moves the focus. **Alt+L** opens search (the magnifier at the top right), or focuses and selects the search text when search is already open; it works while typing too.
 
 On the trailer screen, Left / Right skip 10 seconds (when the stream allows it) and Up / Down (or Previous / Next) switch between trailers.
 
 **Mark an intro or credits**
 
 1. Open any episode and start playback.
-2. At the start of the intro, choose **Mark intro**. The button changes to **Intro ends here**.
+2. At the start of the intro, choose **Mark intro** (the flag button in the player controls). The button turns amber and its caption changes to **Intro ends here**. Credits use the chequered-flag button.
 3. At the end of the intro, choose **Intro ends here**. Back cancels.
 4. If the season already has a mark, Reel asks whether to save it for **This episode only** or the **Whole season**.
 

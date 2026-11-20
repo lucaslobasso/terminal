@@ -277,6 +277,7 @@ button { font: inherit; color: inherit; }
 .tabs .btn { margin: 0 0.2rem 0 0; }
 .topbar-end { flex: none; display: flex; align-items: center; margin-left: var(--s3); }
 .topbar-end .btn { margin: 0; }
+.topbar-end .btn + .btn { margin-left: var(--s2); }
 .avatar {
   display: inline-block;
   flex: none;
