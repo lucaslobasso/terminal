@@ -124,11 +124,21 @@ export function Detail(props: { active: boolean; id: string }) {
     return true
   }, props.active)
 
+  // Back on screen for touch and mouse (a remote has its Back key; hidden on the TV).
+  const backButton = <Button class="btn-icon detail-back" icon="chevron-left" label="Back" onClick={nav.back} />
+
   if (!data) {
     return (
-      <ScreenFrame active={props.active} class="ui">
+      <ScreenFrame active={props.active} class="ui detail" bleed>
         <div class="page" data-vscroll="">
-          {st.error ? <Message text={st.error.message} onRetry={st.reload} first /> : <Spinner />}
+          {backButton}
+          <div class="page-pad">
+            {st.error ? (
+              <Message error title="Can’t open this title" text={st.error.message} onRetry={st.reload} first>
+                <Button icon="chevron-left" onClick={nav.back}>Go back</Button>
+              </Message>
+            ) : <Spinner />}
+          </div>
         </div>
       </ScreenFrame>
     )
@@ -260,6 +270,7 @@ export function Detail(props: { active: boolean; id: string }) {
 
   const header = (
     <div class="detail-head">
+      {backButton}
       <div class="detail-info">
         {item.logo
           ? <img class="logo-img" src={api.imageUrl(item.logo, IMAGE_WIDTH.logo)} alt={item.title} />

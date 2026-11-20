@@ -282,7 +282,10 @@ h1, h2, h3, p { margin: 0; }
 }
 .seasons .btn { margin-right: var(--s2); }
 .detail-rows { padding-top: var(--s4); }
-.detail-back { position: absolute; left: var(--content-left); top: var(--page-top); z-index: 2; }
+.detail-head { position: relative; }
+/* Back for touch and mouse, above the title; a remote has its Back key, so not on the TV. */
+.detail-back { position: absolute; left: var(--content-left); top: var(--s5); z-index: 2; background: rgba(var(--bg-rgb), 0.55); }
+html.tv .detail-back { display: none; }
 
 /* ---- settings -------------------------------------------------------------------------- */
 
@@ -404,4 +407,5 @@ h1, h2, h3, p { margin: 0; }
   .connect-panel { margin-top: var(--s6); }
   .hero-title, .detail-title { font-size: var(--fs-xl); }
   .hero { height: 60vh; }
+  .panel { padding: var(--s4) var(--s4) var(--s3); }
 }

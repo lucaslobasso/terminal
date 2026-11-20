@@ -8,7 +8,7 @@ import { isTizen } from '../../platform'
 import { loadLastAddress, saveLastAddress } from '../../store'
 import type { Connection } from '../../store'
 import { ScreenFrame, clientInfo, useKeys } from '../app'
-import { Button, Spinner, TextField } from '../components'
+import { Button, Spinner, TextField, initial } from '../components'
 import { focusFirst } from '../focus'
 // The brand mark (transit-ui app icon glyph, currentColor), inlined as markup.
 import markSvg from '../../../public/mark.svg?raw'
@@ -255,7 +255,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
                 tabIndex={-1}
                 onClick={() => pickProfile(u.name)}
               >
-                <span class="profile-avatar">{u.name.charAt(0).toUpperCase()}</span>
+                <span class="profile-avatar">{initial(u.name)}</span>
                 <span class="profile-name">{u.name}</span>
               </button>
             ))}
