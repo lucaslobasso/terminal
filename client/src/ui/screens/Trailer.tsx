@@ -16,6 +16,8 @@ import type { Action } from '../../platform'
 import { ScreenFrame, useApp, useKeys } from '../app'
 import { Button, errorText } from '../components'
 import { focusFirst } from '../focus'
+import { Icon } from '../icons'
+import type { IconName } from '../icons'
 import '../player.css'
 
 export type TrailerSource =
@@ -222,22 +224,38 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
         <div class="trailer-bottom">
           {state === 'paused' ? <span class="trailer-state">Paused</span> : null}
           <span class="trailer-hint">
-            {many ? '▲ ▼ previous / next · ' : ''}◀ ▶ skip 10 s · Back to exit
+            {many ? <KeyHint keys={['up', 'down']} label="Previous / next" /> : null}
+            <KeyHint keys={['back', 'right']} label="Skip 10 s" />
+            <KeyHint keys={[]} word="Back" label="Exit" />
           </span>
         </div>
         {busy ? <div class="player-spinner" /> : null}
         {error ? (
           <div class="player-error">
+            <Icon name="alert" class="player-error-icon" />
             <div class="player-error-title">Can’t play this video</div>
             <div class="player-error-msg">{error}</div>
             {source && source.kind === 'youtube' && quality === '720'
-              ? <Button first onClick={() => { cur.current.retried = true; setQuality('low'); load(index, 'low') }}>Try lower quality</Button>
+              ? <Button first icon="down" onClick={() => { cur.current.retried = true; setQuality('low'); load(index, 'low') }}>Try lower quality</Button>
               : null}
-            {index + 1 < props.sources.length ? <Button onClick={() => go(index + 1)}>Next video</Button> : null}
-            <Button first={!(source && source.kind === 'youtube' && quality === '720')} onClick={() => nav.back()}>Go back</Button>
+            {index + 1 < props.sources.length ? <Button icon="skip-next" onClick={() => go(index + 1)}>Next video</Button> : null}
+            <Button first={!(source && source.kind === 'youtube' && quality === '720')} icon="back" onClick={() => nav.back()}>
+              Go back
+            </Button>
           </div>
         ) : null}
       </div>
     </ScreenFrame>
+  )
+}
+
+/** Remote keys drawn as small key caps (arrows as icons), then what they do. */
+function KeyHint(props: { keys: IconName[]; word?: string; label: string }) {
+  return (
+    <span class="key-hint">
+      {props.keys.map((k) => <span key={k} class="key-cap"><Icon name={k} /></span>)}
+      {props.word ? <span class="key-cap key-cap-word">{props.word}</span> : null}
+      <span class="key-hint-label">{props.label}</span>
+    </span>
   )
 }

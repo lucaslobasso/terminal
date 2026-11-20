@@ -11,6 +11,20 @@ function stroke(d: string): VNode {
   )
 }
 
+/** A circular arrow around a small "10": back (`dir` -1) or forward (1) ten seconds. */
+function jump10(dir: number): VNode {
+  const ring = dir < 0 ? 'M4 13a8 8 0 1 0 8-8M14.5 2.5L12 5l2.5 2.5' : 'M20 13a8 8 0 1 1-8-8M9.5 2.5L12 5l-2.5 2.5'
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={ring} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      <path
+        d="M8.9 11l1.6-1.2v6.4M14.6 9.8c-1.1 0-1.7 1.2-1.7 3.2s.6 3.2 1.7 3.2 1.7-1.2 1.7-3.2-.6-3.2-1.7-3.2z"
+        fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+      />
+    </svg>
+  )
+}
+
 const PATHS = {
   play: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" /></svg>,
   pause: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" fill="currentColor" /></svg>,
@@ -29,10 +43,34 @@ const PATHS = {
   user: stroke('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0'),
   minus: stroke('M5 12h14'),
   plus: stroke('M12 5v14M5 12h14'),
+  close: stroke('M6 6l12 12M18 6L6 18'),
+  search: stroke('M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20'),
+  up: stroke('M5 15l7-7 7 7'),
+  down: stroke('M5 9l7 7 7-7'),
+  right: stroke('M9 5l7 7-7 7'),
+  alert: stroke('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5v5.5M12 16.5v.01'),
+  // Player controls.
+  replay10: jump10(-1),
+  forward10: jump10(1),
+  skip: stroke('M5 6l6 6-6 6M12.5 6l6 6-6 6'),
+  'skip-next': <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5v14l10.5-7z" fill="currentColor" /><path d="M18.5 5.5v13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>,
+  audio: stroke('M4 18v-6a8 8 0 0 1 16 0v6M4 14h3v6H5.5A1.5 1.5 0 0 1 4 18.5zM20 14h-3v6h1.5a1.5 1.5 0 0 0 1.5-1.5z'),
+  subtitles: stroke('M3.5 5.5h17v13h-17zM7 11.5h3.5M13.5 11.5H17M7 15h6.5'),
+  /** A pennant: the start of a range (the intro). */
+  'mark-intro': stroke('M6 21V4M6 4.5h11.5l-3 4 3 4H6'),
+  /** A chequered flag: the end of the show (the credits). */
+  'mark-credits': (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 21V4M6 4.5h12.5v8.5H6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M6 4.5h4.2v4.25H6zM14.3 4.5h4.2v4.25h-4.2zM10.2 8.75h4.2V13h-4.2z" fill="currentColor" />
+    </svg>
+  ),
+  fullscreen: stroke('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'),
+  'fullscreen-exit': stroke('M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5'),
 }
 
 export type IconName = keyof typeof PATHS
 
-export function Icon(props: { name: IconName }) {
-  return <span class="icon">{PATHS[props.name]}</span>
+export function Icon(props: { name: IconName; class?: string }) {
+  return <span class={'icon' + (props.class ? ' ' + props.class : '')}>{PATHS[props.name]}</span>
 }

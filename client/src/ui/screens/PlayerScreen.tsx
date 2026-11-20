@@ -25,6 +25,8 @@ import type { Action } from '../../platform'
 import { loadTrackChoice, saveTrackChoice } from '../../store'
 import { ScreenFrame, useApp, useKeys } from '../app'
 import { focusEl, focusKey, focused, popScope, pushScope } from '../focus'
+import { Icon } from '../icons'
+import type { IconName } from '../icons'
 import '../player.css'
 
 const HIDE_MS = 4000
@@ -1039,20 +1041,38 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
   const rootClass = 'player osd-' + osd + (busy ? ' is-busy' : '')
 
-  const btn = (key: string, label: string, onClick: () => void, first?: boolean) => (
-    <div
-      key={key}
-      class="pbtn"
-      role="button"
-      data-f
-      data-fk={key}
-      data-f-first={first ? true : undefined}
-      tabIndex={-1}
-      onClick={onClick}
-    >
-      {label}
-    </div>
-  )
+  // Round icon buttons. The label shows as a caption under the focused button (a remote has
+  // no hover, so no tooltip), and always while `on` (an open mark waiting for its end).
+  // With `text` the button is a pill that shows the label itself.
+  const btn = (
+    key: string, icon: IconName, label: string, onClick: () => void,
+    opt?: { first?: boolean; big?: boolean; on?: boolean; text?: string; capEnd?: boolean },
+  ) => {
+    const o = opt || {}
+    const cls = 'pbtn' + (o.text ? ' pbtn-pill' : '') + (o.big ? ' pbtn-big' : '') + (o.on ? ' is-on' : '')
+      + (o.capEnd ? ' cap-end' : '')
+    return (
+      <div
+        key={key}
+        class={cls}
+        role="button"
+        aria-label={label}
+        data-f
+        data-fk={key}
+        data-f-first={o.first ? true : undefined}
+        tabIndex={-1}
+        onClick={onClick}
+      >
+        <span class="pbtn-face">
+          <Icon name={icon} />
+          {o.text ? <span class="pbtn-text">{o.text}</span> : null}
+        </span>
+        {o.text ? null : <span class="pbtn-cap"><span class="pbtn-cap-text">{label}</span></span>}
+      </div>
+    )
+  }
+  const markingIntro = !!marking && marking.kind === 'intro'
+  const markingCredits = !!marking && marking.kind === 'credits'
 
   return (
     <ScreenFrame active={props.active} class={rootClass}>
@@ -1122,22 +1142,32 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
             </div>
 
             <div class="osd-buttons">
-              {btn('play', playing ? 'Pause' : 'Play', togglePlay, true)}
-              {btn('back10', '−10s', () => seekBy(-1, 10000))}
-              {btn('fwd10', '+10s', () => seekBy(1, 10000))}
-              {next && btn('next', 'Next episode', goNext)}
-              {plan && plan.audio.length > 0 && btn('audio', 'Audio', () => openMenu('audio', 'audio'))}
-              {plan && plan.subtitles.length > 0 && btn('subs', 'Subtitles', () => openMenu('subs', 'subs'))}
-              {btn('mark-intro', marking && marking.kind === 'intro' ? 'Intro ends here' : 'Mark intro', () => pressMark('intro'))}
-              {btn('mark-credits', marking && marking.kind === 'credits' ? 'Credits end here' : 'Mark credits', () => pressMark('credits'))}
-              {fsSupported && btn('fullscreen', fullscreen ? 'Exit fullscreen' : 'Fullscreen', toggleFullscreen)}
+              <div class="osd-group osd-group-start">
+                {next && btn('next', 'skip-next', 'Next episode', goNext, { text: 'Next episode' })}
+              </div>
+              <div class="osd-group osd-group-center">
+                {btn('back10', 'replay10', 'Back 10 seconds', () => seekBy(-1, 10000))}
+                {btn('play', playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', togglePlay, { first: true, big: true })}
+                {btn('fwd10', 'forward10', 'Forward 10 seconds', () => seekBy(1, 10000))}
+              </div>
+              <div class="osd-group osd-group-end">
+                {plan && plan.audio.length > 0 && btn('audio', 'audio', 'Audio', () => openMenu('audio', 'audio'))}
+                {plan && plan.subtitles.length > 0 && btn('subs', 'subtitles', 'Subtitles', () => openMenu('subs', 'subs'))}
+                {btn('mark-intro', 'mark-intro', markingIntro ? 'Intro ends here' : 'Mark intro', () => pressMark('intro'),
+                  { on: markingIntro })}
+                {btn('mark-credits', 'mark-credits', markingCredits ? 'Credits end here' : 'Mark credits', () => pressMark('credits'),
+                  { on: markingCredits, capEnd: !fsSupported })}
+                {fsSupported && btn('fullscreen', fullscreen ? 'fullscreen-exit' : 'fullscreen',
+                  fullscreen ? 'Exit fullscreen' : 'Fullscreen', toggleFullscreen, { capEnd: true })}
+              </div>
             </div>
           </div>
         </div>
 
         {showSkip && (
           <div class="skip-btn" role="button" data-f data-fk="skip" tabIndex={-1} onClick={doSkip}>
-            {skipLabel}
+            <Icon name={skipNext ? 'skip-next' : 'skip'} />
+            <span class="skip-btn-text">{skipLabel}</span>
           </div>
         )}
 
@@ -1145,8 +1175,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           <div class="next-card">
             <div class="next-card-title">Next episode in {countdown}</div>
             <div class="next-card-name">{episodeLine(next)}</div>
-            <div class="pbtn next-card-btn" role="button" data-f data-fk="next-now" tabIndex={-1} onClick={goNext}>
-              Play now
+            <div class="pbtn pbtn-pill next-card-btn" role="button" data-f data-fk="next-now" tabIndex={-1} onClick={goNext}>
+              <span class="pbtn-face"><Icon name="play" /><span class="pbtn-text">Play now</span></span>
             </div>
             <div class="next-card-hint">Back to cancel</div>
           </div>
@@ -1154,6 +1184,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
         {marking && (
           <div class="mark-hint">
+            <Icon name={marking.kind === 'intro' ? 'mark-intro' : 'mark-credits'} class="mark-hint-icon" />
             Marking {marking.kind === 'intro' ? 'the intro' : 'the credits'} from {fmt(marking.startMs)}.
             Press “{marking.kind === 'intro' ? 'Intro ends here' : 'Credits end here'}” where it ends. Back cancels.
           </div>
@@ -1161,9 +1192,14 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
         {menu && plan && (
           <div class="player-menu" ref={menuRef}>
-            {menu === 'audio' && <div class="player-menu-title">Audio</div>}
-            {menu === 'subs' && <div class="player-menu-title">Subtitles</div>}
-            {menu === 'markscope' && <div class="player-menu-title">This season already has a mark. Save it for</div>}
+            {menu === 'audio' && <div class="player-menu-title"><Icon name="audio" />Audio</div>}
+            {menu === 'subs' && <div class="player-menu-title"><Icon name="subtitles" />Subtitles</div>}
+            {menu === 'markscope' && (
+              <div class="player-menu-title">
+                <Icon name="mark-intro" />
+                This season already has a mark. Save it for
+              </div>
+            )}
             <div class="player-menu-list" data-vscroll>
               {menu === 'audio' && plan.audio.map((t) => (
                 <MenuItem key={t.index} current={t.index === audioIdx} onClick={() => chooseAudio(t.index)}
@@ -1188,9 +1224,12 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
         {error && (
           <div class="player-error">
+            <Icon name="alert" class="player-error-icon" />
             <div class="player-error-title">Can’t play this video</div>
             <div class="player-error-msg">{error}</div>
-            <div class="pbtn" role="button" data-f data-fk="goback" tabIndex={-1} onClick={leave}>Go back</div>
+            <div class="pbtn pbtn-pill" role="button" data-f data-fk="goback" tabIndex={-1} onClick={leave}>
+              <span class="pbtn-face"><Icon name="back" /><span class="pbtn-text">Go back</span></span>
+            </div>
           </div>
         )}
       </div>
@@ -1208,6 +1247,7 @@ function MenuItem(props: { label: string; current: boolean; onClick: () => void 
       tabIndex={-1}
       onClick={props.onClick}
     >
+      {props.current ? <Icon name="check" class="player-menu-check" /> : null}
       {props.label}
     </div>
   )
