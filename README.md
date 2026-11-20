@@ -19,6 +19,9 @@ A lightweight, self-hosted alternative to Plex for series, anime and movies. Ree
 - **Per-library audio and subtitle language.** For example Japanese audio and English subtitles for your anime library. A track you pick by hand is remembered per series.
 - **Specials** are listed after the regular seasons.
 - **Jellyfin sign-in.** Profile tiles (a user without a password signs in with one press), a Quick Connect code on the TV, or name and password.
+- **Actions on any item.** Mark watched or unwatched, remove from Continue Watching, and (for an administrator, with the companion and Radarr/Sonarr) keep or delete. Open them with the **⋯** button on a detail page, by holding Enter on a card, with the Tools or red key on the remote, or by right-clicking in the browser.
+- **Trailers and recaps.** Trailers stored with the media play everywhere; YouTube trailers and "previously on" recaps play through the companion, on the TV too.
+- **Library cleanup.** An administrator can let the companion remove watched movies and episodes a set number of days after they were watched (default 7, off until turned on), in **Settings**.
 - **Works with or without the companion.** Without it the app connects straight to a Jellyfin address. Skip marks and preferences then stay on that device.
 
 ### Out of scope
@@ -101,13 +104,16 @@ This has not been tried on a real TV yet. Expect rough edges and please report t
 | Key | Action |
 | --- | --- |
 | Arrows | Move focus |
-| Enter | Select |
+| Enter | Select; hold it on a card to open its actions |
+| Tools / red key | Actions of the focused item |
 | Back | Go back (leaves the app from the first screen) |
 | Play / Pause | Play or pause |
 | Rewind / Fast forward | Jump 30 seconds back or forward |
 | Previous / Next | Previous or next episode |
 
-In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back.
+In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back, the context-menu key or a right-click opens an item's actions, and the mouse moves the focus.
+
+On the trailer screen, Left / Right skip 10 seconds (when the stream allows it) and Up / Down (or Previous / Next) switch between trailers.
 
 **Mark an intro or credits**
 
@@ -120,7 +126,7 @@ Credits work the same way with **Mark credits** and **Credits end here**. The in
 
 **Audio and subtitle language per library**
 
-Open a library and use the **Audio** and **Subtitles** buttons in its toolbar to cycle through the options. The choice is saved per library. With the companion it is shared by all your devices.
+Open **Settings** (the gear in the top bar) and use the **Audio** and **Subtitles** buttons next to each library to cycle through the options. The choice is saved per library. With the companion it is shared by all your devices.
 
 ## Development
 
@@ -128,7 +134,7 @@ Client (Node.js, in `client/`):
 
 ```bash
 npm install
-npm run dev            # Vite dev server on http://localhost:5173
+npm run dev            # Vite dev server on http://localhost:5173 (add ?mock=1 for made-up data, no server)
 npm test               # unit tests (Vitest)
 npm run typecheck      # tsc --noEmit
 npm run build          # type check and web build into dist/

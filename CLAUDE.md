@@ -49,7 +49,21 @@ Also:
 - `data-hscroll` marks a horizontally scrolling row and `data-vscroll` a vertically scrolling page; focus changes scroll them.
 - Every screen renders inside `ScreenFrame` (`ui/app.tsx`). It confines navigation to the screen and restores the last focus. Lower screens stay mounted but hidden.
 - Screens see key presses first through `useKeys(handler, active)`. Return true to consume.
+- Hovering with the mouse moves the focus (`app.tsx`), so there is no separate hover style: style `:focus` only.
+- Items with actions carry `data-menu` and listen for `MENU_EVENT` (`components.tsx`; `Card` and `VirtualGrid` take `onMenu`). `app.tsx` sends the event on a long Enter press (600 ms, `ui/longpress.ts`; short presses click on release, and until a key release has been seen Enter clicks on press), on the `menu` action (Tools 10135 and red 403 on Tizen, registered in `platform.ts`; the context-menu key 93 in a browser) and on right-click. `AppCtx.openActions` shows the sheet (`ui/sheet.tsx`); which actions appear is decided in `ui/actions.ts` from `AppCtx.features` (companion capabilities, all false without one).
+- Overlays (action sheet, dialogs) push their own focus scope and handle Back through `useKeys`; give the focus back to the opener on close.
 - Use `TextField` for text input. Arrowing onto it only highlights it; Enter starts editing, so the TV's on-screen keyboard stays closed until then. Do not focus an `<input>` directly.
+
+## Styling
+
+- `ui/styles.css` starts with the design tokens: colours (`--bg-rgb` for see-through scrims), spacing `--s1..--s7`, type `--fs-xs..--fs-2xl`, radii, and the card sizes. Use them; no raw colours elsewhere (player.css included).
+- Card sizes (`--poster-w`, `--thumb-w`, `--card-gap`, `--card-row-gap`, `--card-meta-h`) are read by `VirtualGrid`, so rows and grids match. Change them only there.
+- One button class: `Button` / `.btn` with variants `btn-primary`, `btn-sm`, `btn-ghost` (tabs), `btn-chip` (seasons, sorts), `btn-icon`, `btn-danger`.
+- `html.tv-video` makes the page see-through for AVPlay; only set it when the AVPlay player is in use.
+
+## Mock mode (development)
+
+`npm run dev`, then open `/?mock=1`: `api/mock.ts` serves generated fixtures with SVG artwork, so every screen renders without a server. `&nocomp=1` drops companion features, `&video=<url>` gives playback a real file. `app.tsx` reaches it only behind `import.meta.env.DEV`, so builds drop it; keep `mock.ts` free of top-level side effects.
 
 ## TV performance
 
