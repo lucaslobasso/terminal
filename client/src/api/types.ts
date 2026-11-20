@@ -11,6 +11,30 @@ export interface Chapter {
   name: string
 }
 
+export type PersonKind = 'actor' | 'director' | 'writer' | 'other'
+
+export interface Person {
+  id: string
+  name: string
+  /** Character played, or job title. */
+  role?: string
+  kind: PersonKind
+  /** Portrait; turn it into a URL with MediaApi.imageUrl. */
+  image?: ImageRef
+}
+
+export interface RemoteTrailer {
+  name: string
+  url: string
+}
+
+/** A Continue Watching entry the user hid (id of a movie, episode or series). */
+export interface HiddenEntry {
+  itemId: string
+  /** ISO timestamp. */
+  hiddenAt: string
+}
+
 export interface MediaItem {
   id: string
   kind: ItemKind
@@ -31,6 +55,22 @@ export interface MediaItem {
   /** 16:9 artwork. */
   thumb?: ImageRef
   backdrop?: ImageRef
+  /** Transparent title logo. For an episode this is the series logo. */
+  logo?: ImageRef
+  /** Detail-only (from item()): cast and crew. */
+  people?: Person[]
+  /** Detail-only: external ids, e.g. { imdb: 'tt0113277', tmdb: '949' } (keys lower-cased). */
+  providerIds?: Record<string, string>
+  /** Detail-only: trailer links (usually YouTube). */
+  remoteTrailers?: RemoteTrailer[]
+  /** Detail-only: number of trailers stored with the media. */
+  localTrailerCount?: number
+  /** Detail-only: whether the signed-in user may delete the item from the media server. */
+  canDelete?: boolean
+  /** ISO timestamp of the last time this user played the item. */
+  lastPlayedAt?: string
+  studios?: string[]
+  tagline?: string
   /** Resume point, if the item was left half-watched. */
   positionMs?: number
   /** 0..1 */
@@ -38,6 +78,12 @@ export interface MediaItem {
   played?: boolean
   unplayedCount?: number
   chapters?: Chapter[]
+}
+
+/** A profile on the media server (for picking whose watch history counts). */
+export interface UserSummary {
+  id: string
+  name: string
 }
 
 export interface Library {
@@ -143,8 +189,13 @@ export interface DeviceCaps {
 
 export interface MediaApi {
   readonly userName: string
+  readonly userId: string
   imageUrl(ref: ImageRef, width: number): string
-  home(): Promise<HomeData>
+  /**
+   * `hidden` is the user's hidden Continue Watching list (from Extras.hidden()); entries it
+   * covers are dropped from `continueWatching` (see filterHidden in api/hidden.ts).
+   */
+  home(hidden?: HiddenEntry[]): Promise<HomeData>
   libraryItems(libraryId: string, start: number, limit: number, sort: SortKey): Promise<Page<MediaItem>>
   item(id: string): Promise<MediaItem>
   seasons(seriesId: string): Promise<MediaItem[]>
@@ -154,7 +205,15 @@ export interface MediaApi {
   /** The episode that follows the given one, or null. */
   episodeAfter(episode: MediaItem): Promise<MediaItem | null>
   search(query: string): Promise<MediaItem[]>
+  /** Items like this one. */
+  similar(id: string, limit?: number): Promise<MediaItem[]>
+  /** Trailers stored with the media (playable like any item). */
+  localTrailers(id: string): Promise<MediaItem[]>
+  /** Forgets the resume point (leaves the played flag alone). */
+  resetProgress(id: string): Promise<void>
   setPlayed(id: string, played: boolean): Promise<void>
+  /** Profiles on the server: all of them for an administrator, else the public ones. */
+  users(): Promise<UserSummary[]>
   /** The library an item belongs to, or null. */
   libraryOf(itemId: string): Promise<string | null>
   /** Intro and credits ranges the backend already knows about. */

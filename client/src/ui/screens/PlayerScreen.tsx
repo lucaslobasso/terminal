@@ -941,15 +941,15 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     }
   }, [])
 
-  // While on screen: the page goes transparent so the TV's video layer shows, and the TV
-  // must not start its screen saver.
+  // While on screen: on AVPlay the page goes transparent so the TV's video layer shows (a
+  // browser keeps the dark page behind its <video>), and the TV must not start its screen saver.
   useEffect(() => {
     if (!props.active) return
     const root = document.documentElement
-    root.classList.add('playing')
+    if (m.kind === 'avplay') root.classList.add('tv-video')
     setScreenSaver(false)
     return () => {
-      root.classList.remove('playing')
+      root.classList.remove('tv-video')
       setScreenSaver(true)
       if (!m.dead) pause()
     }

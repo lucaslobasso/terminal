@@ -49,7 +49,21 @@ Also:
 - `data-hscroll` marks a horizontally scrolling row and `data-vscroll` a vertically scrolling page; focus changes scroll them.
 - Every screen renders inside `ScreenFrame` (`ui/app.tsx`). It confines navigation to the screen and restores the last focus. Lower screens stay mounted but hidden.
 - Screens see key presses first through `useKeys(handler, active)`. Return true to consume.
+- Hovering with the mouse moves the focus (`app.tsx`), so there is no separate hover style: style `:focus` only.
+- Items with actions carry `data-menu` and listen for `MENU_EVENT` (`components.tsx`; `Card` and `VirtualGrid` take `onMenu`). `app.tsx` sends the event on a long Enter press (600 ms, `ui/longpress.ts`; short presses click on release, and until a key release has been seen Enter clicks on press), on the `menu` action (Tools 10135 and red 403 on Tizen, registered in `platform.ts`; the context-menu key 93 in a browser) and on right-click. `AppCtx.openActions` shows the sheet (`ui/sheet.tsx`); which actions appear is decided in `ui/actions.ts` from `AppCtx.features` (companion capabilities, all false without one).
+- Overlays (action sheet, dialogs) push their own focus scope and handle Back through `useKeys`; give the focus back to the opener on close.
 - Use `TextField` for text input. Arrowing onto it only highlights it; Enter starts editing, so the TV's on-screen keyboard stays closed until then. Do not focus an `<input>` directly.
+
+## Styling
+
+- `ui/styles.css` starts with the design tokens: colours (`--bg-rgb` for see-through scrims), spacing `--s1..--s7`, type `--fs-xs..--fs-2xl`, radii, and the card sizes. Use them; no raw colours elsewhere (player.css included).
+- Card sizes (`--poster-w`, `--thumb-w`, `--card-gap`, `--card-row-gap`, `--card-meta-h`) are read by `VirtualGrid`, so rows and grids match. Change them only there.
+- One button class: `Button` / `.btn` with variants `btn-primary`, `btn-sm`, `btn-ghost` (tabs), `btn-chip` (seasons, sorts), `btn-icon`, `btn-danger`.
+- `html.tv-video` makes the page see-through for AVPlay; only set it when the AVPlay player is in use.
+
+## Mock mode (development)
+
+`npm run dev`, then open `/?mock=1`: `api/mock.ts` serves generated fixtures with SVG artwork, so every screen renders without a server. `&nocomp=1` drops companion features, `&video=<url>` gives playback a real file. `app.tsx` reaches it only behind `import.meta.env.DEV`, so builds drop it; keep `mock.ts` free of top-level side effects.
 
 ## TV performance
 
@@ -63,6 +77,10 @@ Also:
 - Native AOT: JSON is source-generated (`ReelJson`). No reflection, no runtime-generated serializers. Add new request and response types to the JSON context.
 - `AddEndpointFilter` must be its own statement (`var authed = api.MapGroup(""); authed.AddEndpointFilter(...)`), not chained on `MapGroup(...)`. Chained, the AOT request-delegate generator skips the routes.
 - The API is authenticated by validating the Jellyfin token (`X-Reel-Token`) against Jellyfin. Validate every id and value that reaches SQLite.
+- Admin-only routes check `JellyfinUser.IsAdmin` (from `Policy.IsAdministrator` on `/Users/Me`, cached with the user id). `/api/yt/stream/*` is in the `media` group, the only place a `?token=` query token is accepted.
+- Media is deleted only through Radarr/Sonarr (`DeleteService`), never by touching files; Jellyfin mounts media read-only. Matching and selection logic stays pure (`ArrMatch`, `RemovalPlanner`, `YouTube`, `SettingsUpdate`) and is unit-tested. Upstream calls go through `UpstreamHttp`, which the tests replace with `FakeHttp`; never point tests or manual runs at a live Radarr/Sonarr.
+- Upstream JSON shapes live in the separate `UpstreamJson` context (case-insensitive read, camelCase write).
+- Optional env vars switch features on (`/api/capabilities`): `JELLYFIN_API_KEY`, `RADARR_URL`+`RADARR_API_KEY`, `SONARR_URL`+`SONARR_API_KEY`, `YT_RESOLVER_URL`, `YT_RESOLVER_TOKEN`.
 - Config comes from environment variables: `JELLYFIN_URL` (required; a full URL, or just `:port` meaning "same host the client reached Reel on", which clients resolve in `resolveJellyfinUrl` and which requires `JELLYFIN_INTERNAL_URL`), `JELLYFIN_INTERNAL_URL`, `REEL_PORT` (7335), `REEL_DATA`, `REEL_WEB`.
 
 ## Testing and honesty

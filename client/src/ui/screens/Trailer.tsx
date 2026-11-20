@@ -1,0 +1,243 @@
+// Trailers and recaps: a deliberately small player (not PlayerScreen) that steps through a
+// list of candidates. Trailers stored with the media stream from the media server like any
+// item; YouTube ones come through the companion's proxy (Extras.ytStreamUrl), retried once at
+// low quality when the 720p stream fails.
+//
+// Keys: Enter / Play / Pause toggle playback, Left / Right skip 10 s (only when the stream can
+// seek), Up / Down or previous / next switch candidates, Back or Stop leave.
+
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { TrailerQuality } from '../../api/youtube'
+import { AvPlayPlayer } from '../../player/avplay'
+import { Html5Player } from '../../player/html5'
+import type { Player, PlayerState } from '../../player/types'
+import { hasAvPlay, setScreenSaver } from '../../platform'
+import type { Action } from '../../platform'
+import { ScreenFrame, useApp, useKeys } from '../app'
+import { Button, errorText } from '../components'
+import { focusFirst } from '../focus'
+import '../player.css'
+
+export type TrailerSource =
+  | { kind: 'local'; itemId: string; name: string }
+  | { kind: 'youtube'; youtubeId: string; name: string; note?: string }
+
+const OVERLAY_MS = 3000
+const SKIP_MS = 10000
+
+export function TrailerScreen(props: { active: boolean; title: string; sources: TrailerSource[] }) {
+  const { api, extras, caps, nav } = useApp()
+  const container = useRef<HTMLDivElement>(null)
+  const player = useRef<Player | null>(null)
+  const dead = useRef(false)
+  const preferred = useRef<TrailerQuality>('720')
+  const [index, setIndex] = useState(0)
+  const [quality, setQuality] = useState<TrailerQuality>('720')
+  const [state, setState] = useState<PlayerState>('loading')
+  const [error, setError] = useState('')
+  const [overlay, setOverlay] = useState(true)
+  const overlayTimer = useRef(0)
+  // Read by player callbacks, which outlive renders.
+  const cur = useRef({ index: 0, quality: '720' as TrailerQuality, retried: false })
+
+  const source = props.sources[index]
+  const avplay = hasAvPlay()
+
+  const showOverlay = () => {
+    setOverlay(true)
+    window.clearTimeout(overlayTimer.current)
+    overlayTimer.current = window.setTimeout(() => { if (!dead.current) setOverlay(false) }, OVERLAY_MS)
+  }
+
+  const destroy = () => {
+    const p = player.current
+    player.current = null
+    if (p) {
+      try { p.destroy() } catch (e) { /* already gone */ }
+    }
+  }
+
+  const load = async (i: number, q: TrailerQuality) => {
+    destroy()
+    const s = props.sources[i]
+    const el = container.current
+    if (!s || !el || dead.current) return
+    cur.current = { index: i, quality: q, retried: cur.current.index === i ? cur.current.retried : false }
+    setError('')
+    setState('loading')
+    showOverlay()
+    let self: Player | null = null
+    const events = {
+      onState: (st: PlayerState, msg?: string) => { if (self && self === player.current) onState(st, msg) },
+      onTime: () => undefined,
+    }
+    self = avplay ? new AvPlayPlayer(el, events) : new Html5Player(el, events)
+    player.current = self
+    try {
+      if (s.kind === 'local') {
+        const plan = await api.playback(s.itemId, caps, {})
+        if (self !== player.current) return
+        self.load({ url: plan.url, hls: plan.hls, startMs: 0 })
+      } else {
+        self.load({ url: extras.ytStreamUrl(s.youtubeId, q), hls: false, startMs: 0 })
+      }
+    } catch (e) {
+      if (self === player.current) fail(errorText(e))
+    }
+  }
+
+  const fail = (msg: string) => {
+    destroy()
+    setState('error')
+    setError(msg)
+  }
+
+  const onState = (st: PlayerState, msg?: string) => {
+    if (dead.current) return
+    const c = cur.current
+    const s = props.sources[c.index]
+    if (st === 'error') {
+      // The 720p stream is a live remux; the low one is a plain file and fails less often.
+      if (s && s.kind === 'youtube' && c.quality === '720' && !c.retried) {
+        c.retried = true
+        setQuality('low')
+        load(c.index, 'low')
+        return
+      }
+      fail(msg || 'The video could not be played')
+      return
+    }
+    if (st === 'ended') {
+      if (c.index + 1 < props.sources.length) go(c.index + 1)
+      else nav.back()
+      return
+    }
+    setState(st)
+    if (st === 'paused') showOverlay()
+  }
+
+  const go = (i: number) => {
+    if (i < 0 || i >= props.sources.length) return
+    cur.current.retried = false
+    setIndex(i)
+    setQuality(preferred.current)
+    load(i, preferred.current)
+  }
+
+  // Start with the quality chosen in Settings (720 when unknown).
+  useEffect(() => {
+    let started = false
+    const start = (q: TrailerQuality) => {
+      if (started || dead.current) return
+      started = true
+      preferred.current = q
+      setQuality(q)
+      load(0, q)
+    }
+    extras.settings().then((s) => start(s.trailerQuality), () => start('720'))
+    const t = window.setTimeout(() => start('720'), 3000)
+    return () => {
+      window.clearTimeout(t)
+      dead.current = true
+      window.clearTimeout(overlayTimer.current)
+      destroy()
+    }
+  }, [])
+
+  // While on screen: the TV's video layer must show through and the screen saver stay off.
+  useEffect(() => {
+    if (!props.active) return
+    const root = document.documentElement
+    if (avplay) root.classList.add('tv-video')
+    setScreenSaver(false)
+    return () => {
+      root.classList.remove('tv-video')
+      setScreenSaver(true)
+      const p = player.current
+      if (p) p.pause()
+    }
+  }, [props.active])
+
+  useEffect(() => {
+    if (error) focusFirst()
+  }, [error])
+
+  const seekable = (): boolean => {
+    const p = player.current
+    if (!p || p.duration() <= 0) return false
+    const v = p.video
+    return !v || (v.seekable.length > 0 && v.seekable.end(v.seekable.length - 1) > 1)
+  }
+
+  const toggle = () => {
+    const p = player.current
+    if (!p) return
+    if (state === 'paused') p.play()
+    else p.pause()
+  }
+
+  useKeys((a: Action) => {
+    if (a === 'back') return false // the app pops the screen
+    showOverlay()
+    if (error) return false // the buttons of the error panel take the keys
+    const p = player.current
+    switch (a) {
+      case 'enter':
+      case 'playpause': toggle(); return true
+      case 'play': if (p) p.play(); return true
+      case 'pause': if (p) p.pause(); return true
+      case 'stop': nav.back(); return true
+      case 'left':
+      case 'right':
+      case 'rew':
+      case 'ff':
+        if (p && seekable()) p.seek(p.position() + (a === 'left' || a === 'rew' ? -SKIP_MS : SKIP_MS))
+        return true
+      case 'up':
+      case 'prev': go(index - 1); return true
+      case 'down':
+      case 'next': go(index + 1); return true
+      default: return false
+    }
+  }, props.active)
+
+  const busy = !error && (state === 'loading' || state === 'buffering')
+  const many = props.sources.length > 1
+  const name = source ? source.name : ''
+  const note = source && source.kind === 'youtube' ? source.note : ''
+
+  return (
+    <ScreenFrame active={props.active} class={'player trailer' + (overlay || state === 'paused' || error ? ' show-ui' : '')}>
+      <div class="player-root" onMouseMove={showOverlay}>
+        <div class="player-video" ref={container} />
+        <div class="player-hit" onClick={() => { toggle(); showOverlay() }} />
+        <div class="trailer-top">
+          <div class="osd-title">{props.title}</div>
+          <div class="osd-subtitle">
+            {name}
+            {note ? ' · ' + note : ''}
+            {many ? <span class="trailer-count">{index + 1} / {props.sources.length}</span> : null}
+          </div>
+        </div>
+        <div class="trailer-bottom">
+          {state === 'paused' ? <span class="trailer-state">Paused</span> : null}
+          <span class="trailer-hint">
+            {many ? '▲ ▼ previous / next · ' : ''}◀ ▶ skip 10 s · Back to exit
+          </span>
+        </div>
+        {busy ? <div class="player-spinner" /> : null}
+        {error ? (
+          <div class="player-error">
+            <div class="player-error-title">Can’t play this video</div>
+            <div class="player-error-msg">{error}</div>
+            {source && source.kind === 'youtube' && quality === '720'
+              ? <Button first onClick={() => { cur.current.retried = true; setQuality('low'); load(index, 'low') }}>Try lower quality</Button>
+              : null}
+            {index + 1 < props.sources.length ? <Button onClick={() => go(index + 1)}>Next video</Button> : null}
+            <Button first={!(source && source.kind === 'youtube' && quality === '720')} onClick={() => nav.back()}>Go back</Button>
+          </div>
+        ) : null}
+      </div>
+    </ScreenFrame>
+  )
+}

@@ -10,12 +10,15 @@ export const isTizen: boolean = __TIZEN__ || typeof w.tizen !== 'undefined'
 export type Action =
   | 'left' | 'right' | 'up' | 'down' | 'enter' | 'back'
   | 'playpause' | 'play' | 'pause' | 'stop' | 'rew' | 'ff' | 'prev' | 'next'
+  /** Opens the actions of the focused item: Tools or the red key on a Samsung remote. */
+  | 'menu'
 
 const KEYS: { [code: number]: Action } = {
   37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'enter',
   10009: 'back', 27: 'back',
   10252: 'playpause', 415: 'play', 19: 'pause', 413: 'stop',
   412: 'rew', 417: 'ff', 10232: 'prev', 10233: 'next',
+  10135: 'menu', 403: 'menu',
 }
 
 /** On-screen keyboard keys of the Samsung IME. */
@@ -28,6 +31,7 @@ export function actionFor(e: KeyboardEvent): Action | null {
   if (!isTizen) {
     if (e.keyCode === 32) return 'playpause'
     if (e.keyCode === 8) return 'back'
+    if (e.keyCode === 93) return 'menu' // the context-menu key of a PC keyboard
   }
   return null
 }
@@ -42,6 +46,12 @@ export function registerRemoteKeys(): void {
     ])
   } catch (e) {
     // Older firmware: the arrow, enter and back keys still work without this.
+  }
+  // Separately, so a model without these keys still gets the media keys above.
+  try {
+    w.tizen.tvinputdevice.registerKeyBatch(['Tools', 'ColorF0Red'])
+  } catch (e) {
+    // The actions sheet stays reachable by long-pressing Enter.
   }
 }
 

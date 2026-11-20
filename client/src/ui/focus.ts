@@ -100,7 +100,14 @@ function reveal(el: HTMLElement): void {
   if (page) {
     const r = page.getBoundingClientRect()
     const e = el.getBoundingClientRect()
-    // Keep the focused element around the middle, so the next row is always in view.
+    // Near the top of the page (a header, a billboard, the first row) the page stays scrolled
+    // to the top, so titles above the focus never slide out of view.
+    const bottomInPage = e.bottom - r.top + page.scrollTop
+    if (bottomInPage <= r.height * 0.92) {
+      page.scrollTop = 0
+      return
+    }
+    // Further down, keep the focused element around the middle, so the next row is in view.
     const target = r.top + (r.height - e.height) * 0.45
     if (Math.abs(e.top - target) > 4) page.scrollTop += e.top - target
   }

@@ -397,3 +397,41 @@ describe('buildPlan', () => {
     expect(() => buildPlan('it1', info({ SupportsDirectPlay: true }), BASE, 'tok', caps, { forceRemux: true })).toThrow(/cannot play/)
   })
 })
+
+describe('mapItem extras', () => {
+  it('maps logo, people, trailers, ids and last played', () => {
+    const m = mapItem({
+      Id: 'm1', Type: 'Movie', Name: 'Heat', ImageTags: { Logo: 'l1' },
+      People: [
+        { Id: 'p1', Name: 'Al', Type: 'Actor', Role: 'Vincent', PrimaryImageTag: 'pt' },
+        { Id: 'p2', Name: 'Michael', Type: 'Director' },
+        { Id: 'p3', Name: 'Someone', Type: 'Producer' },
+      ],
+      ProviderIds: { Imdb: 'tt0113277', Tmdb: '949', Empty: '' },
+      RemoteTrailers: [{ Url: 'https://youtu.be/dQw4w9WgXcQ', Name: 'Trailer' }, { Name: 'no url' }],
+      LocalTrailerCount: 2, CanDelete: true, Studios: [{ Name: 'Warner' }], Taglines: ['A tagline'],
+      UserData: { LastPlayedDate: '2026-01-02T03:04:05.0000000Z', Played: true },
+    })
+    expect(m.logo).toBe('m1|Logo|l1')
+    expect(m.people).toEqual([
+      { id: 'p1', name: 'Al', kind: 'actor', role: 'Vincent', image: 'p1|Primary|pt' },
+      { id: 'p2', name: 'Michael', kind: 'director' },
+      { id: 'p3', name: 'Someone', kind: 'other' },
+    ])
+    expect(m.providerIds).toEqual({ imdb: 'tt0113277', tmdb: '949' })
+    expect(m.remoteTrailers).toEqual([{ name: 'Trailer', url: 'https://youtu.be/dQw4w9WgXcQ' }])
+    expect(m.localTrailerCount).toBe(2)
+    expect(m.canDelete).toBe(true)
+    expect(m.studios).toEqual(['Warner'])
+    expect(m.tagline).toBe('A tagline')
+    expect(m.lastPlayedAt).toBe('2026-01-02T03:04:05.0000000Z')
+  })
+
+  it('uses the series logo for an episode and leaves absent fields out', () => {
+    const m = mapItem({ Id: 'e1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', ParentLogoItemId: 's1', ParentLogoImageTag: 'lt' })
+    expect(m.logo).toBe('s1|Logo|lt')
+    expect(m.people).toBeUndefined()
+    expect(m.canDelete).toBeUndefined()
+    expect(m.lastPlayedAt).toBeUndefined()
+  })
+})

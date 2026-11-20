@@ -1,8 +1,23 @@
 namespace Reel.Server;
 
+/// <summary>A Radarr or Sonarr instance: base URL (no trailing slash) and API key.</summary>
+public sealed record ArrEndpoint(string Url, string ApiKey);
+
 public sealed record ReelOptions(int Port, string JellyfinUrl, string JellyfinInternalUrl, string DataDir, string WebDir)
 {
     public const string Version = "0.1.0";
+
+    /// <summary>Jellyfin API key for server-side work (auto-remove, library refresh). Optional.</summary>
+    public string? JellyfinApiKey { get; init; }
+    public ArrEndpoint? Radarr { get; init; }
+    public ArrEndpoint? Sonarr { get; init; }
+    /// <summary>yt-resolver sidecar base URL (no trailing slash). Optional.</summary>
+    public string? YtResolverUrl { get; init; }
+    public string? YtResolverToken { get; init; }
+
+    public bool CanDelete => Radarr is not null || Sonarr is not null;
+    public bool CanYouTube => YtResolverUrl is not null;
+    public bool CanAutoRemove => JellyfinApiKey is not null && CanDelete;
 
     public static ReelOptions From(IConfiguration c)
     {
@@ -33,6 +48,35 @@ public sealed record ReelOptions(int Port, string JellyfinUrl, string JellyfinIn
         if (string.IsNullOrWhiteSpace(web)) web = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 
         return new ReelOptions(port, jellyfin, string.IsNullOrEmpty(internalUrl) ? jellyfin : internalUrl,
-            Path.GetFullPath(data), Path.GetFullPath(web));
+            Path.GetFullPath(data), Path.GetFullPath(web))
+        {
+            JellyfinApiKey = Opt(c, "JELLYFIN_API_KEY"),
+            Radarr = Arr(c, "RADARR"),
+            Sonarr = Arr(c, "SONARR"),
+            YtResolverUrl = Url(c, "YT_RESOLVER_URL"),
+            YtResolverToken = Opt(c, "YT_RESOLVER_TOKEN"),
+        };
+    }
+
+    private static string? Opt(IConfiguration c, string key) => c[key]?.Trim() is { Length: > 0 } v ? v : null;
+
+    private static string? Url(IConfiguration c, string key)
+    {
+        var v = Opt(c, key)?.TrimEnd('/');
+        if (v is null) return null;
+        if (!Uri.TryCreate(v, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https"))
+            throw new InvalidOperationException($"{key} '{v}' is not an http(s) URL, e.g. http://radarr:7878");
+        return v;
+    }
+
+    // Both URL and key are needed; one without the other is a configuration mistake worth failing on.
+    private static ArrEndpoint? Arr(IConfiguration c, string prefix)
+    {
+        var url = Url(c, prefix + "_URL");
+        var key = Opt(c, prefix + "_API_KEY");
+        if (url is null && key is null) return null;
+        if (url is null || key is null)
+            throw new InvalidOperationException($"{prefix}_URL and {prefix}_API_KEY must be set together");
+        return new ArrEndpoint(url, key);
     }
 }

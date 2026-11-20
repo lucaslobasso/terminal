@@ -4,9 +4,10 @@ import {
   buildPlan, mapItem, mapLatest, mapLibraries, mapSegments, mergeContinueWatching, msToTicks,
   orderSeasons, playbackInfoBody,
 } from './jellyfin-map'
+import { filterHidden } from './hidden'
 import type {
-  DeviceCaps, HomeData, ImageRef, MediaApi, MediaItem, Page, PlaybackPlan, PlaybackRequest,
-  PlaybackState, Segment, SortKey, SubtitleTrack,
+  DeviceCaps, HiddenEntry, HomeData, ImageRef, MediaApi, MediaItem, Page, PlaybackPlan, PlaybackRequest,
+  PlaybackState, Segment, SortKey, SubtitleTrack, UserSummary,
 } from './types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -141,6 +142,8 @@ export async function quickConnectPoll(base: string, client: ClientInfo, qc: Qui
 // ---- the adapter -------------------------------------------------------------------
 
 const LIST_FIELDS = 'PrimaryImageAspectRatio'
+/** Extra data only the detail screen needs. */
+const DETAIL_FIELDS = 'People,ProviderIds,RemoteTrailers,LocalTrailerCount,CanDelete,Studios,Taglines'
 const IMAGES = 'enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1'
 
 const SORT: { [k in SortKey]: string } = {
@@ -162,6 +165,10 @@ export class JellyfinAdapter implements MediaApi {
 
   get userName(): string {
     return this.s.userName
+  }
+
+  get userId(): string {
+    return this.s.userId
   }
 
   private async call(method: string, path: string, body?: unknown): Promise<Dto> {
@@ -191,7 +198,7 @@ export class JellyfinAdapter implements MediaApi {
       + '?fillWidth=' + Math.round(width) + '&quality=80&format=Webp&tag=' + p[2]
   }
 
-  async home(): Promise<HomeData> {
+  async home(hidden?: HiddenEntry[]): Promise<HomeData> {
     const u = this.uid
     const [views, resume, nextUp] = await Promise.all([
       this.get('/UserViews?' + u),
@@ -203,7 +210,8 @@ export class JellyfinAdapter implements MediaApi {
       this.get('/Items/Latest?' + u + '&parentId=' + lib.id + '&limit=16&fields=' + LIST_FIELDS + '&' + IMAGES)
         .catch(() => [])))
     return {
-      continueWatching: mergeContinueWatching((resume.Items || []).map(mapItem), (nextUp.Items || []).map(mapItem)),
+      continueWatching: filterHidden(
+        mergeContinueWatching((resume.Items || []).map(mapItem), (nextUp.Items || []).map(mapItem)), hidden || []),
       libraries,
       latest: libraries
         .map((library, i) => ({ library, items: mapLatest(latestLists[i] || []) }))
@@ -220,7 +228,7 @@ export class JellyfinAdapter implements MediaApi {
   }
 
   async item(id: string): Promise<MediaItem> {
-    return mapItem(await this.get('/Items/' + id + '?' + this.uid))
+    return mapItem(await this.get('/Items/' + id + '?' + this.uid + '&fields=' + DETAIL_FIELDS))
   }
 
   async seasons(seriesId: string): Promise<MediaItem[]> {
@@ -262,8 +270,35 @@ export class JellyfinAdapter implements MediaApi {
     return (r.Items || []).map(mapItem)
   }
 
+  async similar(id: string, limit = 16): Promise<MediaItem[]> {
+    const r = await this.get('/Items/' + id + '/Similar?' + this.uid + '&limit=' + limit
+      + '&fields=' + LIST_FIELDS + '&enableImageTypes=Primary&imageTypeLimit=1')
+    return ((r && r.Items) || []).map(mapItem)
+  }
+
+  async localTrailers(id: string): Promise<MediaItem[]> {
+    const list: Dto[] = (await this.get('/Items/' + id + '/LocalTrailers?' + this.uid)) || []
+    return list.map(mapItem)
+  }
+
+  async resetProgress(id: string): Promise<void> {
+    // UpdateUserItemDataDto: only the fields present are changed.
+    await this.call('POST', '/UserItems/' + id + '/UserData?' + this.uid, { PlaybackPositionTicks: 0 })
+  }
+
   async setPlayed(id: string, played: boolean): Promise<void> {
     await this.call(played ? 'POST' : 'DELETE', '/UserPlayedItems/' + id + '?' + this.uid)
+  }
+
+  async users(): Promise<UserSummary[]> {
+    let list: Dto[]
+    try {
+      // The full list needs an administrator; everyone else sees the public profiles.
+      list = (await this.get('/Users')) || []
+    } catch (e) {
+      list = (await this.get('/Users/Public')) || []
+    }
+    return list.filter((u) => u && u.Id).map((u) => ({ id: u.Id, name: u.Name || '' }))
   }
 
   async libraryOf(itemId: string): Promise<string | null> {

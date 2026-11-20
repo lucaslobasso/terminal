@@ -9,7 +9,7 @@ A lightweight, self-hosted alternative to Plex for series, anime and movies. Ree
 
 > **Status: early version (v0.1.0).** Unit tests cover the logic. The Tizen app builds and passes an automated Chromium 63 compatibility check, but it has not been run on a real TV yet. The Docker image builds (linux-musl-x64, about 32 MB) and runs next to Jellyfin 12.4.0; the arm64 build is untested. See [Status and limits](#status-and-limits).
 
-**[Features](#features) · [How it works](#how-it-works) · [Requirements](#requirements) · [Quick start](#quick-start) · [TV app](#install-on-a-samsung-tv) · [Using it](#using-it) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits) · [Roadmap](#roadmap)**
+**[Features](#features) · [How it works](#how-it-works) · [Requirements](#requirements) · [Quick start](#quick-start) · [TV app](#install-on-a-samsung-tv) · [Using it](#using-it) · [Removing media](#removing-media) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits) · [Roadmap](#roadmap)**
 
 ## Features
 
@@ -19,6 +19,10 @@ A lightweight, self-hosted alternative to Plex for series, anime and movies. Ree
 - **Per-library audio and subtitle language.** For example Japanese audio and English subtitles for your anime library. A track you pick by hand is remembered per series.
 - **Specials** are listed after the regular seasons.
 - **Jellyfin sign-in.** Profile tiles (a user without a password signs in with one press), a Quick Connect code on the TV, or name and password.
+- **Actions on any item.** Mark watched or unwatched, remove from Continue Watching, and (for an administrator, with the companion and Radarr/Sonarr) keep or delete. Open them with the **⋯** button on a detail page, by holding Enter on a card, with the Tools or red key on the remote, or by right-clicking in the browser.
+- **Remove what you watched, safely.** Admins can delete a movie, an episode, a season, a series or just the watched episodes. Reel asks Radarr and Sonarr to do it, so nothing downloads again. Optional auto-remove (in **Settings**) clears watched media after a set number of days (default 7); it is off until an admin turns it on. See [Removing media](#removing-media).
+- **Keep and hide.** Mark a movie, series or season as kept so auto-remove never touches it. Hide an entry from Continue Watching (per user); it comes back when you play it again.
+- **Trailers and recaps.** Trailers stored with the media play everywhere; YouTube trailers from Jellyfin's metadata and short "previously on" recaps stream through the companion and an optional yt-resolver sidecar, on the TV too.
 - **Works with or without the companion.** Without it the app connects straight to a Jellyfin address. Skip marks and preferences then stay on that device.
 
 ### Out of scope
@@ -39,7 +43,7 @@ Music, photos, live TV, plugins, cloud accounts and remote access. For remote ac
 ```
 
 - **MediaApi.** The app never talks to Jellyfin directly. It talks to its own small, backend-neutral interface in [`client/src/api/types.ts`](client/src/api/types.ts). Today the only implementation is a Jellyfin adapter.
-- **Companion.** A tiny .NET 11 Native AOT minimal API with SQLite. It serves the web app and stores what Jellyfin has no place for: skip marks and per-library audio and subtitle preferences. Port 7335 by default. Video never passes through it.
+- **Companion.** A tiny .NET 11 Native AOT minimal API with SQLite. It serves the web app and stores what Jellyfin has no place for: skip marks, per-library audio and subtitle preferences, kept and hidden items, and global settings. Optionally it talks to Radarr, Sonarr and a yt-resolver sidecar for deleting media, trailers and recaps. Port 7335 by default. Library video never passes through it; only trailer and recap streams do.
 - **Playback.** The client sends Jellyfin a profile of what the device can play. Jellyfin direct plays, remuxes (repackages without re-encoding) or converts only the audio when it can. If a file's video cannot be decoded on the device, Jellyfin's transcoder takes over and the player shows a "Transcoding" badge.
 - **Later.** The plan is to replace Jellyfin with Reel's own lightweight server that implements the same `MediaApi`, without rewriting the app. The companion is the seed of that server.
 
@@ -68,7 +72,14 @@ Settings in `docker/.env`:
 | --- | --- | --- |
 | `JELLYFIN_URL` | yes | Jellyfin address **as other devices on your network reach it**, for example `http://192.168.1.10:8096`. It is handed to the TV and web clients, so it must not be `localhost` or `127.0.0.1`. When Jellyfin runs on the same machine as Reel, set just the port (`:8096`): clients then use whatever address they reached Reel on, so a changing LAN IP breaks nothing. This form needs `JELLYFIN_INTERNAL_URL`. |
 | `JELLYFIN_INTERNAL_URL` | no | Address Reel itself uses to reach Jellyfin, for example `http://jellyfin:8096` inside the compose network. Defaults to `JELLYFIN_URL`. |
+| `RADARR_URL`, `RADARR_API_KEY` | no | Radarr address as Reel reaches it (e.g. `http://radarr:7878`) and its API key. Turns on deleting movies. Set both or neither. |
+| `SONARR_URL`, `SONARR_API_KEY` | no | Same for Sonarr (e.g. `http://sonarr:8989`). Turns on deleting episodes, seasons and series. |
+| `JELLYFIN_API_KEY` | no | A Jellyfin API key (Dashboard > API Keys). With Radarr or Sonarr it makes auto-remove available; it also refreshes the library after a delete. |
+| `YT_RESOLVER_URL` | no | Address of the yt-resolver sidecar. Turns on trailers and recaps. |
+| `YT_RESOLVER_TOKEN` | no | Shared secret sent to yt-resolver as `X-Resolver-Token`, if it requires one. |
 | `MEDIA_PATH` | only with the `jellyfin` profile | Host folder with your media, mounted read-only into the bundled Jellyfin. |
+
+Each optional feature stays off while its variables are empty. Clients ask `GET /api/capabilities` what is on.
 
 The image fixes `REEL_PORT=7335`, `REEL_DATA=/data` and `REEL_WEB=/app/wwwroot`. The compose file keeps the SQLite data in `docker/data/`. Do not commit `.env` or that folder.
 
@@ -101,13 +112,16 @@ This has not been tried on a real TV yet. Expect rough edges and please report t
 | Key | Action |
 | --- | --- |
 | Arrows | Move focus |
-| Enter | Select |
+| Enter | Select; hold it on a card to open its actions |
+| Tools / red key | Actions of the focused item |
 | Back | Go back (leaves the app from the first screen) |
 | Play / Pause | Play or pause |
 | Rewind / Fast forward | Jump 30 seconds back or forward |
 | Previous / Next | Previous or next episode |
 
-In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back.
+In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back, the context-menu key or a right-click opens an item's actions, and the mouse moves the focus.
+
+On the trailer screen, Left / Right skip 10 seconds (when the stream allows it) and Up / Down (or Previous / Next) switch between trailers.
 
 **Mark an intro or credits**
 
@@ -120,7 +134,21 @@ Credits work the same way with **Mark credits** and **Credits end here**. The in
 
 **Audio and subtitle language per library**
 
-Open a library and use the **Audio** and **Subtitles** buttons in its toolbar to cycle through the options. The choice is saved per library. With the companion it is shared by all your devices.
+Open **Settings** (the gear in the top bar) and use the **Audio** and **Subtitles** buttons next to each library to cycle through the options. The choice is saved per library. With the companion it is shared by all your devices.
+
+## Removing media
+
+Jellyfin should mount your media **read-only**; Radarr (movies) and Sonarr (TV) own the files. So Reel never deletes a file itself. It finds the item in Radarr or Sonarr by its TMDB, TVDB or IMDb id and asks that app to remove it, in a way that stops it from coming back:
+
+| What | Reel asks |
+| --- | --- |
+| A movie | Radarr deletes the movie and its files and adds an import exclusion. |
+| An episode, a season, or the episodes you watched | Sonarr deletes the episode files and unmonitors those episodes. A file that also holds an unwatched episode is kept when deleting watched episodes. |
+| A series | Sonarr deletes the series and its files and adds an import list exclusion. |
+
+Afterwards Reel asks Jellyfin to rescan its libraries, and records the removal in a log that admins can read. Only Jellyfin administrators can delete. Items Radarr or Sonarr do not manage cannot be deleted from Reel.
+
+**Auto-remove** (needs `JELLYFIN_API_KEY` plus Radarr or Sonarr) runs every hour, first about two minutes after start. It is **off by default**: an admin picks the owner (the Jellyfin user whose watch history counts), the number of days (default 7), checks the preview of pending removals, and then turns it on. A played movie or episode is removed once its last play is older than that many days, unless it is kept (the item, its season or its series) or any user is partway through it.
 
 ## Development
 
@@ -128,7 +156,7 @@ Client (Node.js, in `client/`):
 
 ```bash
 npm install
-npm run dev            # Vite dev server on http://localhost:5173
+npm run dev            # Vite dev server on http://localhost:5173 (add ?mock=1 for made-up data, no server)
 npm test               # unit tests (Vitest)
 npm run typecheck      # tsc --noEmit
 npm run build          # type check and web build into dist/
@@ -157,7 +185,7 @@ client/                 TypeScript + Preact + Vite
   shells/tizen/         Samsung TV packaging (own README)
 server/
   Reel.Server/          the companion (.NET 11 Native AOT, SQLite)
-  Reel.Server.Tests/    API tests
+  Reel.Server.Tests/    API and logic tests (upstreams faked, nothing real is called)
 docker/                 Dockerfile, compose.yaml, .env.example
 ```
 
@@ -170,6 +198,7 @@ docker/                 Dockerfile, compose.yaml, .env.example
 - **Samsung TVs since 2018 do not decode DTS or TrueHD.** The server converts that audio.
 - **10-bit H.264 and, on 2019 TVs, AV1** need the server's video transcode.
 - **ASS on the TV is plain text.** Signs, karaoke and drawings are dropped.
+- **Deleting and auto-remove are tested against faked Radarr, Sonarr and Jellyfin only.** They have not been run against a live stack yet; check the pending-removals preview before you turn auto-remove on.
 
 ## Roadmap
 

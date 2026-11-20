@@ -10,7 +10,7 @@ const DEBOUNCE_MS = 400
 const MIN_CHARS = 2
 
 export function Search(props: { active: boolean }) {
-  const { api, nav } = useApp()
+  const { api, nav, openActions } = useApp()
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
   // One request per query; the grid pages through the result in memory.
@@ -36,7 +36,7 @@ export function Search(props: { active: boolean }) {
   }
 
   const header = (
-    <div class="grid-header">
+    <div class="grid-header under-topbar">
       <TextField
         value={text}
         onInput={setText}
@@ -56,6 +56,7 @@ export function Search(props: { active: boolean }) {
         variant="poster"
         renderItem={(item: MediaItem) => <CardContent item={item} variant="poster" />}
         onSelect={nav.open}
+        onMenu={(item) => openActions({ item })}
         resetKey={query}
         active={props.active}
         header={header}
