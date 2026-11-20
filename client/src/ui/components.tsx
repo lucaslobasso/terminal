@@ -167,7 +167,7 @@ export function Toast(props: { text: string }) {
  * Name of the DOM event that asks an element for its actions. app.tsx sends it to the
  * focused `data-menu` element on a long Enter press or the Tools key, and on right-click.
  */
-export const MENU_EVENT = 'reelmenu'
+export const MENU_EVENT = 'terminalmenu'
 
 /**
  * TV-friendly text input. Arrowing onto the field only highlights it; Enter (or a click)
@@ -409,13 +409,18 @@ export function TopBar(props: { current: string }) {
   )
   return (
     <header class={'topbar' + (solid ? ' is-solid' : '')} ref={ref}>
-      <div class="brand">Reel</div>
+      <div class="brand">Terminal</div>
       <nav class="tabs" data-hscroll="">
         {tab('home', 'Home', () => nav.tab({ name: 'home' }))}
         {libraries.map((l) => tab(l.id, l.title, () => nav.tab({ name: 'library', id: l.id, title: l.title })))}
-        {tab('search', 'Search', () => nav.tab({ name: 'search' }))}
       </nav>
       <div class="topbar-end">
+        <Button
+          class={'btn-sm btn-icon' + (props.current === 'search' ? ' btn-chip is-current' : '')}
+          icon="search"
+          label="Search"
+          onClick={() => nav.tab({ name: 'search' })}
+        />
         <Button
           class={'btn-sm btn-icon' + (props.current === 'settings' ? ' btn-chip is-current' : '')}
           icon="gear"

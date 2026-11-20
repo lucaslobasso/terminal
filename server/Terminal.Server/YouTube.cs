@@ -1,4 +1,4 @@
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>YouTube id parsing and recap picking. Pure.</summary>
 public static class YouTube

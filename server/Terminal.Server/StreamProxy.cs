@@ -1,4 +1,4 @@
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>Copies an upstream response (status, media headers, body) to the client, then disposes it.</summary>
 public sealed class StreamProxyResult(HttpResponseMessage upstream) : IResult

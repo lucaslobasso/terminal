@@ -1,4 +1,4 @@
-// Pure translation between Jellyfin's wire format and Reel's types. No network in here,
+// Pure translation between Jellyfin's wire format and Terminal's types. No network in here,
 // so all of it is unit tested against recorded responses.
 
 import type {
@@ -129,7 +129,7 @@ export function mapItem(d: Dto): MediaItem {
 }
 
 /**
- * The "latest" list mixes series with single new episodes. Reel shows the series either
+ * The "latest" list mixes series with single new episodes. Terminal shows the series either
  * way, once.
  */
 export function mapLatest(list: Dto[]): MediaItem[] {
@@ -257,7 +257,7 @@ export function toDeviceProfile(caps: DeviceCaps): Dto {
     .map((f) => ({ Format: f, Method: 'External' }))
 
   return {
-    Name: 'Reel',
+    Name: 'Terminal',
     MaxStreamingBitrate: 200000000,
     MaxStaticBitrate: 200000000,
     MusicStreamingTranscodingBitrate: 384000,

@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <RootNamespace>Reel.Server.Tests</RootNamespace>
+    <RootNamespace>Terminal.Server.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,7 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Reel.Server\Reel.Server.csproj" />
+    <ProjectReference Include="..\Terminal.Server\Terminal.Server.csproj" />
   </ItemGroup>
 
   <ItemGroup>

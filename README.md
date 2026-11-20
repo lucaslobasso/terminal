@@ -1,10 +1,10 @@
-# Reel
+# Terminal
 
-A lightweight, self-hosted alternative to Plex for series, anime and movies. Reel is a small app for the browser and for Samsung TVs. It plays what your Jellyfin server already holds, with a calm interface, smart intro skipping and sensible anime defaults. "Reel" is a working name.
+A lightweight, self-hosted alternative to Plex for series, anime and movies. Terminal is a small app for the browser and for Samsung TVs. It plays what your Jellyfin server already holds, with a calm interface, smart intro skipping and sensible anime defaults.
 
 - **For people who run their own media.** You own a NAS or a PC, you are comfortable with Docker, and the Plex and Jellyfin TV clients feel heavy to you.
-- **Plays the file as it is.** Direct play whenever the device can, a repackage or an audio-only conversion when it cannot. Reel builds no video transcoder of its own.
-- **Skips intros once, everywhere.** Mark the intro in one episode and Reel finds it in the rest of the season.
+- **Plays the file as it is.** Direct play whenever the device can, a repackage or an audio-only conversion when it cannot. Terminal builds no video transcoder of its own.
+- **Skips intros once, everywhere.** Mark the intro in one episode and Terminal finds it in the rest of the season.
 - **Made for anime.** Japanese audio with English subtitles by default, styled subtitles in the browser, specials after the seasons.
 
 > **Status: early version (v0.1.0).** Unit tests cover the logic. The Tizen app builds and passes an automated Chromium 63 compatibility check, but it has not been run on a real TV yet. The Docker image builds (linux-musl-x64, about 32 MB) and runs next to Jellyfin 12.4.0; the arm64 build is untested. See [Status and limits](#status-and-limits).
@@ -20,7 +20,7 @@ A lightweight, self-hosted alternative to Plex for series, anime and movies. Ree
 - **Specials** are listed after the regular seasons.
 - **Jellyfin sign-in.** Profile tiles (a user without a password signs in with one press), a Quick Connect code on the TV, or name and password.
 - **Actions on any item.** Mark watched or unwatched, remove from Continue Watching, and (for an administrator, with the companion and Radarr/Sonarr) keep or delete. Open them with the **⋯** button on a detail page, by holding Enter on a card, with the Tools or red key on the remote, or by right-clicking in the browser.
-- **Remove what you watched, safely.** Admins can delete a movie, an episode, a season, a series or just the watched episodes. Reel asks Radarr and Sonarr to do it, so nothing downloads again. Optional auto-remove (in **Settings**) clears watched media after a set number of days (default 7); it is off until an admin turns it on. See [Removing media](#removing-media).
+- **Remove what you watched, safely.** Admins can delete a movie, an episode, a season, a series or just the watched episodes. Terminal asks Radarr and Sonarr to do it, so nothing downloads again. Optional auto-remove (in **Settings**) clears watched media after a set number of days (default 7); it is off until an admin turns it on. See [Removing media](#removing-media).
 - **Keep and hide.** Mark a movie, series or season as kept so auto-remove never touches it. Hide an entry from Continue Watching (per user); it comes back when you play it again.
 - **Trailers and recaps.** Trailers stored with the media play everywhere; YouTube trailers from Jellyfin's metadata and short "previously on" recaps stream through the companion and an optional yt-resolver sidecar, on the TV too.
 - **Works with or without the companion.** Without it the app connects straight to a Jellyfin address. Skip marks and preferences then stay on that device.
@@ -37,7 +37,7 @@ Music, photos, live TV, plugins, cloud accounts and remote access. For remote ac
  Web app ─────────┘      (own interface)                     │
         │                                                    │
         │  skip marks, audio/subtitle preferences            │
-        └──────────> Reel companion (SQLite)                 │
+        └──────────> Terminal companion (SQLite)                 │
                                                              │
  Video streams go straight from Jellyfin to the device <─────┘
 ```
@@ -45,7 +45,7 @@ Music, photos, live TV, plugins, cloud accounts and remote access. For remote ac
 - **MediaApi.** The app never talks to Jellyfin directly. It talks to its own small, backend-neutral interface in [`client/src/api/types.ts`](client/src/api/types.ts). Today the only implementation is a Jellyfin adapter.
 - **Companion.** A tiny .NET 11 Native AOT minimal API with SQLite. It serves the web app and stores what Jellyfin has no place for: skip marks, per-library audio and subtitle preferences, kept and hidden items, and global settings. Optionally it talks to Radarr, Sonarr and a yt-resolver sidecar for deleting media, trailers and recaps. Port 7335 by default. Library video never passes through it; only trailer and recap streams do.
 - **Playback.** The client sends Jellyfin a profile of what the device can play. Jellyfin direct plays, remuxes (repackages without re-encoding) or converts only the audio when it can. If a file's video cannot be decoded on the device, Jellyfin's transcoder takes over and the player shows a "Transcoding" badge.
-- **Later.** The plan is to replace Jellyfin with Reel's own lightweight server that implements the same `MediaApi`, without rewriting the app. The companion is the seed of that server.
+- **Later.** The plan is to replace Jellyfin with Terminal's own lightweight server that implements the same `MediaApi`, without rewriting the app. The companion is the seed of that server.
 
 ## Requirements
 
@@ -64,15 +64,15 @@ cp .env.example .env      # then edit .env
 docker compose up -d --build
 ```
 
-Open `http://<your-host>:7335` in a browser. The first sign-in asks for the address of the Reel companion; it finds Jellyfin through it.
+Open `http://<your-host>:7335` in a browser. The first sign-in asks for the address of the Terminal companion; it finds Jellyfin through it.
 
 Settings in `docker/.env`:
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `JELLYFIN_URL` | yes | Jellyfin address **as other devices on your network reach it**, for example `http://192.168.1.10:8096`. It is handed to the TV and web clients, so it must not be `localhost` or `127.0.0.1`. When Jellyfin runs on the same machine as Reel, set just the port (`:8096`): clients then use whatever address they reached Reel on, so a changing LAN IP breaks nothing. This form needs `JELLYFIN_INTERNAL_URL`. |
-| `JELLYFIN_INTERNAL_URL` | no | Address Reel itself uses to reach Jellyfin, for example `http://jellyfin:8096` inside the compose network. Defaults to `JELLYFIN_URL`. |
-| `RADARR_URL`, `RADARR_API_KEY` | no | Radarr address as Reel reaches it (e.g. `http://radarr:7878`) and its API key. Turns on deleting movies. Set both or neither. |
+| `JELLYFIN_URL` | yes | Jellyfin address **as other devices on your network reach it**, for example `http://192.168.1.10:8096`. It is handed to the TV and web clients, so it must not be `localhost` or `127.0.0.1`. When Jellyfin runs on the same machine as Terminal, set just the port (`:8096`): clients then use whatever address they reached Terminal on, so a changing LAN IP breaks nothing. This form needs `JELLYFIN_INTERNAL_URL`. |
+| `JELLYFIN_INTERNAL_URL` | no | Address Terminal itself uses to reach Jellyfin, for example `http://jellyfin:8096` inside the compose network. Defaults to `JELLYFIN_URL`. |
+| `RADARR_URL`, `RADARR_API_KEY` | no | Radarr address as Terminal reaches it (e.g. `http://radarr:7878`) and its API key. Turns on deleting movies. Set both or neither. |
 | `SONARR_URL`, `SONARR_API_KEY` | no | Same for Sonarr (e.g. `http://sonarr:8989`). Turns on deleting episodes, seasons and series. |
 | `JELLYFIN_API_KEY` | no | A Jellyfin API key (Dashboard > API Keys). With Radarr or Sonarr it makes auto-remove available; it also refreshes the library after a delete. |
 | `YT_RESOLVER_URL` | no | Address of the yt-resolver sidecar. Turns on trailers and recaps. |
@@ -81,7 +81,15 @@ Settings in `docker/.env`:
 
 Each optional feature stays off while its variables are empty. Clients ask `GET /api/capabilities` what is on.
 
-The image fixes `REEL_PORT=7335`, `REEL_DATA=/data` and `REEL_WEB=/app/wwwroot`. The compose file keeps the SQLite data in `docker/data/`. Do not commit `.env` or that folder.
+The image fixes `TERMINAL_PORT=7335`, `TERMINAL_DATA=/data` and `TERMINAL_WEB=/app/wwwroot`. The compose file keeps the SQLite data in `docker/data/`. Do not commit `.env` or that folder.
+
+**Coming from Reel?** Terminal was called Reel before, and an existing setup keeps working:
+
+- The old `REEL_PORT`, `REEL_DATA` and `REEL_WEB` variables are still read when the `TERMINAL_*` ones are not set. They are deprecated; rename them when you can.
+- On first start the server renames `reel.db` (and its `-wal`/`-shm` files) in the data folder to `terminal.db`. Stop the old container first; if the files are still in use, the server refuses to start rather than begin with an empty database.
+- Browsers and TVs move their saved sign-in, device id and track choices (`reel.*` in local storage) to `terminal.*` on the next start.
+- The server still accepts the old `X-Reel-Token` header and still answers `reel: true` in `/api/config`, so an older client keeps working against a new server and the other way round.
+- In `docker/compose.yaml` the service is now `terminal`. Run `docker compose down` with the old file before `up` with the new one, or remove the old `reel` container by hand.
 
 **No Jellyfin yet?** The compose file has an optional Jellyfin service, behind the `jellyfin` profile:
 
@@ -93,7 +101,7 @@ Jellyfin then listens on port 8096. Set `JELLYFIN_URL` to `http://<your-host>:80
 
 ## Install on a Samsung TV
 
-Reel is not in the Samsung store. A TV needs Developer Mode and a sideloaded package. The short version:
+Terminal is not in the Samsung store. A TV needs Developer Mode and a sideloaded package. The short version:
 
 ```bash
 cd client
@@ -119,16 +127,16 @@ This has not been tried on a real TV yet. Expect rough edges and please report t
 | Rewind / Fast forward | Jump 30 seconds back or forward |
 | Previous / Next | Previous or next episode |
 
-In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back, the context-menu key or a right-click opens an item's actions, and the mouse moves the focus.
+In the browser the same keys work on a keyboard. Space plays and pauses, Backspace goes back, the context-menu key or a right-click opens an item's actions, and the mouse moves the focus. **Alt+L** opens search (the magnifier at the top right), or focuses and selects the search text when search is already open; it works while typing too.
 
 On the trailer screen, Left / Right skip 10 seconds (when the stream allows it) and Up / Down (or Previous / Next) switch between trailers.
 
 **Mark an intro or credits**
 
 1. Open any episode and start playback.
-2. At the start of the intro, choose **Mark intro**. The button changes to **Intro ends here**.
+2. At the start of the intro, choose **Mark intro** (the flag button in the player controls). The button turns amber and its caption changes to **Intro ends here**. Credits use the chequered-flag button.
 3. At the end of the intro, choose **Intro ends here**. Back cancels.
-4. If the season already has a mark, Reel asks whether to save it for **This episode only** or the **Whole season**.
+4. If the season already has a mark, Terminal asks whether to save it for **This episode only** or the **Whole season**.
 
 Credits work the same way with **Mark credits** and **Credits end here**. The intro is measured from the start of the episode and the credits from its end, so the same mark fits episodes of different lengths. A **Skip** button then appears in the other episodes.
 
@@ -138,15 +146,15 @@ Open **Settings** (the gear in the top bar) and use the **Audio** and **Subtitle
 
 ## Removing media
 
-Jellyfin should mount your media **read-only**; Radarr (movies) and Sonarr (TV) own the files. So Reel never deletes a file itself. It finds the item in Radarr or Sonarr by its TMDB, TVDB or IMDb id and asks that app to remove it, in a way that stops it from coming back:
+Jellyfin should mount your media **read-only**; Radarr (movies) and Sonarr (TV) own the files. So Terminal never deletes a file itself. It finds the item in Radarr or Sonarr by its TMDB, TVDB or IMDb id and asks that app to remove it, in a way that stops it from coming back:
 
-| What | Reel asks |
+| What | Terminal asks |
 | --- | --- |
 | A movie | Radarr deletes the movie and its files and adds an import exclusion. |
 | An episode, a season, or the episodes you watched | Sonarr deletes the episode files and unmonitors those episodes. A file that also holds an unwatched episode is kept when deleting watched episodes. |
 | A series | Sonarr deletes the series and its files and adds an import list exclusion. |
 
-Afterwards Reel asks Jellyfin to rescan its libraries, and records the removal in a log that admins can read. Only Jellyfin administrators can delete. Items Radarr or Sonarr do not manage cannot be deleted from Reel.
+Afterwards Terminal asks Jellyfin to rescan its libraries, and records the removal in a log that admins can read. Only Jellyfin administrators can delete. Items Radarr or Sonarr do not manage cannot be deleted from Terminal.
 
 **Auto-remove** (needs `JELLYFIN_API_KEY` plus Radarr or Sonarr) runs once a day, first about two minutes after start. It is **off by default**: an admin picks the owner (the Jellyfin user whose watch history counts), the number of days (default 7), checks the preview of pending removals, and then turns it on. A played movie or episode is removed once its last play is older than that many days, unless it is kept (the item, its season or its series) or any user is partway through it.
 
@@ -161,17 +169,17 @@ npm test               # unit tests (Vitest)
 npm run typecheck      # tsc --noEmit
 npm run build          # type check and web build into dist/
 npm run build:tizen    # TV build into dist-tizen/app/, with a compatibility guard
-npm run package:tizen  # build, then sign into dist-tizen/Reel.wgt
+npm run package:tizen  # build, then sign into dist-tizen/Terminal.wgt
 ```
 
 Companion (.NET 11 SDK, in `server/`):
 
 ```bash
 dotnet test
-JELLYFIN_URL=http://192.168.1.10:8096 dotnet run --project Reel.Server    # PowerShell: $env:JELLYFIN_URL = "..."
+JELLYFIN_URL=http://192.168.1.10:8096 dotnet run --project Terminal.Server    # PowerShell: $env:JELLYFIN_URL = "..."
 ```
 
-`server/nuget.config` pins package restore to nuget.org. Without `REEL_WEB` pointing at a built client (`client/dist`), the companion serves only its API. To publish the Native AOT binary you also need a C++ toolchain. The `docker/Dockerfile` does the whole build, including the web client.
+`server/nuget.config` pins package restore to nuget.org. Without `TERMINAL_WEB` pointing at a built client (`client/dist`), the companion serves only its API. To publish the Native AOT binary you also need a C++ toolchain. The `docker/Dockerfile` does the whole build, including the web client.
 
 [`CLAUDE.md`](CLAUDE.md) lists the conventions and the Tizen 5.0 constraints that the code follows.
 
@@ -184,8 +192,8 @@ client/                 TypeScript + Preact + Vite
   src/ui/               app shell, focus navigation, screens
   shells/tizen/         Samsung TV packaging (own README)
 server/
-  Reel.Server/          the companion (.NET 11 Native AOT, SQLite)
-  Reel.Server.Tests/    API and logic tests (upstreams faked, nothing real is called)
+  Terminal.Server/      the companion (.NET 11 Native AOT, SQLite)
+  Terminal.Server.Tests/  API and logic tests (upstreams faked, nothing real is called)
 docker/                 Dockerfile, compose.yaml, .env.example
 ```
 
@@ -202,6 +210,6 @@ docker/                 Dockerfile, compose.yaml, .env.example
 
 ## Roadmap
 
-- Reel's own lightweight server behind the same `MediaApi`, replacing Jellyfin.
+- Terminal's own lightweight server behind the same `MediaApi`, replacing Jellyfin.
 - Validation on real Samsung TVs.
 - A Samsung store release.

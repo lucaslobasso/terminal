@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>The Jellyfin user behind a token.</summary>
 public sealed record JellyfinUser(string Id, bool IsAdmin);

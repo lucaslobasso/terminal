@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { LocalExtras, resolveJellyfinUrl } from './companion'
+import { LocalExtras, probeCompanion, resolveJellyfinUrl } from './companion'
 
 describe('resolveJellyfinUrl', () => {
   it('keeps a full address as it is, minus trailing slashes', () => {
@@ -61,7 +61,31 @@ describe('LocalExtras', () => {
     expect(await x.keep()).toEqual([])
     expect(await x.trailers()).toEqual({ local: 0, remote: [] })
     expect(await x.recaps()).toEqual([])
-    await expect(x.deleteItem()).rejects.toThrow(/Reel server/)
-    await expect(x.setKeep()).rejects.toThrow(/Reel server/)
+    await expect(x.deleteItem()).rejects.toThrow(/Terminal server/)
+    await expect(x.setKeep()).rejects.toThrow(/Terminal server/)
+  })
+})
+
+describe('probeCompanion', () => {
+  const g = globalThis as unknown as { fetch?: unknown }
+  const saved = g.fetch
+  const answer = (body: unknown) => {
+    g.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve(body) })
+  }
+  afterEach(() => { g.fetch = saved })
+
+  it('accepts a Terminal server', async () => {
+    answer({ terminal: true, reel: true, version: '0.1.0', jellyfinUrl: 'http://10.0.0.2:8096' })
+    expect(await probeCompanion('http://10.0.0.2:7335')).toBe('http://10.0.0.2:8096')
+  })
+
+  it('still accepts a server from before the rename (only `reel`)', async () => {
+    answer({ reel: true, version: '0.1.0', jellyfinUrl: ':8096' })
+    expect(await probeCompanion('http://10.0.0.2:7335')).toBe('http://10.0.0.2:8096')
+  })
+
+  it('rejects anything else', async () => {
+    answer({ version: '10.9', jellyfinUrl: 'http://x' })
+    expect(await probeCompanion('http://10.0.0.2:7335')).toBe(null)
   })
 })

@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>Shared HTTP clients for calls to Jellyfin, Radarr, Sonarr and yt-resolver. Tests swap the handler.</summary>
 public sealed class UpstreamHttp
@@ -60,7 +60,7 @@ internal static class Http
 }
 
 /// <summary>Jellyfin calls made by the server, either with a caller's token or with JELLYFIN_API_KEY.</summary>
-public sealed class JellyfinApi(UpstreamHttp http, ReelOptions opts)
+public sealed class JellyfinApi(UpstreamHttp http, TerminalOptions opts)
 {
     private const string Service = "Jellyfin";
     private readonly string _base = opts.JellyfinInternalUrl;
@@ -171,7 +171,7 @@ public sealed class ArrApi(HttpClient http, ArrEndpoint ep, string service)
 }
 
 /// <summary>The yt-resolver sidecar (search and stream YouTube videos).</summary>
-public sealed class YtResolver(UpstreamHttp http, ReelOptions opts)
+public sealed class YtResolver(UpstreamHttp http, TerminalOptions opts)
 {
     private const string Service = "yt-resolver";
 

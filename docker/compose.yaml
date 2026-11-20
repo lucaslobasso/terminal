@@ -1,7 +1,7 @@
 # Run from this folder:  docker compose up -d --build
 # With the bundled Jellyfin: docker compose --profile jellyfin up -d --build
 services:
-  reel:
+  terminal:
     build:
       context: ..
       dockerfile: docker/Dockerfile

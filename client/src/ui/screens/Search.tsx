@@ -36,7 +36,7 @@ export function Search(props: { active: boolean }) {
   }
 
   const header = (
-    <div class="grid-header under-topbar">
+    <div class="grid-header under-topbar" data-search>
       <TextField
         value={text}
         onInput={setText}

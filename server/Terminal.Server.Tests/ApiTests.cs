@@ -5,9 +5,9 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Reel.Server;
+using Terminal.Server;
 
-namespace Reel.Server.Tests;
+namespace Terminal.Server.Tests;
 
 public sealed class FakeValidator : ITokenValidator
 {
@@ -21,9 +21,9 @@ public sealed class FakeValidator : ITokenValidator
     };
 }
 
-public sealed class ReelApp : WebApplicationFactory<Program>
+public sealed class TerminalApp : WebApplicationFactory<Program>
 {
-    public string DataDir { get; } = Directory.CreateTempSubdirectory("reel-data-").FullName;
+    public string DataDir { get; } = Directory.CreateTempSubdirectory("terminal-data-").FullName;
     public string? WebDir { get; }
 
     private readonly Dictionary<string, string?> _settings;
@@ -31,13 +31,13 @@ public sealed class ReelApp : WebApplicationFactory<Program>
     /// <summary>Fake upstream (Jellyfin, Radarr, Sonarr, yt-resolver). Nothing real is ever called.</summary>
     public FakeHttp Upstream { get; } = new();
 
-    public ReelApp(bool withWeb = false, Dictionary<string, string?>? settings = null)
+    public TerminalApp(bool withWeb = false, Dictionary<string, string?>? settings = null)
     {
         _settings = settings ?? [];
         if (withWeb)
         {
-            WebDir = Directory.CreateTempSubdirectory("reel-web-").FullName;
-            File.WriteAllText(Path.Combine(WebDir, "index.html"), "<html>reel-index</html>");
+            WebDir = Directory.CreateTempSubdirectory("terminal-web-").FullName;
+            File.WriteAllText(Path.Combine(WebDir, "index.html"), "<html>terminal-index</html>");
             Directory.CreateDirectory(Path.Combine(WebDir, "assets"));
             File.WriteAllText(Path.Combine(WebDir, "assets", "app-abc123.js"), "console.log(1)");
         }
@@ -46,8 +46,8 @@ public sealed class ReelApp : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("JELLYFIN_URL", "http://jf.test:8096/");
-        builder.UseSetting("REEL_DATA", DataDir);
-        builder.UseSetting("REEL_WEB", WebDir ?? Path.Combine(DataDir, "no-web"));
+        builder.UseSetting("TERMINAL_DATA", DataDir);
+        builder.UseSetting("TERMINAL_WEB", WebDir ?? Path.Combine(DataDir, "no-web"));
         foreach (var (k, v) in _settings) builder.UseSetting(k, v);
         builder.ConfigureServices(s =>
         {
@@ -61,7 +61,7 @@ public sealed class ReelApp : WebApplicationFactory<Program>
     public HttpClient As(string? token)
     {
         var c = CreateClient();
-        if (token is not null) c.DefaultRequestHeaders.Add("X-Reel-Token", token);
+        if (token is not null) c.DefaultRequestHeaders.Add("X-Terminal-Token", token);
         return c;
     }
 
@@ -83,7 +83,7 @@ internal static class Ext
 
 public class ApiTests : IDisposable
 {
-    private readonly ReelApp _app = new();
+    private readonly TerminalApp _app = new();
     public void Dispose() => _app.Dispose();
 
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
@@ -94,7 +94,8 @@ public class ApiTests : IDisposable
     {
         var c = _app.As(null);
         var cfg = await Body(await c.GetAsync("/api/config"));
-        Assert.True(cfg.GetProperty("reel").GetBoolean());
+        Assert.True(cfg.GetProperty("terminal").GetBoolean());
+        Assert.True(cfg.GetProperty("reel").GetBoolean()); // for clients from before the rename
         Assert.Equal("0.1.0", cfg.GetProperty("version").GetString());
         Assert.Equal("http://jf.test:8096", cfg.GetProperty("jellyfinUrl").GetString());
         var health = await c.GetAsync("/api/health");
@@ -108,7 +109,7 @@ public class ApiTests : IDisposable
         var req = new HttpRequestMessage(HttpMethod.Options, "/api/prefs");
         req.Headers.Add("Origin", "null");
         req.Headers.Add("Access-Control-Request-Method", "PUT");
-        req.Headers.Add("Access-Control-Request-Headers", "x-reel-token,content-type");
+        req.Headers.Add("Access-Control-Request-Headers", "x-terminal-token,content-type");
         var res = await _app.As(null).SendAsync(req);
         Assert.True(res.IsSuccessStatusCode);
         Assert.Equal("*", res.Headers.GetValues("Access-Control-Allow-Origin").Single());
@@ -123,6 +124,28 @@ public class ApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
         res = await _app.As(token).GetAsync("/api/skip?itemId=abc");
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Legacy_reel_token_header_is_still_accepted()
+    {
+        var c = _app.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Reel-Token", "tok-alice");
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/prefs")).StatusCode);
+        c.DefaultRequestHeaders.Add("X-Terminal-Token", "tok-bad"); // the new header wins
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/prefs")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cors_allows_the_legacy_header()
+    {
+        var req = new HttpRequestMessage(HttpMethod.Options, "/api/prefs");
+        req.Headers.Add("Origin", "null");
+        req.Headers.Add("Access-Control-Request-Method", "GET");
+        req.Headers.Add("Access-Control-Request-Headers", "x-reel-token");
+        var res = await _app.As(null).SendAsync(req);
+        Assert.True(res.IsSuccessStatusCode);
+        Assert.Contains("x-reel-token", res.Headers.GetValues("Access-Control-Allow-Headers").Single(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -237,7 +260,7 @@ public class ApiTests : IDisposable
 
 public class StaticTests : IDisposable
 {
-    private readonly ReelApp _app = new(withWeb: true);
+    private readonly TerminalApp _app = new(withWeb: true);
     public void Dispose() => _app.Dispose();
 
     [Fact]
@@ -248,7 +271,7 @@ public class StaticTests : IDisposable
         {
             var res = await c.GetAsync(path);
             Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-            Assert.Contains("reel-index", await res.Content.ReadAsStringAsync());
+            Assert.Contains("terminal-index", await res.Content.ReadAsStringAsync());
             Assert.Contains("no-cache", res.Headers.CacheControl?.ToString());
         }
     }
@@ -268,6 +291,6 @@ public class StaticTests : IDisposable
     {
         var res = await _app.As(null).GetAsync("/api/unknown");
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
-        Assert.DoesNotContain("reel-index", await res.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("terminal-index", await res.Content.ReadAsStringAsync());
     }
 }

@@ -1,18 +1,25 @@
 using Microsoft.Data.Sqlite;
 
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>SQLite storage. One pooled connection per operation; every statement is parameterised.</summary>
 public sealed class Store
 {
     private readonly string _connectionString;
 
+    public const string DbName = "terminal.db";
+    /// <summary>The database name from when the app was called Reel; renamed on first start.</summary>
+    public const string LegacyDbName = "reel.db";
+    private static readonly string[] SqliteSuffixes = ["", "-wal", "-shm"];
+
     public Store(string dataDir)
     {
         Directory.CreateDirectory(dataDir);
+        // Before any connection exists, so no handle of this process holds the old files.
+        MigrateLegacyDb(dataDir);
         _connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = Path.Combine(dataDir, "reel.db"),
+            DataSource = Path.Combine(dataDir, DbName),
             Pooling = true,
         }.ToString();
 
@@ -25,6 +32,43 @@ public sealed class Store
         Exec(c, "CREATE TABLE IF NOT EXISTS hidden(user_id TEXT NOT NULL, item_id TEXT NOT NULL, hidden_at INTEGER NOT NULL, PRIMARY KEY(user_id, item_id))");
         Exec(c, "CREATE TABLE IF NOT EXISTS keep(item_id TEXT PRIMARY KEY, kept_by TEXT NOT NULL, kept_at INTEGER NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS removal_log(id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, removed_at INTEGER NOT NULL, reason TEXT NOT NULL, removed_by TEXT NOT NULL)");
+    }
+
+    /// <summary>
+    /// Renames reel.db (with its -wal and -shm files) to terminal.db when only the old one exists.
+    /// All or nothing: if a file cannot be moved (another process still has it open), the ones
+    /// already moved go back and start-up fails, rather than starting on an empty database.
+    /// Returns true when it moved the database.
+    /// </summary>
+    public static bool MigrateLegacyDb(string dataDir)
+    {
+        var target = Path.Combine(dataDir, DbName);
+        var legacy = Path.Combine(dataDir, LegacyDbName);
+        if (File.Exists(target) || !File.Exists(legacy)) return false;
+
+        var moved = new List<(string From, string To)>();
+        try
+        {
+            foreach (var suffix in SqliteSuffixes)
+            {
+                var from = legacy + suffix;
+                if (!File.Exists(from)) continue;
+                var to = target + suffix;
+                if (File.Exists(to)) File.Delete(to); // a stray -wal/-shm without its database
+                File.Move(from, to);
+                moved.Add((from, to));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            foreach (var (from, to) in Enumerable.Reverse(moved))
+            {
+                try { File.Move(to, from); } catch (IOException) { /* leave it; the message says what happened */ }
+            }
+            throw new InvalidOperationException(
+                $"Could not rename {legacy} to {target} (is an older server still running on this data folder?): {e.Message}", e);
+        }
+        return true;
     }
 
     private SqliteConnection Open()
@@ -113,13 +157,13 @@ public sealed class Store
 
     // ---- Global settings (key/value) ----
 
-    public ReelSettings GetSettings()
+    public TerminalSettings GetSettings()
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = "SELECT key, value FROM settings";
         using var r = cmd.ExecuteReader();
-        var s = ReelSettings.Default;
+        var s = TerminalSettings.Default;
         while (r.Read())
         {
             var v = r.GetString(1);
@@ -135,7 +179,7 @@ public sealed class Store
         return s;
     }
 
-    public void SetSettings(ReelSettings s)
+    public void SetSettings(TerminalSettings s)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();

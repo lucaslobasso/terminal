@@ -1,4 +1,4 @@
-namespace Reel.Server;
+namespace Terminal.Server;
 
 public sealed record RemovalCandidate(JfItem Item, string Kind, DateTimeOffset WatchedAt, DateTimeOffset RemoveAt, bool Kept)
 {
@@ -39,12 +39,12 @@ public static class RemovalPlanner
 }
 
 /// <summary>Gathers what the planner needs from Jellyfin (with the API key) and runs removals.</summary>
-public sealed class AutoRemover(JellyfinApi jf, DeleteService deleter, Store store, ReelOptions opts, ILogger<AutoRemover> log)
+public sealed class AutoRemover(JellyfinApi jf, DeleteService deleter, Store store, TerminalOptions opts, ILogger<AutoRemover> log)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Null when auto-remove is not possible (no API key or *arr) or no owner is set.</summary>
-    public async Task<List<RemovalCandidate>?> PlanAsync(ReelSettings settings, CancellationToken ct)
+    public async Task<List<RemovalCandidate>?> PlanAsync(TerminalSettings settings, CancellationToken ct)
     {
         if (!opts.CanAutoRemove || settings.OwnerUserId is not { } owner) return null;
         var key = opts.JellyfinApiKey!;
@@ -102,7 +102,7 @@ public sealed class AutoRemover(JellyfinApi jf, DeleteService deleter, Store sto
 }
 
 /// <summary>Runs auto-remove once a day, first about two minutes after start, when it is enabled in the settings.</summary>
-public sealed class AutoRemoveService(AutoRemover remover, ReelOptions opts, ILogger<AutoRemoveService> log) : BackgroundService
+public sealed class AutoRemoveService(AutoRemover remover, TerminalOptions opts, ILogger<AutoRemoveService> log) : BackgroundService
 {
     public static readonly TimeSpan FirstRun = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan Interval = TimeSpan.FromDays(1);

@@ -9,8 +9,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <StripSymbols>true</StripSymbols>
-    <AssemblyName>reel-server</AssemblyName>
-    <RootNamespace>Reel.Server</RootNamespace>
+    <AssemblyName>terminal-server</AssemblyName>
+    <RootNamespace>Terminal.Server</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

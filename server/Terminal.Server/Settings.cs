@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Reel.Server;
+namespace Terminal.Server;
 
 public static class Ids
 {
@@ -14,7 +14,7 @@ public static class SettingsUpdate
     /// Applies a partial PUT /api/settings body to the current settings. Absent fields keep their value;
     /// "ownerUserId": null clears the owner. Returns the error text for a 400, or null.
     /// </summary>
-    public static string? TryApply(ReelSettings current, JsonElement body, out ReelSettings result)
+    public static string? TryApply(TerminalSettings current, JsonElement body, out TerminalSettings result)
     {
         result = current;
         if (body.ValueKind != JsonValueKind.Object) return "body must be a JSON object";

@@ -1,6 +1,6 @@
 // Smart skip: works out where the intro and the credits of an episode are.
 //
-// The viewer marks them once in any episode of a season. Reel keeps that as a season
+// The viewer marks them once in any episode of a season. Terminal keeps that as a season
 // template and applies it to the other episodes, using the file's chapters to follow
 // intros that move around (cold opens). Sources, best first:
 //   1. a mark made for this exact episode

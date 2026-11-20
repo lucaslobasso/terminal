@@ -1,22 +1,22 @@
 # CLAUDE.md
 
-Reel is a lightweight, self-hosted alternative to Plex for series, anime and movies. A TypeScript + Preact client (web and Samsung Tizen 5.0+ TV) talks to Jellyfin through its own `MediaApi`, plus a small .NET companion server that stores skip marks and audio/subtitle preferences. Status: v0.1.0, never run on a real TV; the Docker image builds and runs on amd64 (arm64 untested). See README.md for the user view.
+Terminal is a lightweight, self-hosted alternative to Plex for series, anime and movies. A TypeScript + Preact client (web and Samsung Tizen 5.0+ TV) talks to Jellyfin through its own `MediaApi`, plus a small .NET companion server that stores skip marks and audio/subtitle preferences. Status: v0.1.0, never run on a real TV; the Docker image builds and runs on amd64 (arm64 untested). See README.md for the user view.
 
 ## Layout
 
 - `client/`: Vite app. `src/api` (MediaApi, Jellyfin adapter, companion client), `src/player`, `src/ui` (shell, `focus.ts`, `screens/`), `shells/tizen/` (TV packaging, own README).
-- `server/Reel.Server/`: companion, .NET 11 Native AOT minimal API + SQLite. `server/Reel.Server.Tests/` holds its tests.
+- `server/Terminal.Server/`: companion, .NET 11 Native AOT minimal API + SQLite. `server/Terminal.Server.Tests/` holds its tests.
 - `docker/`: `Dockerfile`, `compose.yaml`, `.env.example`.
 
 ## Commands
 
 - Client (in `client/`): `npm run typecheck`, `npm test`, `npm run build` (web), `npm run build:tizen` (TV build plus the compatibility guard), `npm run package:tizen` (signs the .wgt).
-- Server (in `server/`): `dotnet test`, `dotnet run --project Reel.Server` (needs `JELLYFIN_URL`). `server/nuget.config` pins restore to nuget.org.
+- Server (in `server/`): `dotnet test`, `dotnet run --project Terminal.Server` (needs `JELLYFIN_URL`). `server/nuget.config` pins restore to nuget.org.
 - Run typecheck, tests and `build:tizen` after client changes. `build:tizen` is the one that catches Tizen breakage.
 
 ## Architecture rule
 
-UI and player code depend only on `client/src/api/types.ts` (`MediaApi` and its neutral types). Jellyfin types and calls stay inside `src/api/jellyfin*.ts`. The goal is to swap Jellyfin for Reel's own server without touching the UI. Video never goes through the companion; the device streams from the media server.
+UI and player code depend only on `client/src/api/types.ts` (`MediaApi` and its neutral types). Jellyfin types and calls stay inside `src/api/jellyfin*.ts`. The goal is to swap Jellyfin for Terminal's own server without touching the UI. Video never goes through the companion; the device streams from the media server.
 
 ## Tizen 5.0 (Chromium 63): hard constraints
 
@@ -52,12 +52,14 @@ Also:
 - Hovering with the mouse moves the focus (`app.tsx`), so there is no separate hover style: style `:focus` only.
 - Items with actions carry `data-menu` and listen for `MENU_EVENT` (`components.tsx`; `Card` and `VirtualGrid` take `onMenu`). `app.tsx` sends the event on a long Enter press (600 ms, `ui/longpress.ts`; short presses click on release, and until a key release has been seen Enter clicks on press), on the `menu` action (Tools 10135 and red 403 on Tizen, registered in `platform.ts`; the context-menu key 93 in a browser) and on right-click. `AppCtx.openActions` shows the sheet (`ui/sheet.tsx`); which actions appear is decided in `ui/actions.ts` from `AppCtx.features` (companion capabilities, all false without one).
 - Overlays (action sheet, dialogs) push their own focus scope and handle Back through `useKeys`; give the focus back to the opener on close.
+- Global keyboard shortcuts are matched by pure helpers in `ui/shortcuts.ts` and handled at the top of `onKeyDown` in `app.tsx`, before the text-field early return. **Alt+L** opens search (or focuses and selects its input when already there) through a module-level callback that `Main` sets, since `onKeyDown` lives outside the app tree.
 - Use `TextField` for text input. Arrowing onto it only highlights it; Enter starts editing, so the TV's on-screen keyboard stays closed until then. Do not focus an `<input>` directly.
 
 ## Styling
 
 - `ui/styles.css` starts with the design tokens: colours (`--bg-rgb` for see-through scrims), spacing `--s1..--s7`, type `--fs-xs..--fs-2xl`, radii, and the card sizes. Use them; no raw colours elsewhere (player.css included).
 - Card sizes (`--poster-w`, `--thumb-w`, `--card-gap`, `--card-row-gap`, `--card-meta-h`) are read by `VirtualGrid`, so rows and grids match. Change them only there.
+- Icons live in `ui/icons.tsx` (24x24, stroke or fill with `currentColor`); add new ones there in the same style. The player controls are round icon-only `.pbtn` buttons (`btn()` in `PlayerScreen.tsx`) whose label shows as a caption under the focused button, since a remote cannot hover.
 - One button class: `Button` / `.btn` with variants `btn-primary`, `btn-sm`, `btn-ghost` (tabs), `btn-chip` (seasons, sorts), `btn-icon`, `btn-danger`.
 - `html.tv-video` makes the page see-through for AVPlay; only set it when the AVPlay player is in use.
 
@@ -74,14 +76,24 @@ Also:
 
 ## Server notes
 
-- Native AOT: JSON is source-generated (`ReelJson`). No reflection, no runtime-generated serializers. Add new request and response types to the JSON context.
+- Native AOT: JSON is source-generated (`TerminalJson`). No reflection, no runtime-generated serializers. Add new request and response types to the JSON context.
 - `AddEndpointFilter` must be its own statement (`var authed = api.MapGroup(""); authed.AddEndpointFilter(...)`), not chained on `MapGroup(...)`. Chained, the AOT request-delegate generator skips the routes.
-- The API is authenticated by validating the Jellyfin token (`X-Reel-Token`) against Jellyfin. Validate every id and value that reaches SQLite.
+- The API is authenticated by validating the Jellyfin token (`X-Terminal-Token`) against Jellyfin. Validate every id and value that reaches SQLite.
 - Admin-only routes check `JellyfinUser.IsAdmin` (from `Policy.IsAdministrator` on `/Users/Me`, cached with the user id). `/api/yt/stream/*` is in the `media` group, the only place a `?token=` query token is accepted.
 - Media is deleted only through Radarr/Sonarr (`DeleteService`), never by touching files; Jellyfin mounts media read-only. Matching and selection logic stays pure (`ArrMatch`, `RemovalPlanner`, `YouTube`, `SettingsUpdate`) and is unit-tested. Upstream calls go through `UpstreamHttp`, which the tests replace with `FakeHttp`; never point tests or manual runs at a live Radarr/Sonarr.
 - Upstream JSON shapes live in the separate `UpstreamJson` context (case-insensitive read, camelCase write).
 - Optional env vars switch features on (`/api/capabilities`): `JELLYFIN_API_KEY`, `RADARR_URL`+`RADARR_API_KEY`, `SONARR_URL`+`SONARR_API_KEY`, `YT_RESOLVER_URL`, `YT_RESOLVER_TOKEN`.
-- Config comes from environment variables: `JELLYFIN_URL` (required; a full URL, or just `:port` meaning "same host the client reached Reel on", which clients resolve in `resolveJellyfinUrl` and which requires `JELLYFIN_INTERNAL_URL`), `JELLYFIN_INTERNAL_URL`, `REEL_PORT` (7335), `REEL_DATA`, `REEL_WEB`.
+- Config comes from environment variables: `JELLYFIN_URL` (required; a full URL, or just `:port` meaning "same host the client reached Terminal on", which clients resolve in `resolveJellyfinUrl` and which requires `JELLYFIN_INTERNAL_URL`), `JELLYFIN_INTERNAL_URL`, `TERMINAL_PORT` (7335), `TERMINAL_DATA`, `TERMINAL_WEB`.
+
+## Renamed from Reel
+
+The app was called Reel. `rg -i reel` should only find these compatibility paths, their tests and this note; keep each one commented:
+
+- Server env vars: `TERMINAL_*` first, then the deprecated `REEL_*` (`TerminalOptions.Own`).
+- Auth header: `X-Terminal-Token`, else `X-Reel-Token` (`Program.cs` Auth filter; CORS allows both).
+- `/api/config` returns `terminal: true` and `reel: true`; `probeCompanion` accepts either.
+- SQLite: `Store.MigrateLegacyDb` renames `reel.db` (+ `-wal`/`-shm`) to `terminal.db` before the first connection.
+- Local storage: `migrateLegacyKeys` (`store.ts`, run from `main.tsx`) moves `reel.*` keys to `terminal.*`. Old device ids (`reel-...`) keep their value.
 
 ## Testing and honesty
 

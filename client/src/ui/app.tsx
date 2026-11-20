@@ -17,6 +17,7 @@ import type { Connection } from '../store'
 import { Toast, MENU_EVENT } from './components'
 import { currentScope, ensureFocus, focusEl, focused, move, popScope, pushScope } from './focus'
 import { LongPress } from './longpress'
+import { isSearchShortcut } from './shortcuts'
 import { Connect } from './screens/Connect'
 import { Detail } from './screens/Detail'
 import { Home } from './screens/Home'
@@ -153,7 +154,25 @@ const press = new LongPress(
   () => { if (pressTarget && focused() === pressTarget) openMenuOf(pressTarget) },
 )
 
+// Alt+L: set by Main while signed in, since the key handler below lives outside the app tree.
+let searchShortcut: (() => void) | null = null
+
+/** Focuses the input of the search screen in view; with `select`, also selects its text. */
+function focusSearchInput(select: boolean): boolean {
+  const input = document.querySelector('.screen:not(.screen-hidden) [data-search] input') as HTMLInputElement | null
+  if (!input) return false
+  input.focus()
+  if (select) input.select()
+  return true
+}
+
 function onKeyDown(e: KeyboardEvent): void {
+  // Before the text-field check: the shortcut also works while typing.
+  if (searchShortcut && isSearchShortcut(e)) {
+    e.preventDefault()
+    searchShortcut()
+    return
+  }
   const target = e.target as HTMLElement | null
   // Text fields handle their own keys (see TextField).
   if (target && target.tagName === 'INPUT') return
@@ -301,7 +320,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
       pop,
       push(route) {
         apply(stackRef.current.concat([entry(route)]))
-        if (useHistory) history.pushState({ reel: true }, '')
+        if (useHistory) history.pushState({ terminal: true }, '')
       },
       replace(route) {
         apply(stackRef.current.slice(0, -1).concat([entry(route)]))
@@ -338,6 +357,25 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
     const onPop = () => (nav as Nav & { pop(): void }).pop()
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Alt+L opens search, or focuses and selects its text when it is already open.
+  useEffect(() => {
+    searchShortcut = () => {
+      const s = stackRef.current
+      if (s[s.length - 1].route.name === 'search') {
+        focusSearchInput(true)
+        return
+      }
+      nav.tab({ name: 'search' })
+      // The new screen mounts on the next render; try for a few frames.
+      let tries = 0
+      const attempt = () => {
+        if (!focusSearchInput(false) && ++tries < 20) window.setTimeout(attempt, 16)
+      }
+      window.setTimeout(attempt, 0)
+    }
+    return () => { searchShortcut = null }
   }, [])
 
   // The base of the key handler stack: back leaves the current screen.

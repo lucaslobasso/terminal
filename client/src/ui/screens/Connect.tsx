@@ -45,7 +45,7 @@ function candidates(typed: string): string[] {
   return [withPort(COMPANION_PORT), withPort(JELLYFIN_PORT), a]
 }
 
-/** A Reel companion at `base`, resolved to the Jellyfin server it fronts. */
+/** A Terminal companion at `base`, resolved to the Jellyfin server it fronts. */
 async function viaCompanion(base: string): Promise<Server | null> {
   const jf = await timeout(probeCompanion(base), PROBE_TIMEOUT_MS, null)
   if (!jf) return null
@@ -101,7 +101,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
     quickConnectStart(s.url, clientInfo()).then((q) => { if (alive.current) setQc(q) })
   }
 
-  // On the web the app is usually served by the Reel companion itself.
+  // On the web the app is usually served by the Terminal companion itself.
   useEffect(() => {
     if (step !== 'probing') return
     const origin = window.location.origin
@@ -125,7 +125,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
     if (!alive.current) return
     setBusy(false)
     if (!found) {
-      setError('No Reel or Jellyfin server answered at ' + address.trim() + '. Check the address and that the server is running.')
+      setError('No Terminal or Jellyfin server answered at ' + address.trim() + '. Check the address and that the server is running.')
       return
     }
     saveLastAddress(address.trim())
@@ -221,7 +221,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
     body = (
       <div class="connect-panel">
         <h1 class="connect-title">Connect to your server</h1>
-        <p class="connect-hint">The address of your Reel or Jellyfin server, for example 192.168.1.20</p>
+        <p class="connect-hint">The address of your Terminal or Jellyfin server, for example 192.168.1.20</p>
         <TextField
           value={address}
           onInput={setAddress}
@@ -329,7 +329,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
 
   return (
     <ScreenFrame active={true} class="ui connect">
-      <div class="connect-brand">Reel</div>
+      <div class="connect-brand">Terminal</div>
       <div class="connect-body" data-vscroll="">
         {body}
         {error ? <p class="connect-error">{error}</p> : null}

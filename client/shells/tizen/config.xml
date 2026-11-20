@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://github.com/lucaslobasso/reel" version="0.1.0" viewmodes="maximized">
-  <tizen:application id="ReelTv0001.Reel" package="ReelTv0001" required_version="5.0"/>
+        id="http://github.com/lucaslobasso/terminal" version="0.1.0" viewmodes="maximized">
+  <tizen:application id="TerminalTv.Terminal" package="TerminalTv" required_version="5.0"/>
   <content src="index.html"/>
   <icon src="icon.png"/>
-  <name>Reel</name>
+  <name>Terminal</name>
   <tizen:profile name="tv"/>
   <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
   <!-- Media servers live on the LAN at arbitrary addresses. -->

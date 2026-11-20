@@ -70,7 +70,7 @@ object.video-surface { background: transparent; }
 
 /* Make room for the controls instead of hiding lines behind them. The compact bar sits as
    high as the full one (the hidden buttons keep their space), so both lift the same. */
-.osd-full .subs-bottom, .osd-compact .subs-bottom { transform: translateY(-13rem); }
+.osd-full .subs-bottom, .osd-compact .subs-bottom { transform: translateY(-15rem); }
 
 .sub-cue {
   display: block;
@@ -117,7 +117,7 @@ object.video-surface { background: transparent; }
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 8rem 4rem 3rem;
+  padding: 8rem 4rem 4.4rem;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
 }
 
@@ -235,36 +235,139 @@ object.video-surface { background: transparent; }
 
 /* ---- buttons -------------------------------------------------------------------------- */
 
+/* Three groups: next episode on the left, the transport in the middle, tools on the right.
+   The side groups share the free space equally, so the middle one stays centred. */
 .osd-buttons {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  margin-top: 1.6rem;
+  margin-top: 1.4rem;
 }
 
+.osd-group { display: flex; align-items: center; }
+.osd-group-start, .osd-group-end { flex: 1 1 0; min-width: 0; }
+.osd-group-end { justify-content: flex-end; }
+.osd-group-center { flex: none; }
+
+/* .pbtn is the focus target; .pbtn-face is what is drawn (and scaled), so the caption under
+   it does not grow with it. */
 .pbtn {
+  position: relative;
   display: inline-block;
-  margin: 0 1rem 0.6rem 0;
-  padding: 0.8rem 1.6rem;
-  border-radius: var(--r-pill);
-  background: var(--glass);
-  color: var(--text);
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
+  flex: none;
+  margin: 0 0.5rem;
   outline: none;
   cursor: pointer;
+}
+.osd-group-start .pbtn:first-child { margin-left: 0; }
+.osd-group-end .pbtn:last-child { margin-right: 0; }
+.osd-group-center .pbtn { margin: 0 1.3rem; }
+
+.pbtn-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.6rem;
+  height: 4.6rem;
+  border: 0.1rem solid var(--glass-strong);
+  border-radius: 50%;
+  /* Dark glass: readable over bright video too (no backdrop-filter on Chromium 63). */
+  background: rgba(var(--bg-rgb), 0.5);
+  color: var(--text);
   transition: transform 120ms ease-out;
+}
+.pbtn-face .icon { width: 2.3rem; height: 2.3rem; }
+
+/* Play / pause: the largest, solid even without focus. */
+.pbtn-big .pbtn-face {
+  width: 6.4rem;
+  height: 6.4rem;
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+.pbtn-big .pbtn-face .icon { width: 3rem; height: 3rem; }
+
+/* Icon and text in a pill (next episode, play now, go back). */
+.pbtn-pill .pbtn-face {
+  width: auto;
+  height: 4.6rem;
+  padding: 0 2rem 0 1.5rem;
+  border-radius: var(--r-pill);
+}
+.pbtn-pill .pbtn-face .icon { width: 2rem; height: 2rem; margin-right: 0.8rem; }
+.pbtn-text {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 /* Visible from across the room: filled, ringed and slightly larger. */
-.pbtn:focus, .skip-btn:focus, .player-menu-item:focus {
+.pbtn:focus .pbtn-face {
+  border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
   box-shadow: var(--ring);
-  transform: scale(1.06);
+  transform: scale(1.1);
 }
+.pbtn-pill:focus .pbtn-face { transform: scale(1.06); }
+
+/* An open mark waits for its end: accent outline and icon, a slow pulse, caption kept up. */
+.pbtn.is-on .pbtn-face {
+  border: 0.2rem solid var(--accent);
+  background: rgba(var(--accent-rgb), 0.2);
+  color: var(--accent);
+}
+.pbtn.is-on:focus .pbtn-face { background: var(--accent); color: var(--on-accent); }
+.pbtn.is-on .pbtn-face:after {
+  content: "";
+  position: absolute;
+  left: -0.2rem;
+  top: -0.2rem;
+  right: -0.2rem;
+  bottom: -0.2rem;
+  border: 0.2rem solid var(--accent);
+  border-radius: 50%;
+  animation: mark-pulse 1.6s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes mark-pulse {
+  from { opacity: 0.9; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.5); }
+}
+
+/* The label of an icon button, under it while focused (a remote cannot hover). */
+.pbtn-cap {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 24rem;
+  margin: 1rem 0 0 -12rem;
+  text-align: center;
+  opacity: 0;
+  transform: translateY(-0.4rem);
+  transition: opacity 120ms ease-out, transform 120ms ease-out;
+  pointer-events: none;
+}
+.pbtn-cap-text {
+  display: inline-block;
+  padding: 0.35rem 0.9rem;
+  border-radius: var(--r-sm);
+  background: rgba(var(--bg-rgb), 0.85);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.pbtn:focus .pbtn-cap, .pbtn.is-on .pbtn-cap { opacity: 1; transform: translateY(0); }
+.pbtn.is-on .pbtn-cap-text { background: var(--accent); color: var(--on-accent); }
+/* A neighbour's caption wins while it has the focus (the amber button and the hint still show
+   the open mark), so the two never overlap. */
+.osd-group:focus-within .pbtn.is-on:not(:focus) .pbtn-cap { opacity: 0; }
+/* The last button on the right aligns its caption to its own right edge. */
+.pbtn.cap-end .pbtn-cap { left: auto; right: 0; margin-left: 0; text-align: right; }
 
 /* ---- skip button and next-episode card ------------------------------------------------ */
 
@@ -276,31 +379,45 @@ object.video-surface { background: transparent; }
 }
 
 .osd-full .skip-btn, .osd-full .next-card,
-.osd-compact .skip-btn, .osd-compact .next-card { transform: translateY(-13rem); }
-.osd-full .skip-btn:focus, .osd-compact .skip-btn:focus { transform: translateY(-13rem) scale(1.08); }
+.osd-compact .skip-btn, .osd-compact .next-card { transform: translateY(-14rem); }
+.osd-full .skip-btn:focus, .osd-compact .skip-btn:focus { transform: translateY(-14rem) scale(1.06); }
 
 .skip-btn {
-  padding: 1.1rem 2.2rem;
-  border: 0.15rem solid rgba(255, 255, 255, 0.55);
-  border-radius: 0.6rem;
-  background: rgba(var(--bg-rgb), 0.85);
+  display: flex;
+  align-items: center;
+  height: 4.8rem;
+  padding: 0 2.2rem 0 1.6rem;
+  border: 0.15rem solid var(--glass-strong);
+  border-radius: var(--r-pill);
+  background: rgba(var(--bg-rgb), 0.82);
   color: var(--text);
-  font-size: 1.7rem;
+  font-size: 1.6rem;
   font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
   outline: none;
   cursor: pointer;
+}
+.skip-btn .icon { width: 2.1rem; height: 2.1rem; margin-right: 0.9rem; }
+.skip-btn:focus {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--ring);
+  transform: scale(1.06);
 }
 
 .next-card {
   width: 30rem;
-  padding: 1.6rem 2rem;
-  border-radius: 0.8rem;
-  background: var(--surface-1);
+  padding: 1.8rem 2rem 1.6rem;
+  border: 0.1rem solid var(--line);
+  border-radius: var(--r-lg);
+  background: rgba(var(--bg-rgb), 0.9);
 }
 
 .next-card-title { font-size: 1.9rem; font-weight: 700; }
-.next-card-name { margin: 0.4rem 0 1.2rem; font-size: 1.4rem; color: var(--muted); }
-.next-card-btn { margin-bottom: 0.8rem; }
+.next-card-name { margin: 0.4rem 0 1.4rem; font-size: 1.4rem; color: var(--muted); }
+.next-card-btn { margin: 0 0 1rem; }
 .next-card-hint { font-size: 1.2rem; color: var(--muted); }
 
 /* ---- marking hint, toast -------------------------------------------------------------- */
@@ -311,7 +428,7 @@ object.video-surface { background: transparent; }
   width: 60rem;
   margin-left: -30rem;
   padding: 1rem 1.6rem;
-  border-radius: 0.6rem;
+  border-radius: var(--r-md);
   background: rgba(var(--bg-rgb), 0.88);
   font-size: 1.4rem;
   line-height: 1.4;
@@ -319,6 +436,7 @@ object.video-surface { background: transparent; }
 }
 
 .mark-hint { top: 11rem; border: 0.12rem solid var(--accent); }
+.mark-hint-icon { width: 1.8rem; height: 1.8rem; margin: -0.2rem 0.8rem 0 0; color: var(--accent); }
 .player-toast { top: 3rem; font-weight: 600; }
 
 /* ---- menus ---------------------------------------------------------------------------- */
@@ -326,15 +444,18 @@ object.video-surface { background: transparent; }
 .player-menu {
   position: absolute;
   right: 4rem;
-  bottom: 15rem;
+  bottom: 18.5rem;
   width: 32rem;
-  padding: 1.2rem 0;
-  border-radius: 0.8rem;
-  background: var(--surface-1);
+  padding: 1.4rem 0 1rem;
+  border: 0.1rem solid var(--line);
+  border-radius: var(--r-lg);
+  background: rgba(var(--bg-rgb), 0.94);
   box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.6);
 }
 
 .player-menu-title {
+  display: flex;
+  align-items: center;
   padding: 0 2rem 0.8rem;
   font-size: 1.3rem;
   font-weight: 700;
@@ -342,6 +463,7 @@ object.video-surface { background: transparent; }
   text-transform: uppercase;
   color: var(--muted);
 }
+.player-menu-title .icon { width: 1.8rem; height: 1.8rem; margin-right: 0.8rem; color: var(--text-2); }
 
 .player-menu-list {
   max-height: 36rem;
@@ -352,27 +474,32 @@ object.video-surface { background: transparent; }
 .player-menu-item {
   position: relative;
   margin: 0.3rem 0;
-  padding: 0.9rem 1.2rem 0.9rem 3rem;
-  border-radius: 0.5rem;
+  padding: 0.9rem 1.2rem 0.9rem 4rem;
+  border-radius: var(--r-md);
   font-size: 1.5rem;
   outline: none;
   cursor: pointer;
   transition: transform 120ms ease-out;
 }
+.player-menu-item.is-current { font-weight: 700; }
 
-.player-menu-item:focus { transform: scale(1.03); }
-
-.player-menu-item.is-current:before {
-  content: '';
+.player-menu-check {
   position: absolute;
-  left: 1.1rem;
+  left: 1.2rem;
   top: 50%;
-  width: 0.8rem;
-  height: 0.8rem;
-  margin-top: -0.4rem;
-  border-radius: 50%;
-  background: currentColor;
+  width: 1.8rem;
+  height: 1.8rem;
+  margin-top: -0.9rem;
+  color: var(--accent);
 }
+
+.player-menu-item:focus {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--ring);
+  transform: scale(1.03);
+}
+.player-menu-item:focus .player-menu-check { color: var(--on-accent); }
 
 /* ---- spinner, error ------------------------------------------------------------------- */
 
@@ -402,14 +529,17 @@ object.video-surface { background: transparent; }
   width: 56rem;
   margin-left: -28rem;
   padding: 3rem;
-  border-radius: 0.8rem;
+  border: 0.1rem solid var(--line);
+  border-radius: var(--r-lg);
   background: var(--surface-1);
   text-align: center;
   transform: translateY(-50%);
 }
 
+.player-error-icon { width: 4.2rem; height: 4.2rem; margin-bottom: 1.2rem; color: var(--danger); }
 .player-error-title { font-size: 2.2rem; font-weight: 700; }
 .player-error-msg { margin: 1rem 0 2rem; font-size: 1.5rem; color: var(--muted); }
+.player-error .pbtn { margin: 0 0.6rem 0.6rem; }
 
 /* ---- trailer screen ------------------------------------------------------------------- */
 
@@ -450,7 +580,24 @@ object.video-surface { background: transparent; }
   font-size: var(--fs-md);
   font-weight: 700;
 }
-.trailer-hint { color: var(--text-2); font-size: var(--fs-md); }
+.trailer-hint { display: flex; align-items: center; color: var(--text-2); font-size: var(--fs-md); }
+.key-hint { display: flex; align-items: center; margin-right: 2.4rem; }
+.key-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.4rem;
+  height: 2.4rem;
+  margin-right: 0.4rem;
+  padding: 0 0.4rem;
+  border: 0.1rem solid var(--glass-strong);
+  border-radius: var(--r-sm);
+  background: var(--glass);
+  color: var(--text);
+}
+.key-cap .icon { width: 1.4rem; height: 1.4rem; }
+.key-cap-word { padding: 0 0.7rem; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04rem; text-transform: uppercase; }
+.key-hint-label { margin-left: 0.4rem; }
 .player-error .btn { margin: 0 0.6rem 0.6rem; }
 
 /* ---- phones --------------------------------------------------------------------------- */
@@ -458,7 +605,13 @@ object.video-surface { background: transparent; }
 @media (max-width: 900px) {
   .osd-top, .trailer-top { padding: 1.5rem 1.6rem 4rem; }
   .trailer-bottom { padding: 4rem 1.6rem 1.5rem; }
-  .osd-bottom { padding: 5rem 1.6rem 1.5rem; }
+  .osd-bottom { padding: 5rem 1.6rem 4rem; }
+  .osd-group-center .pbtn { margin: 0 0.6rem; }
+  .pbtn { margin: 0 0.3rem; }
+  .osd-group-start .pbtn-text { display: none; }
+  .osd-group-start .pbtn-face { width: 4.6rem; padding: 0; }
+  .osd-group-start .pbtn-face .icon { margin: 0; }
+  .key-hint { margin-right: 1.2rem; }
   .skip-btn, .next-card, .player-menu { right: 1.6rem; }
   .mark-hint, .player-toast, .player-error { left: 1.6rem; right: 1.6rem; width: auto; margin-left: 0; }
   .subs-top, .subs-bottom { left: 2rem; right: 2rem; }

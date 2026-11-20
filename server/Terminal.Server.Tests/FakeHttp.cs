@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 
-namespace Reel.Server.Tests;
+namespace Terminal.Server.Tests;
 
 public sealed record FakeCall(HttpMethod Method, string Url, string? Body, string? Auth, string? ApiKey, string? Range, string? ResolverToken);
 

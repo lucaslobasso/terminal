@@ -1,4 +1,4 @@
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>Pure matching between Jellyfin items and Radarr/Sonarr records.</summary>
 public static class ArrMatch

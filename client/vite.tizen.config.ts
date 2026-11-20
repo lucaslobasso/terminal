@@ -13,7 +13,7 @@ export default defineConfig({
     lib: {
       entry: 'src/main.tsx',
       formats: ['iife'],
-      name: 'Reel',
+      name: 'Terminal',
       fileName: () => 'app.js',
       cssFileName: 'app',
     },

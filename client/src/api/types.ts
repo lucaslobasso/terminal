@@ -1,5 +1,5 @@
-// Reel's own media API. The UI and the player only ever see these types; a backend
-// (Jellyfin today, Reel's own server later) is one implementation of MediaApi.
+// Terminal's own media API. The UI and the player only ever see these types; a backend
+// (Jellyfin today, Terminal's own server later) is one implementation of MediaApi.
 
 export type ItemKind = 'movie' | 'series' | 'season' | 'episode' | 'other'
 

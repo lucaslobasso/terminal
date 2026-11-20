@@ -1,9 +1,9 @@
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>A Radarr or Sonarr instance: base URL (no trailing slash) and API key.</summary>
 public sealed record ArrEndpoint(string Url, string ApiKey);
 
-public sealed record ReelOptions(int Port, string JellyfinUrl, string JellyfinInternalUrl, string DataDir, string WebDir)
+public sealed record TerminalOptions(int Port, string JellyfinUrl, string JellyfinInternalUrl, string DataDir, string WebDir)
 {
     public const string Version = "0.1.0";
 
@@ -19,17 +19,17 @@ public sealed record ReelOptions(int Port, string JellyfinUrl, string JellyfinIn
     public bool CanYouTube => YtResolverUrl is not null;
     public bool CanAutoRemove => JellyfinApiKey is not null && CanDelete;
 
-    public static ReelOptions From(IConfiguration c)
+    public static TerminalOptions From(IConfiguration c)
     {
         var jellyfin = c["JELLYFIN_URL"]?.Trim().TrimEnd('/');
         if (string.IsNullOrEmpty(jellyfin))
             throw new InvalidOperationException(
                 "JELLYFIN_URL is required: set it to the address devices on your network use to reach Jellyfin, e.g. http://192.168.1.10:8096, " +
-                "or to just a port such as :8096 when Jellyfin runs on the same machine as Reel");
+                "or to just a port such as :8096 when Jellyfin runs on the same machine as Terminal");
 
         var internalUrl = c["JELLYFIN_INTERNAL_URL"]?.Trim().TrimEnd('/');
 
-        // ":8096" means "same host the device reached Reel on, this port"; clients resolve it, so it
+        // ":8096" means "same host the device reached Terminal on, this port"; clients resolve it, so it
         // survives LAN IP changes. The server then needs its own way to reach Jellyfin.
         if (jellyfin.StartsWith(':'))
         {
@@ -40,14 +40,14 @@ public sealed record ReelOptions(int Port, string JellyfinUrl, string JellyfinIn
                     "JELLYFIN_URL is only a port, so JELLYFIN_INTERNAL_URL is required, e.g. http://jellyfin:8096 or http://localhost:8096");
         }
 
-        var port = int.TryParse(c["REEL_PORT"], out var p) && p is > 0 and < 65536 ? p : 7335;
-        var data = c["REEL_DATA"];
+        var port = int.TryParse(Own(c, "PORT"), out var p) && p is > 0 and < 65536 ? p : 7335;
+        var data = Own(c, "DATA");
         if (string.IsNullOrWhiteSpace(data))
             data = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true" ? "/data" : "./data";
-        var web = c["REEL_WEB"];
+        var web = Own(c, "WEB");
         if (string.IsNullOrWhiteSpace(web)) web = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 
-        return new ReelOptions(port, jellyfin, string.IsNullOrEmpty(internalUrl) ? jellyfin : internalUrl,
+        return new TerminalOptions(port, jellyfin, string.IsNullOrEmpty(internalUrl) ? jellyfin : internalUrl,
             Path.GetFullPath(data), Path.GetFullPath(web))
         {
             JellyfinApiKey = Opt(c, "JELLYFIN_API_KEY"),
@@ -57,6 +57,13 @@ public sealed record ReelOptions(int Port, string JellyfinUrl, string JellyfinIn
             YtResolverToken = Opt(c, "YT_RESOLVER_TOKEN"),
         };
     }
+
+    /// <summary>
+    /// TERMINAL_{name}, or the deprecated REEL_{name} from when the app was called Reel, so existing
+    /// setups keep working. The new name wins when both are set.
+    /// </summary>
+    private static string? Own(IConfiguration c, string name) =>
+        Opt(c, "TERMINAL_" + name) ?? Opt(c, "REEL_" + name);
 
     private static string? Opt(IConfiguration c, string key) => c[key]?.Trim() is { Length: > 0 } v ? v : null;
 

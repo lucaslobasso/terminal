@@ -1,5 +1,5 @@
 // Things the media backend has no place for: skip marks and per-library track preferences.
-// With a Reel companion server they are shared by every device; without one they stay on
+// With a Terminal companion server they are shared by every device; without one they stay on
 // this device.
 
 import type { HiddenEntry, SegmentKind } from './types'
@@ -68,7 +68,7 @@ export interface Recap {
 /** Thrown by features that need a companion server when there is none. */
 export class UnsupportedError extends Error {
   constructor(what: string) {
-    super(what + ' needs the Reel server')
+    super(what + ' needs the Terminal server')
   }
 }
 
@@ -136,7 +136,7 @@ export function resolveJellyfinUrl(companionBase: string, announced: string): st
   return m ? m[1] + m[2] + url : null
 }
 
-/** Asks a server whether it is a Reel companion. Resolves to the Jellyfin URL it fronts. */
+/** Asks a server whether it is a Terminal companion. Resolves to the Jellyfin URL it fronts. */
 export async function probeCompanion(base: string): Promise<string | null> {
   try {
     // A fetch to an address nobody answers on can hang for a long time on a TV.
@@ -146,7 +146,8 @@ export async function probeCompanion(base: string): Promise<string | null> {
     })
     if (!res.ok) return null
     const cfg = await res.json()
-    return cfg && cfg.reel && typeof cfg.jellyfinUrl === 'string' ? resolveJellyfinUrl(base, cfg.jellyfinUrl) : null
+    // `reel` is what servers from before the rename (when the app was called Reel) send.
+    return cfg && (cfg.terminal || cfg.reel) && typeof cfg.jellyfinUrl === 'string' ? resolveJellyfinUrl(base, cfg.jellyfinUrl) : null
   } catch (e) {
     return null
   }
@@ -171,14 +172,14 @@ export class CompanionExtras implements Extras {
   }
 
   private async call(method: string, path: string, body?: unknown): Promise<any> {
-    const headers: { [k: string]: string } = { 'X-Reel-Token': this.token }
+    const headers: { [k: string]: string } = { 'X-Terminal-Token': this.token }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const res = await fetch(this.base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
     if (!res.ok) {
       const msg = res.status === 403 ? 'Only an administrator can do that'
-        : res.status === 404 ? 'Not found on the Reel server'
-        : res.status === 501 ? 'Not set up on the Reel server'
-        : 'Reel server error ' + res.status
+        : res.status === 404 ? 'Not found on the Terminal server'
+        : res.status === 501 ? 'Not set up on the Terminal server'
+        : 'Terminal server error ' + res.status
       throw new CompanionError(res.status, msg)
     }
     return res.status === 204 ? null : res.json()

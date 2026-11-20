@@ -383,8 +383,9 @@ export class MockApi implements MediaApi {
     return null
   }
 
+  /** With a real file, an intro near the start so the skip button can be seen. */
   async segments(): Promise<Segment[]> {
-    return []
+    return this.video ? [{ kind: 'intro', startMs: 3000, endMs: 45000 }] : []
   }
 
   async users(): Promise<UserSummary[]> {
@@ -395,7 +396,8 @@ export class MockApi implements MediaApi {
     const it = this.s.items[itemId]
     return delay({
       itemId, mediaSourceId: itemId, sessionId: 'mock', url: this.video || 'mock://no-video', hls: false, method: 'direct',
-      durationMs: (it && it.durationMs) || 150000, audio: [], subtitles: [], audioIndex: -1, defaultSubtitleIndex: -1,
+      durationMs: (it && it.durationMs) || 150000, audio: this.video ? MOCK_AUDIO : [], subtitles: this.video ? MOCK_SUBS : [],
+      audioIndex: this.video ? 1 : -1, defaultSubtitleIndex: -1,
       burnedSubtitleIndex: -1, fontUrls: [],
     })
   }
@@ -408,6 +410,16 @@ export class MockApi implements MediaApi {
   async reportProgress(): Promise<void> { /* nothing to report */ }
   async reportStop(): Promise<void> { /* nothing to report */ }
 }
+
+// Made-up tracks, so the player's menus have something to list (choosing one reloads the file).
+const MOCK_AUDIO = [
+  { index: 1, ordinal: 0, language: 'jpn', label: 'Japanese - AAC - Stereo', codec: 'aac', isDefault: true },
+  { index: 2, ordinal: 1, language: 'eng', label: 'English - AC3 - 5.1', codec: 'ac3', isDefault: false },
+]
+const MOCK_SUBS = [
+  { index: 3, language: 'eng', label: 'English', codec: 'srt', isText: true, isAss: false, isForced: false, isDefault: false },
+  { index: 4, language: 'spa', label: 'Spanish', codec: 'srt', isText: true, isAss: false, isForced: false, isDefault: false },
+]
 
 /** Companion features, all switched on, kept in memory. Deleting only pretends. */
 export class MockExtras implements Extras {
