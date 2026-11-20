@@ -363,6 +363,9 @@ object.video-surface { background: transparent; }
 }
 .pbtn:focus .pbtn-cap, .pbtn.is-on .pbtn-cap { opacity: 1; transform: translateY(0); }
 .pbtn.is-on .pbtn-cap-text { background: var(--accent); color: var(--on-accent); }
+/* A neighbour's caption wins while it has the focus (the amber button and the hint still show
+   the open mark), so the two never overlap. */
+.osd-group:focus-within .pbtn.is-on:not(:focus) .pbtn-cap { opacity: 0; }
 /* The last button on the right aligns its caption to its own right edge. */
 .pbtn.cap-end .pbtn-cap { left: auto; right: 0; margin-left: 0; text-align: right; }
 
