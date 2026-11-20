@@ -77,6 +77,10 @@ Also:
 - Native AOT: JSON is source-generated (`ReelJson`). No reflection, no runtime-generated serializers. Add new request and response types to the JSON context.
 - `AddEndpointFilter` must be its own statement (`var authed = api.MapGroup(""); authed.AddEndpointFilter(...)`), not chained on `MapGroup(...)`. Chained, the AOT request-delegate generator skips the routes.
 - The API is authenticated by validating the Jellyfin token (`X-Reel-Token`) against Jellyfin. Validate every id and value that reaches SQLite.
+- Admin-only routes check `JellyfinUser.IsAdmin` (from `Policy.IsAdministrator` on `/Users/Me`, cached with the user id). `/api/yt/stream/*` is in the `media` group, the only place a `?token=` query token is accepted.
+- Media is deleted only through Radarr/Sonarr (`DeleteService`), never by touching files; Jellyfin mounts media read-only. Matching and selection logic stays pure (`ArrMatch`, `RemovalPlanner`, `YouTube`, `SettingsUpdate`) and is unit-tested. Upstream calls go through `UpstreamHttp`, which the tests replace with `FakeHttp`; never point tests or manual runs at a live Radarr/Sonarr.
+- Upstream JSON shapes live in the separate `UpstreamJson` context (case-insensitive read, camelCase write).
+- Optional env vars switch features on (`/api/capabilities`): `JELLYFIN_API_KEY`, `RADARR_URL`+`RADARR_API_KEY`, `SONARR_URL`+`SONARR_API_KEY`, `YT_RESOLVER_URL`, `YT_RESOLVER_TOKEN`.
 - Config comes from environment variables: `JELLYFIN_URL` (required; a full URL, or just `:port` meaning "same host the client reached Reel on", which clients resolve in `resolveJellyfinUrl` and which requires `JELLYFIN_INTERNAL_URL`), `JELLYFIN_INTERNAL_URL`, `REEL_PORT` (7335), `REEL_DATA`, `REEL_WEB`.
 
 ## Testing and honesty

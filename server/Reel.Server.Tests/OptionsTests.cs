@@ -39,4 +39,39 @@ public class OptionsTests
     [Fact]
     public void Missing_url_is_rejected() =>
         Assert.Throws<InvalidOperationException>(() => From(("JELLYFIN_URL", "")));
+
+    [Fact]
+    public void Optional_features_are_off_by_default()
+    {
+        var o = From(("JELLYFIN_URL", "http://jf:8096"));
+        Assert.False(o.CanDelete);
+        Assert.False(o.CanAutoRemove);
+        Assert.False(o.CanYouTube);
+    }
+
+    [Fact]
+    public void Optional_features_follow_their_variables()
+    {
+        var o = From(("JELLYFIN_URL", "http://jf:8096"), ("RADARR_URL", "http://radarr:7878/"), ("RADARR_API_KEY", " k1 "),
+            ("YT_RESOLVER_URL", "http://yt:8080"), ("JELLYFIN_API_KEY", ""));
+        Assert.Equal(new ArrEndpoint("http://radarr:7878", "k1"), o.Radarr);
+        Assert.Null(o.Sonarr);
+        Assert.True(o.CanDelete);
+        Assert.False(o.CanAutoRemove); // needs JELLYFIN_API_KEY too
+        Assert.True(o.CanYouTube);
+        Assert.Null(o.YtResolverToken);
+
+        o = From(("JELLYFIN_URL", "http://jf:8096"), ("SONARR_URL", "http://sonarr:8989"), ("SONARR_API_KEY", "k2"), ("JELLYFIN_API_KEY", "jk"));
+        Assert.True(o.CanAutoRemove);
+    }
+
+    [Theory]
+    [InlineData("RADARR_URL", "http://radarr:7878")]
+    [InlineData("SONARR_API_KEY", "key")]
+    public void Arr_url_and_key_must_come_together(string key, string value) =>
+        Assert.Throws<InvalidOperationException>(() => From(("JELLYFIN_URL", "http://jf:8096"), (key, value)));
+
+    [Fact]
+    public void Non_http_feature_url_is_rejected() =>
+        Assert.Throws<InvalidOperationException>(() => From(("JELLYFIN_URL", "http://jf:8096"), ("YT_RESOLVER_URL", "ftp://yt")));
 }
