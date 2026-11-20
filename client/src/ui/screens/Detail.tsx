@@ -1,13 +1,18 @@
-// A movie or a series: artwork, facts, play buttons and, for a series, its episodes.
+// A movie or a series: full-bleed artwork, facts, the action row and, for a series, its
+// episodes; then cast and "More like this".
 
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { MediaItem, Page } from '../../api/types'
-import { ScreenFrame, useApp } from '../app'
+import { youtubeIdFromUrl } from '../../api/youtube'
+import { ScreenFrame, useApp, useKeys } from '../app'
+import type { ActionsRequest } from '../app'
+import { isInProgress, recapSeason } from '../actions'
 import {
-  Button, CardContent, IMAGE_WIDTH, Message, Spinner, VirtualGrid, clock, joinDot, runtime, useAsync,
-  useReactivated,
+  Button, Card, CardContent, IMAGE_WIDTH, Message, PersonCard, Row, Spinner, VirtualGrid, endsAt, errorText, joinDot,
+  remaining, runtime, useAsync, useReactivated,
 } from '../components'
 import { ensureFocus } from '../focus'
+import type { TrailerSource } from './Trailer'
 
 interface DetailData {
   item: MediaItem
@@ -16,6 +21,7 @@ interface DetailData {
 }
 
 const NO_EPISODES: Page<MediaItem> = { items: [], total: 0 }
+const CAST_MAX = 16
 
 function seasonLabel(s: MediaItem): string {
   if (s.seasonNumber === 0) return 'Specials'
@@ -39,12 +45,19 @@ function currentSeason(d: DetailData, chosen: string): string {
   return (match || d.seasons[0]).id
 }
 
+/** Some episode beyond the very first has been reached, so the series counts as started. */
+function seriesStarted(next: MediaItem | null): boolean {
+  return !!next && (!!next.positionMs || (next.episodeNumber || 1) > 1 || (next.seasonNumber || 1) > 1)
+}
+
 export function Detail(props: { active: boolean; id: string }) {
-  const { api, nav } = useApp()
+  const { api, extras, features, nav, toast, openActions } = useApp()
   const [chosenSeason, setSeasonId] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const [marking, setMarking] = useState(false)
-  const [actionError, setActionError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [similar, setSimilar] = useState<MediaItem[]>([])
+  const bgRef = useRef<HTMLDivElement>(null)
+  const [dim, setDim] = useState(false)
 
   const st = useAsync<DetailData>(async () => {
     let item = await api.item(props.id)
@@ -55,29 +68,61 @@ export function Detail(props: { active: boolean; id: string }) {
     return { item, seasons: both[0], next: both[1] }
   }, [props.id])
   const data = st.data
+  const itemId = data ? data.item.id : ''
 
-  useReactivated(props.active, () => {
+  const reload = () => {
     st.reload()
     setRefresh((n) => n + 1)
-  })
+  }
+  useReactivated(props.active, reload)
 
   useEffect(() => {
     if (data && props.active) ensureFocus()
   }, [data])
 
-  const toggleWatched = async () => {
-    if (!data || marking) return
-    setMarking(true)
-    setActionError('')
-    try {
-      await api.setPlayed(data.item.id, !data.item.played)
-      st.reload()
-      setRefresh((n) => n + 1)
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e))
+  useEffect(() => {
+    if (!itemId) return
+    let live = true
+    api.similar(itemId, 16).then((list) => { if (live) setSimilar(list) }, () => undefined)
+    return () => { live = false }
+  }, [itemId])
+
+  // The artwork dims once the page scrolls past the header, so rows stay readable over it.
+  useEffect(() => {
+    const host = bgRef.current && bgRef.current.parentElement
+    if (!host) return
+    const onScroll = (e: Event) => {
+      const t = e.target as HTMLElement
+      if (t && t.hasAttribute && t.hasAttribute('data-vscroll')) setDim(t.scrollTop > t.clientHeight * 0.35)
     }
-    setMarking(false)
+    host.addEventListener('scroll', onScroll, true)
+    return () => host.removeEventListener('scroll', onScroll, true)
+  }, [!!data])
+
+  const actionsFor = (): ActionsRequest | null => {
+    if (!data) return null
+    const it = data.item
+    const series = it.kind === 'series'
+    const seasonId = currentSeason(data, chosenSeason)
+    return {
+      item: it,
+      inContinue: series ? seriesStarted(data.next) && !it.played : isInProgress(it),
+      season: series ? data.seasons.filter((s) => s.id === seasonId)[0] || null : null,
+      hasWatched: series ? seriesStarted(data.next) || !!it.played : undefined,
+      onDone: (what) => {
+        if (what === 'deleted' && (it.kind === 'movie' || it.kind === 'series')) nav.back()
+        else reload()
+      },
+    }
   }
+
+  // Tools / red key with the focus on a button: the actions of the movie or series itself.
+  useKeys((a) => {
+    if (a !== 'menu') return false
+    const req = actionsFor()
+    if (req) openActions(req)
+    return true
+  }, props.active)
 
   if (!data) {
     return (
@@ -90,79 +135,192 @@ export function Detail(props: { active: boolean; id: string }) {
   }
 
   const item = data.item
+  const next = data.next
   const seasonId = currentSeason(data, chosenSeason)
   const isSeries = item.kind === 'series'
   const play = (id: string, restart?: boolean) => nav.push({ name: 'player', id, restart })
 
+  const withBusy = async (what: string, fn: () => Promise<void>) => {
+    if (busy) return
+    setBusy(what)
+    try {
+      await fn()
+    } catch (e) {
+      toast(errorText(e))
+    }
+    setBusy('')
+  }
+
+  const toggleWatched = () => withBusy('watched', async () => {
+    await api.setPlayed(item.id, !item.played)
+    toast(item.played ? 'Marked as unwatched' : 'Marked as watched')
+    reload()
+  })
+
+  const openTrailer = () => withBusy('trailer', async () => {
+    const sources: TrailerSource[] = []
+    if (item.localTrailerCount) {
+      const local = await api.localTrailers(item.id).catch(() => [] as MediaItem[])
+      for (const t of local) sources.push({ kind: 'local', itemId: t.id, name: t.title || 'Trailer' })
+    }
+    if (features.trailers) {
+      let remote: { name: string; youtubeId: string }[]
+      try {
+        remote = (await extras.trailers(item.id)).remote
+      } catch (e) {
+        // The server could not list them; the links Jellyfin knows still work.
+        remote = []
+        for (const r of item.remoteTrailers || []) {
+          const id = youtubeIdFromUrl(r.url)
+          if (id) remote.push({ name: r.name, youtubeId: id })
+        }
+      }
+      for (const r of remote) sources.push({ kind: 'youtube', youtubeId: r.youtubeId, name: r.name || 'Trailer' })
+    }
+    if (!sources.length) toast('No trailer found for ' + item.title)
+    else nav.push({ name: 'trailer', title: item.title, sources })
+  })
+
+  const recapNum = isSeries && features.recaps
+    ? recapSeason(next, data.seasons.map((s) => s.seasonNumber).filter((n): n is number => n != null))
+    : null
+
+  const openRecap = () => withBusy('recap', async () => {
+    if (recapNum == null) return
+    const list = await extras.recaps(item.id, recapNum)
+    if (!list.length) {
+      toast('No recap found for season ' + recapNum)
+      return
+    }
+    nav.push({
+      name: 'trailer',
+      title: item.title + ' · Season ' + recapNum + ' recap',
+      sources: list.map((r) => ({ kind: 'youtube' as const, youtubeId: r.youtubeId, name: r.title, note: r.channel })),
+    })
+  })
+
+  // ---- action row ----
   const buttons = []
   if (isSeries) {
-    const next = data.next
     if (next) {
       buttons.push(
-        <Button key="play" primary first onClick={() => play(next.id)}>
+        <Button key="play" primary first icon="play" onClick={() => play(next.id)}>
           {(next.positionMs ? 'Resume ' : 'Play ') + shortCode(next)}
         </Button>,
       )
+      if (next.positionMs) buttons.push(<Button key="restart" icon="restart" onClick={() => play(next.id, true)}>Start over</Button>)
     }
   } else if (item.positionMs) {
     buttons.push(
-      <Button key="play" primary first onClick={() => play(item.id)}>Resume from {clock(item.positionMs)}</Button>,
-      <Button key="restart" onClick={() => play(item.id, true)}>Start over</Button>,
+      <Button key="play" primary first icon="play" onClick={() => play(item.id)}>Resume</Button>,
+      <Button key="restart" icon="restart" onClick={() => play(item.id, true)}>Start over</Button>,
     )
   } else {
-    buttons.push(<Button key="play" primary first onClick={() => play(item.id)}>Play</Button>)
+    buttons.push(<Button key="play" primary first icon="play" onClick={() => play(item.id)}>Play</Button>)
+  }
+  const hasTrailer = !!item.localTrailerCount || (features.trailers && !!item.remoteTrailers && item.remoteTrailers.length > 0)
+  if (hasTrailer) {
+    buttons.push(<Button key="trailer" icon="film" onClick={openTrailer} disabled={busy === 'trailer'}>Trailer</Button>)
+  }
+  if (recapNum != null) {
+    buttons.push(<Button key="recap" icon="history" onClick={openRecap} disabled={busy === 'recap'}>Recap S{recapNum}</Button>)
   }
   buttons.push(
-    <Button key="watched" first={!buttons.length} onClick={toggleWatched} disabled={marking}>
-      {item.played ? 'Mark unwatched' : 'Mark watched'}
+    <Button key="watched" icon={item.played ? 'undo' : 'check'} first={!buttons.length} onClick={toggleWatched} disabled={busy === 'watched'}>
+      {item.played ? 'Unwatched' : 'Watched'}
     </Button>,
+    <Button key="more" class="btn-icon" icon="more" label="More actions" fk="more" onClick={() => {
+      const req = actionsFor()
+      if (req) openActions(req)
+    }} />,
   )
 
-  const meta = joinDot([
-    item.year ? String(item.year) : '',
-    !isSeries && item.durationMs ? runtime(item.durationMs) : '',
-    item.rating ? '★ ' + item.rating.toFixed(1) : '',
-    item.officialRating,
+  // ---- facts ----
+  const chips: { text: string; cls?: string }[] = []
+  if (item.year) chips.push({ text: String(item.year) })
+  if (!isSeries && item.durationMs) chips.push({ text: runtime(item.durationMs) })
+  if (isSeries && data.seasons.length) {
+    const regular = data.seasons.filter((s) => s.seasonNumber !== 0).length || data.seasons.length
+    chips.push({ text: regular + (regular === 1 ? ' season' : ' seasons') })
+  }
+  if (item.rating) chips.push({ text: '★ ' + item.rating.toFixed(1), cls: 'chip-accent' })
+  if (item.officialRating) chips.push({ text: item.officialRating, cls: 'chip-outline' })
+  if (!isSeries && item.durationMs) chips.push({ text: item.positionMs ? remaining(item) : endsAt(item) })
+  for (const g of (item.genres || []).slice(0, 3)) chips.push({ text: g, cls: 'chip-outline' })
+
+  const people = item.people || []
+  const directors = people.filter((p) => p.kind === 'director').map((p) => p.name)
+  const cast = people.filter((p) => p.kind === 'actor')
+  const credits = joinDot([
+    directors.length ? (directors.length > 1 ? 'Directors: ' : 'Director: ') + directors.slice(0, 2).join(', ') : '',
+    cast.length ? 'Starring: ' + cast.slice(0, 3).map((p) => p.name).join(', ') : '',
   ])
+
+  const seasonNow = data.seasons.filter((s) => s.id === seasonId)[0]
 
   const header = (
     <div class="detail-head">
-      {item.poster
-        ? <img class="detail-poster" src={api.imageUrl(item.poster, IMAGE_WIDTH.poster)} alt="" />
-        : null}
       <div class="detail-info">
-        <h1 class="detail-title">{item.title}</h1>
-        {meta ? <div class="detail-meta">{meta}</div> : null}
-        {item.genres && item.genres.length ? <div class="detail-genres">{item.genres.join(', ')}</div> : null}
-        {item.overview ? <p class="detail-overview">{item.overview}</p> : null}
-        <div class="toolbar">{buttons}</div>
-        {actionError ? <p class="detail-error">{actionError}</p> : null}
-        {isSeries && data.seasons.length > 1 ? (
-          <div class="seasons" data-hscroll="">
-            {data.seasons.map((s) => (
-              <button
-                type="button"
-                key={s.id}
-                class={'season' + (s.id === seasonId ? ' season-current' : '')}
-                data-f=""
-                tabIndex={-1}
-                onClick={() => setSeasonId(s.id)}
-              >
-                {seasonLabel(s)}
-              </button>
-            ))}
+        {item.logo
+          ? <img class="logo-img" src={api.imageUrl(item.logo, IMAGE_WIDTH.logo)} alt={item.title} />
+          : <h1 class="detail-title">{item.title}</h1>}
+        {item.tagline ? <p class="tagline">{item.tagline}</p> : null}
+        {chips.length ? (
+          <div class="chips">
+            {chips.map((c, i) => <span key={i} class={'chip' + (c.cls ? ' ' + c.cls : '')}>{c.text}</span>)}
           </div>
         ) : null}
+        {item.overview ? <p class="overview detail-overview">{item.overview}</p> : null}
+        {credits ? <p class="credits-line">{credits}</p> : null}
+        <div class="actions">{buttons}</div>
       </div>
+      {isSeries ? (
+        <div>
+          <h2 class="section-title">
+            {data.seasons.length > 1 ? 'Episodes' : seasonNow ? seasonLabel(seasonNow) : 'Episodes'}
+          </h2>
+          {data.seasons.length > 1 ? (
+            <div class="seasons" data-hscroll="">
+              {data.seasons.map((s) => (
+                <Button
+                  key={s.id}
+                  class={'btn-sm btn-chip' + (s.id === seasonId ? ' is-current' : '')}
+                  onClick={() => setSeasonId(s.id)}
+                >
+                  {seasonLabel(s)}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 
-  const backdrop = item.backdrop ? (
-    <div class="detail-bg">
-      <img src={api.imageUrl(item.backdrop, IMAGE_WIDTH.backdrop)} alt="" />
-      <div class="detail-shade" />
+  const rows = (
+    <div class={isSeries ? '' : 'detail-rows'}>
+      {cast.length ? (
+        <Row title="Cast">
+          {cast.slice(0, CAST_MAX).map((p) => <PersonCard key={p.id} name={p.name} role={p.role} image={p.image} />)}
+        </Row>
+      ) : null}
+      {similar.length ? (
+        <Row title="More like this">
+          {similar.map((it) => (
+            <Card key={it.id} item={it} variant="poster" onSelect={nav.open} onMenu={(m) => openActions({ item: m })} />
+          ))}
+        </Row>
+      ) : null}
     </div>
-  ) : null
+  )
+
+  const backdrop = (
+    <div class={'backdrop' + (dim ? ' is-dim' : '')} ref={bgRef}>
+      {item.backdrop ? <img class="fade-in" src={api.imageUrl(item.backdrop, IMAGE_WIDTH.backdrop)} alt="" /> : null}
+      <div class="scrim-left" />
+      <div class="scrim-bottom" />
+    </div>
+  )
 
   return (
     <ScreenFrame active={props.active} class="ui detail">
@@ -177,19 +335,24 @@ export function Detail(props: { active: boolean; id: string }) {
             <CardContent
               item={ep}
               variant="thumb"
-              title={joinDot([ep.episodeNumber != null ? 'E' + ep.episodeNumber : '', ep.title])}
-              subtitle={ep.durationMs ? runtime(ep.durationMs) : ''}
+              title={(ep.episodeNumber != null ? ep.episodeNumber + '. ' : '') + ep.title}
+              subtitle={remaining(ep) || (ep.durationMs ? runtime(ep.durationMs) : '')}
             />
           )}
           onSelect={nav.open}
+          onMenu={(ep) => openActions({ item: ep, inContinue: isInProgress(ep), onDone: reload })}
           resetKey={item.id + '|' + seasonId}
           refresh={refresh}
           active={props.active}
           header={header}
+          footer={rows}
           emptyText={seasonId ? 'No episodes in this season.' : 'This series has no episodes yet.'}
         />
       ) : (
-        <div class="page" data-vscroll="">{header}</div>
+        <div class="page" data-vscroll="">
+          {header}
+          {rows}
+        </div>
       )}
     </ScreenFrame>
   )

@@ -83,11 +83,11 @@ function thumbArt(seed: string, label: string): ImageRef {
     + '<stop offset="1" stop-color="' + b + '"/></linearGradient></defs>'
     + '<rect width="640" height="360" fill="url(#g)"/>'
     + '<circle cx="' + (200 + (hash(seed) % 300)) + '" cy="140" r="90" fill="' + c + '" fill-opacity="0.5"/>'
-    + '<text x="24" y="330" font-family="Arial,sans-serif" font-size="26" fill="#fff" fill-opacity="0.8">' + esc(label) + '</text>')
+    + '<text x="24" y="44" font-family="Arial,sans-serif" font-size="26" fill="#fff" fill-opacity="0.8">' + esc(label) + '</text>')
 }
 
 function logoArt(title: string): ImageRef {
-  const w = Math.max(400, title.length * 46)
+  const w = Math.max(400, title.length * 92)
   return svg(w, 160,
     '<text x="0" y="118" font-family="Georgia,serif" font-size="112" font-weight="700" fill="#fff" letter-spacing="2">'
     + esc(title.toUpperCase()) + '</text>')

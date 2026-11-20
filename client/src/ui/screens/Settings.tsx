@@ -1,0 +1,248 @@
+// Settings: playback defaults (per-library languages, trailer quality), library cleanup
+// (auto-remove of watched media, done by the Reel server) and the account.
+
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { DEFAULT_SETTINGS } from '../../api/companion'
+import type { ExtrasSettings, PendingRemoval, RemovalLogEntry } from '../../api/companion'
+import type { UserSummary } from '../../api/types'
+import { LANGUAGES, NO_PREFS, languageLabel } from '../../player/tracks'
+import type { TrackPrefs } from '../../player/tracks'
+import { ScreenFrame, VERSION, useApp } from '../app'
+import { Button, TopBar, errorText } from '../components'
+import { ensureFocus } from '../focus'
+
+const LANG_CODES = LANGUAGES.map((l) => l.code)
+const AUDIO_OPTIONS = [''].concat(LANG_CODES)
+const SUBTITLE_OPTIONS = ['', 'off'].concat(LANG_CODES)
+const MIN_DAYS = 1
+const MAX_DAYS = 60
+const SAVE_DELAY_MS = 600
+
+function optionLabel(code: string): string {
+  if (!code) return 'Auto'
+  if (code === 'off') return 'Off'
+  return languageLabel(code)
+}
+
+function nextOf(list: string[], current: string): string {
+  const i = list.indexOf(current)
+  return list[(i + 1) % list.length]
+}
+
+function shortDate(iso: string): string {
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  return months[d.getMonth()] + ' ' + d.getDate()
+}
+
+function Setting(props: { name: string; hint?: string; children: ComponentChildren }) {
+  return (
+    <div class="setting">
+      <div class="setting-label">
+        <div class="setting-name">{props.name}</div>
+        {props.hint ? <div class="setting-hint">{props.hint}</div> : null}
+      </div>
+      <div class="setting-control">{props.children}</div>
+    </div>
+  )
+}
+
+export function SettingsScreen(props: { active: boolean }) {
+  const { api, extras, features, libraries, signOut, toast } = useApp()
+  const [prefs, setPrefs] = useState<{ [id: string]: TrackPrefs }>({})
+  const [settings, setSettings] = useState<ExtrasSettings>(DEFAULT_SETTINGS)
+  const [loaded, setLoaded] = useState(false)
+  const [users, setUsers] = useState<UserSummary[]>([])
+  const [pending, setPending] = useState<PendingRemoval[] | null>(null)
+  const [log, setLog] = useState<RemovalLogEntry[] | null>(null)
+  const saveTimer = useRef(0)
+  const unsaved = useRef<Partial<ExtrasSettings>>({})
+  const admin = features.isAdmin
+  const cleanup = extras.shared && features.autoRemove && admin
+
+  useEffect(() => {
+    extras.libraryPrefs().then(setPrefs, () => undefined)
+    extras.settings().then((s) => { setSettings(s); setLoaded(true) }, () => setLoaded(true))
+  }, [])
+
+  useEffect(() => {
+    if (!cleanup) return
+    api.users().then(setUsers, () => setUsers([{ id: api.userId, name: api.userName }]))
+    extras.pendingRemovals().then(setPending, () => setPending([]))
+    extras.removalLog().then(setLog, () => setLog([]))
+  }, [cleanup])
+
+  useEffect(() => {
+    if (props.active) ensureFocus()
+  }, [props.active, loaded])
+
+  useEffect(() => () => window.clearTimeout(saveTimer.current), [])
+
+  const savePrefs = (libraryId: string, next: TrackPrefs) => {
+    const before = prefs
+    setPrefs(Object.assign({}, prefs, { [libraryId]: next }))
+    extras.saveLibraryPrefs(libraryId, next).catch((e) => {
+      setPrefs(before)
+      toast('Could not save: ' + errorText(e))
+    })
+  }
+
+  /** Optimistic; changes in quick succession (the days stepper) go out as one request. */
+  const change = (partial: Partial<ExtrasSettings>, delay?: number) => {
+    const before = settings
+    setSettings(Object.assign({}, settings, partial))
+    unsaved.current = Object.assign({}, unsaved.current, partial)
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      const body = unsaved.current
+      unsaved.current = {}
+      extras.saveSettings(body).then(
+        () => {
+          if (body.autoRemoveEnabled !== undefined || body.autoRemoveDays !== undefined || body.ownerUserId !== undefined) {
+            extras.pendingRemovals().then(setPending, () => undefined)
+          }
+        },
+        (e) => {
+          setSettings(before)
+          toast('Could not save: ' + errorText(e))
+        },
+      )
+    }, delay || 0)
+  }
+
+  const days = settings.autoRemoveDays
+  const setDays = (d: number) => change({ autoRemoveDays: Math.max(MIN_DAYS, Math.min(MAX_DAYS, d)) }, SAVE_DELAY_MS)
+
+  return (
+    <ScreenFrame active={props.active} class="ui">
+      <TopBar current="settings" />
+      <div class="page under-topbar" data-vscroll="">
+        <div class="settings">
+          <h1 class="page-title">Settings</h1>
+
+          <section class="panel">
+            <h2 class="panel-title">Playback</h2>
+            <p class="panel-text">
+              Default audio and subtitle languages for each library. Picking a track in the player still wins for that show.
+            </p>
+            {libraries.map((l, i) => {
+              const p = prefs[l.id] || NO_PREFS
+              return (
+                <Setting key={l.id} name={l.title}>
+                  <Button class="btn-sm" first={i === 0} onClick={() => savePrefs(l.id, { audio: nextOf(AUDIO_OPTIONS, p.audio), subtitles: p.subtitles })}>
+                    Audio: {optionLabel(p.audio)}
+                  </Button>
+                  <Button class="btn-sm" onClick={() => savePrefs(l.id, { audio: p.audio, subtitles: nextOf(SUBTITLE_OPTIONS, p.subtitles) })}>
+                    Subtitles: {optionLabel(p.subtitles)}
+                  </Button>
+                </Setting>
+              )
+            })}
+            {!libraries.length ? <div class="list-empty">No libraries loaded yet.</div> : null}
+            {features.trailers ? (
+              <Setting
+                name="Trailer and recap quality"
+                hint={admin ? 'Data saver starts faster and can be skipped through.' : 'Only an administrator can change this.'}
+              >
+                {(['720', 'low'] as const).map((q) => (
+                  <Button
+                    key={q}
+                    class={'btn-sm btn-chip' + (settings.trailerQuality === q ? ' is-current' : '')}
+                    disabled={!admin}
+                    onClick={() => change({ trailerQuality: q })}
+                  >
+                    {q === '720' ? '720p' : 'Data saver'}
+                  </Button>
+                ))}
+              </Setting>
+            ) : null}
+          </section>
+
+          <section class="panel">
+            <h2 class="panel-title">Library cleanup</h2>
+            <p class="panel-text">
+              Removes movies and episodes some days after they were watched. Off until you turn it on.
+              Removal deletes files through Radarr/Sonarr and stops them from downloading again.
+            </p>
+            {!extras.shared ? (
+              <div class="list-empty">Cleanup, deleting and trailers need the Reel server. You are connected to the media server directly.</div>
+            ) : !features.autoRemove ? (
+              <div class="list-empty">The Reel server has no Radarr/Sonarr connection (or no media server key) set up, so this is unavailable.</div>
+            ) : !admin ? (
+              <div class="list-empty">Only an administrator can change cleanup.</div>
+            ) : (
+              <div>
+                <Setting
+                  name="Auto-remove watched media"
+                  hint={settings.autoRemoveEnabled ? 'Watched items are removed after the delay below.' : 'Nothing is removed.'}
+                >
+                  <Button
+                    class={'btn-sm' + (settings.autoRemoveEnabled ? ' is-on' : '')}
+                    onClick={() => change({ autoRemoveEnabled: !settings.autoRemoveEnabled })}
+                  >
+                    <span class="toggle-dot" />
+                    {settings.autoRemoveEnabled ? 'On' : 'Off'}
+                  </Button>
+                </Setting>
+                <Setting name="Remove after" hint="Days after the item was watched.">
+                  <Button class="btn-sm btn-icon" icon="minus" label="Fewer days" disabled={days <= MIN_DAYS} onClick={() => setDays(days - 1)} />
+                  <span class="stepper-value">{days} {days === 1 ? 'day' : 'days'}</span>
+                  <Button class="btn-sm btn-icon" icon="plus" label="More days" disabled={days >= MAX_DAYS} onClick={() => setDays(days + 1)} />
+                </Setting>
+                <Setting name="Whose watching counts" hint="Items count as watched when this profile has watched them.">
+                  {users.map((u) => (
+                    <Button
+                      key={u.id}
+                      class={'btn-sm btn-chip' + (settings.ownerUserId === u.id ? ' is-current' : '')}
+                      onClick={() => change({ ownerUserId: u.id })}
+                    >
+                      {u.id === api.userId ? u.name + ' (me)' : u.name}
+                    </Button>
+                  ))}
+                </Setting>
+
+                <h3 class="section-title">Coming up</h3>
+                <div class="list">
+                  {pending === null ? <div class="list-empty">Loading…</div> : null}
+                  {pending && !pending.length ? <div class="list-empty">Nothing is due for removal.</div> : null}
+                  {(pending || []).map((r) => (
+                    <div key={r.itemId} class="list-item">
+                      <span class="list-main">
+                        {r.title}
+                        {r.kept ? <span class="tag tag-success">Kept</span> : null}
+                      </span>
+                      <span class="list-side">{r.kept ? 'skipped' : 'removes ' + shortDate(r.removeAt)}</span>
+                    </div>
+                  ))}
+                </div>
+                <h3 class="section-title">Recently removed</h3>
+                <div class="list">
+                  {log === null ? <div class="list-empty">Loading…</div> : null}
+                  {log && !log.length ? <div class="list-empty">Nothing removed yet.</div> : null}
+                  {(log || []).slice(0, 20).map((r) => (
+                    <div key={r.itemId + r.removedAt} class="list-item">
+                      <span class="list-main">
+                        {r.title}
+                        <span class="tag">{r.reason === 'auto' ? 'Auto' : 'By ' + r.by}</span>
+                      </span>
+                      <span class="list-side">{shortDate(r.removedAt)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section class="panel">
+            <h2 class="panel-title">Account</h2>
+            <Setting name={api.userName} hint={'Reel ' + VERSION + (extras.shared ? ' · with the Reel server' : ' · media server only')}>
+              <Button class="btn-sm" icon="user" first={!libraries.length} onClick={signOut}>Switch user / sign out</Button>
+            </Setting>
+          </section>
+        </div>
+      </div>
+    </ScreenFrame>
+  )
+}

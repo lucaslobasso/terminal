@@ -2,10 +2,10 @@
    no flex gap, inset, clamp/min/max, backdrop-filter or :focus-visible; only transform and
    opacity are animated. */
 
-/* The TV draws AVPlay video on a layer behind the page, so nothing here may paint over it. */
-html.playing, html.playing body { background: transparent; }
+/* The TV draws AVPlay video on a layer behind the page, so nothing here may paint over it.
+   html.tv-video (set only for AVPlay) makes the page itself see-through; see styles.css. */
 
-.player { background: transparent; overflow: hidden; color: var(--text, #f2f3f5); }
+.player { background: transparent; overflow: hidden; color: var(--text); }
 
 .player-root {
   position: absolute;
@@ -137,7 +137,7 @@ object.video-surface { background: transparent; }
 .osd-subtitle {
   margin-top: 0.4rem;
   font-size: 1.6rem;
-  color: var(--muted, #9aa3b2);
+  color: var(--muted);
 }
 
 .osd-badge {
@@ -151,7 +151,7 @@ object.video-surface { background: transparent; }
   letter-spacing: 0.05rem;
   text-transform: uppercase;
   vertical-align: middle;
-  color: var(--muted, #9aa3b2);
+  color: var(--muted);
 }
 
 /* ---- seek bar ------------------------------------------------------------------------- */
@@ -173,7 +173,7 @@ object.video-surface { background: transparent; }
 
 .seek:focus .seek-track {
   transform: scaleY(1.6);
-  box-shadow: 0 0 0 0.15rem var(--accent, #6ea8ff);
+  box-shadow: 0 0 0 0.15rem var(--accent);
 }
 
 .seek-fill {
@@ -183,7 +183,7 @@ object.video-surface { background: transparent; }
   width: 100%;
   height: 100%;
   border-radius: 0.25rem;
-  background: var(--accent, #6ea8ff);
+  background: var(--accent);
   transform-origin: 0 50%;
   transform: scaleX(0);
 }
@@ -195,8 +195,8 @@ object.video-surface { background: transparent; }
   border-radius: 0.2rem;
 }
 
-.seek-zone-intro { background: rgba(120, 220, 160, 0.45); }
-.seek-zone-credits { background: rgba(190, 150, 255, 0.45); }
+.seek-zone-intro { background: var(--zone-intro); }
+.seek-zone-credits { background: var(--zone-credits); }
 
 .seek-tick {
   position: absolute;
@@ -228,10 +228,10 @@ object.video-surface { background: transparent; }
 .osd-time {
   font-size: 1.5rem;
   font-variant-numeric: tabular-nums;
-  color: var(--muted, #9aa3b2);
+  color: var(--muted);
 }
 
-.osd-time.is-pending { color: var(--accent, #6ea8ff); font-weight: 700; }
+.osd-time.is-pending { color: var(--accent); font-weight: 700; }
 
 /* ---- buttons -------------------------------------------------------------------------- */
 
@@ -246,9 +246,9 @@ object.video-surface { background: transparent; }
   display: inline-block;
   margin: 0 1rem 0.6rem 0;
   padding: 0.8rem 1.6rem;
-  border-radius: 0.6rem;
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text, #f2f3f5);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  color: var(--text);
   font-size: 1.5rem;
   font-weight: 600;
   line-height: 1.2;
@@ -258,14 +258,12 @@ object.video-surface { background: transparent; }
   transition: transform 120ms ease-out;
 }
 
-.pbtn:hover { background: rgba(255, 255, 255, 0.2); }
-
 /* Visible from across the room: filled, ringed and slightly larger. */
 .pbtn:focus, .skip-btn:focus, .player-menu-item:focus {
-  background: var(--accent, #6ea8ff);
-  color: var(--on-accent, #0d0f14);
-  box-shadow: 0 0 0 0.25rem var(--focus, #ffffff);
-  transform: scale(1.08);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--ring);
+  transform: scale(1.06);
 }
 
 /* ---- skip button and next-episode card ------------------------------------------------ */
@@ -285,8 +283,8 @@ object.video-surface { background: transparent; }
   padding: 1.1rem 2.2rem;
   border: 0.15rem solid rgba(255, 255, 255, 0.55);
   border-radius: 0.6rem;
-  background: rgba(13, 15, 20, 0.85);
-  color: var(--text, #f2f3f5);
+  background: rgba(var(--bg-rgb), 0.85);
+  color: var(--text);
   font-size: 1.7rem;
   font-weight: 700;
   outline: none;
@@ -297,13 +295,13 @@ object.video-surface { background: transparent; }
   width: 30rem;
   padding: 1.6rem 2rem;
   border-radius: 0.8rem;
-  background: var(--panel, #171a22);
+  background: var(--surface-1);
 }
 
 .next-card-title { font-size: 1.9rem; font-weight: 700; }
-.next-card-name { margin: 0.4rem 0 1.2rem; font-size: 1.4rem; color: var(--muted, #9aa3b2); }
+.next-card-name { margin: 0.4rem 0 1.2rem; font-size: 1.4rem; color: var(--muted); }
 .next-card-btn { margin-bottom: 0.8rem; }
-.next-card-hint { font-size: 1.2rem; color: var(--muted, #9aa3b2); }
+.next-card-hint { font-size: 1.2rem; color: var(--muted); }
 
 /* ---- marking hint, toast -------------------------------------------------------------- */
 
@@ -314,13 +312,13 @@ object.video-surface { background: transparent; }
   margin-left: -30rem;
   padding: 1rem 1.6rem;
   border-radius: 0.6rem;
-  background: rgba(13, 15, 20, 0.88);
+  background: rgba(var(--bg-rgb), 0.88);
   font-size: 1.4rem;
   line-height: 1.4;
   text-align: center;
 }
 
-.mark-hint { top: 11rem; border: 0.12rem solid var(--accent, #6ea8ff); }
+.mark-hint { top: 11rem; border: 0.12rem solid var(--accent); }
 .player-toast { top: 3rem; font-weight: 600; }
 
 /* ---- menus ---------------------------------------------------------------------------- */
@@ -332,7 +330,7 @@ object.video-surface { background: transparent; }
   width: 32rem;
   padding: 1.2rem 0;
   border-radius: 0.8rem;
-  background: var(--panel, #171a22);
+  background: var(--surface-1);
   box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.6);
 }
 
@@ -342,7 +340,7 @@ object.video-surface { background: transparent; }
   font-weight: 700;
   letter-spacing: 0.05rem;
   text-transform: uppercase;
-  color: var(--muted, #9aa3b2);
+  color: var(--muted);
 }
 
 .player-menu-list {
@@ -362,7 +360,6 @@ object.video-surface { background: transparent; }
   transition: transform 120ms ease-out;
 }
 
-.player-menu-item:hover { background: rgba(255, 255, 255, 0.1); }
 .player-menu-item:focus { transform: scale(1.03); }
 
 .player-menu-item.is-current:before {
@@ -387,7 +384,7 @@ object.video-surface { background: transparent; }
   height: 5rem;
   margin: -2.5rem 0 0 -2.5rem;
   border: 0.45rem solid rgba(255, 255, 255, 0.25);
-  border-top-color: var(--accent, #6ea8ff);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: player-spin 0.9s linear infinite;
   pointer-events: none;
@@ -406,18 +403,61 @@ object.video-surface { background: transparent; }
   margin-left: -28rem;
   padding: 3rem;
   border-radius: 0.8rem;
-  background: var(--panel, #171a22);
+  background: var(--surface-1);
   text-align: center;
   transform: translateY(-50%);
 }
 
 .player-error-title { font-size: 2.2rem; font-weight: 700; }
-.player-error-msg { margin: 1rem 0 2rem; font-size: 1.5rem; color: var(--muted, #9aa3b2); }
+.player-error-msg { margin: 1rem 0 2rem; font-size: 1.5rem; color: var(--muted); }
+
+/* ---- trailer screen ------------------------------------------------------------------- */
+
+.trailer-top, .trailer-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms ease-out;
+}
+.show-ui .trailer-top, .show-ui .trailer-bottom { opacity: 1; }
+.trailer-top { top: 0; padding: 3rem 4rem 7rem; background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0)); }
+.trailer-bottom {
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding: 7rem 4rem 3rem;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
+}
+.trailer-count {
+  display: inline-block;
+  margin-left: 1.2rem;
+  padding: 0.1rem 0.7rem;
+  border-radius: var(--r-sm);
+  background: var(--glass);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  vertical-align: middle;
+}
+.trailer-state {
+  margin-right: 1.6rem;
+  padding: 0.4rem 1.2rem;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+.trailer-hint { color: var(--text-2); font-size: var(--fs-md); }
+.player-error .btn { margin: 0 0.6rem 0.6rem; }
 
 /* ---- phones --------------------------------------------------------------------------- */
 
 @media (max-width: 900px) {
-  .osd-top { padding: 1.5rem 1.6rem 4rem; }
+  .osd-top, .trailer-top { padding: 1.5rem 1.6rem 4rem; }
+  .trailer-bottom { padding: 4rem 1.6rem 1.5rem; }
   .osd-bottom { padding: 5rem 1.6rem 1.5rem; }
   .skip-btn, .next-card, .player-menu { right: 1.6rem; }
   .mark-hint, .player-toast, .player-error { left: 1.6rem; right: 1.6rem; width: auto; margin-left: 0; }

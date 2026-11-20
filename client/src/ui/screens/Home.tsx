@@ -1,13 +1,130 @@
-// Start screen: what to continue, then what is new in each library.
+// Start screen: a billboard for what to watch next, then Continue Watching and what is new in
+// each library.
 
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { MediaItem } from '../../api/types'
 import { ScreenFrame, useApp } from '../app'
-import { Card, Message, Row, Spinner, TopBar, useAsync, useReactivated } from '../components'
-import { ensureFocus, focusFirst } from '../focus'
+import type { ActionsRequest } from '../app'
+import {
+  Button, Card, IMAGE_WIDTH, Message, Row, Spinner, TopBar, episodeParts, joinDot, remaining, runtime, useAsync,
+  useReactivated,
+} from '../components'
+import { ensureFocus, focusFirst, focused } from '../focus'
+
+const ROTATE_MS = 10000
+const MAX_HERO = 5
+
+interface HeroPick {
+  /** What Play starts: the Continue Watching entry itself, or a movie or series. */
+  item: MediaItem
+  eyebrow: string
+}
+
+/** The item a billboard entry describes: the series of an episode, else the item. */
+function baseId(it: MediaItem): string {
+  return it.kind === 'episode' && it.seriesId ? it.seriesId : it.id
+}
+
+function heroPicks(cw: MediaItem[], latest: { library: { title: string }; items: MediaItem[] }[]): HeroPick[] {
+  const out: HeroPick[] = []
+  const seen: { [id: string]: boolean } = {}
+  const add = (item: MediaItem, eyebrow: string) => {
+    const id = baseId(item)
+    if (seen[id] || out.length >= MAX_HERO) return
+    seen[id] = true
+    out.push({ item, eyebrow })
+  }
+  for (const it of cw.slice(0, 2)) add(it, 'Continue watching')
+  for (const l of latest) if (l.items.length) add(l.items[0], 'New in ' + l.library.title)
+  return out
+}
+
+function Hero(props: { picks: HeroPick[]; active: boolean }) {
+  const { api, nav } = useApp()
+  const [index, setIndex] = useState(0)
+  const [details, setDetails] = useState<{ [id: string]: MediaItem }>({})
+  const root = useRef<HTMLDivElement>(null)
+  const pick = props.picks[index % props.picks.length]
+  const id = baseId(pick.item)
+  const full = details[id]
+
+  // The list entries lack the logo and tagline; the full item has them.
+  useEffect(() => {
+    if (details[id]) return
+    let live = true
+    api.item(id).then((it) => { if (live) setDetails((d) => Object.assign({}, d, { [id]: it })) }, () => undefined)
+    return () => { live = false }
+  }, [id])
+
+  // Cycles while the viewer is elsewhere on the page (never under their focus).
+  useEffect(() => {
+    if (props.picks.length < 2 || !props.active) return
+    const t = window.setInterval(() => {
+      const f = focused()
+      if (f && root.current && root.current.contains(f)) return
+      setIndex((i) => (i + 1) % props.picks.length)
+    }, ROTATE_MS)
+    return () => window.clearInterval(t)
+  }, [props.picks.length, props.active])
+
+  const it = pick.item
+  const info = full || (it.kind === 'episode' ? null : it)
+  const backdrop = (full && full.backdrop) || it.backdrop || it.thumb
+  const logo = full && full.logo
+  const title = it.kind === 'episode' ? it.seriesTitle || it.title : it.title
+  const meta = it.kind === 'episode'
+    ? joinDot([episodeParts(it).join(' '), it.title, remaining(it)])
+    : joinDot([
+      it.year ? String(it.year) : '',
+      it.kind === 'movie' && it.durationMs ? remaining(it) || runtime(it.durationMs) : '',
+      it.kind === 'series' && info && info.genres ? info.genres.slice(0, 2).join(', ') : '',
+      it.rating ? '★ ' + it.rating.toFixed(1) : '',
+      it.officialRating,
+    ])
+  const overview = (it.kind === 'episode' && it.overview) || (info && info.overview) || ''
+
+  const play = async () => {
+    if (it.kind === 'series') {
+      const next = await api.nextUp(it.id).catch(() => null)
+      if (next) nav.push({ name: 'player', id: next.id })
+      else nav.push({ name: 'detail', id: it.id })
+    } else {
+      nav.push({ name: 'player', id: it.id })
+    }
+  }
+
+  return (
+    <section class="hero" ref={root}>
+      <div class="hero-art">
+        {backdrop ? <img key={id} class="fade-in" src={api.imageUrl(backdrop, IMAGE_WIDTH.backdrop)} alt="" /> : null}
+        <div class="scrim-left" />
+        <div class="scrim-bottom" />
+      </div>
+      <div class="hero-body" key={'b' + id}>
+        <div class="eyebrow">{pick.eyebrow}</div>
+        {logo
+          ? <img class="logo-img" src={api.imageUrl(logo, IMAGE_WIDTH.logo)} alt={title} />
+          : <h1 class="hero-title">{title}</h1>}
+        {meta ? <div class="meta-line">{meta}</div> : null}
+        {overview ? <p class="overview">{overview}</p> : <div class="overview-gap" />}
+        <div class="actions">
+          <Button primary first icon="play" onClick={play}>{it.positionMs ? 'Resume' : 'Play'}</Button>
+          <Button onClick={() => nav.push({ name: 'detail', id })}>More info</Button>
+          {props.picks.length > 1 ? (
+            <div class="hero-dots" aria-hidden="true">
+              {props.picks.map((p, i) => <span key={baseId(p.item)} class={'hero-dot' + (i === index % props.picks.length ? ' is-current' : '')} />)}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  )
+}
 
 export function Home(props: { active: boolean }) {
-  const { api, nav, setLibraries } = useApp()
-  const home = useAsync(() => api.home(), [])
+  const { api, extras, nav, setLibraries, openActions } = useApp()
+  // Hidden Continue Watching entries come from the companion; without it (or on error) none.
+  const home = useAsync(() => extras.hidden().catch(() => []).then((h) => api.home(h)), [])
   const data = home.data
   const focusedOnce = useRef(false)
 
@@ -26,31 +143,36 @@ export function Home(props: { active: boolean }) {
     }
   }, [data])
 
+  const menu = (inContinue: boolean) => (item: MediaItem) => {
+    const req: ActionsRequest = { item, inContinue, onDone: () => home.reload() }
+    openActions(req)
+  }
+
   let content
   if (!data) {
-    content = home.error ? <Message text={home.error.message} onRetry={home.reload} first /> : <Spinner />
-  } else if (!data.libraries.length) {
-    content = <Message text="This server has no movie or TV libraries yet." onRetry={home.reload} />
-  } else {
-    let first = true
-    const isFirst = () => {
-      const f = first
-      first = false
-      return f
-    }
     content = (
-      <div class="page-rows">
+      <div class="under-topbar">
+        {home.error ? <Message text={home.error.message} onRetry={home.reload} first /> : <Spinner />}
+      </div>
+    )
+  } else if (!data.libraries.length) {
+    content = <div class="under-topbar"><Message text="This server has no movie or TV libraries yet." onRetry={home.reload} /></div>
+  } else {
+    const picks = heroPicks(data.continueWatching, data.latest)
+    content = (
+      <div>
+        {picks.length ? <Hero picks={picks} active={props.active} /> : <div class="under-topbar" />}
         {data.continueWatching.length ? (
           <Row title="Continue watching">
             {data.continueWatching.map((it) => (
-              <Card key={it.id} item={it} variant="thumb" first={isFirst()} onSelect={nav.open} />
+              <Card key={it.id} item={it} variant="thumb" first={!picks.length} onSelect={nav.open} onMenu={menu(true)} />
             ))}
           </Row>
         ) : null}
         {data.latest.map((l) => (
-          <Row key={l.library.id} title={'Recently added in ' + l.library.title}>
+          <Row key={l.library.id} title={'New in ' + l.library.title}>
             {l.items.map((it) => (
-              <Card key={it.id} item={it} variant="poster" first={isFirst()} onSelect={nav.open} />
+              <Card key={it.id} item={it} variant="poster" onSelect={nav.open} onMenu={menu(false)} />
             ))}
           </Row>
         ))}
