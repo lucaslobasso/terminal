@@ -19,14 +19,16 @@ RUN case "$TARGETARCH" in \
       arm64) RID=linux-musl-arm64 ;; \
       *)     RID=linux-musl-x64 ;; \
     esac \
- && dotnet publish server/Reel.Server -c Release -r "$RID" -o /out
+ && dotnet publish server/Reel.Server -c Release -r "$RID" -o /out \
+ && rm -f /out/*.pdb /out/*.dbg
 
 # 3. Runtime
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine
 RUN addgroup -S reel && adduser -S -G reel -H -s /sbin/nologin reel \
  && mkdir /data && chown reel:reel /data
 WORKDIR /app
-COPY --from=server /out/reel-server ./
+# The binary plus the native SQLite library (libe_sqlite3.so) published next to it.
+COPY --from=server /out/ ./
 COPY --from=web /src/client/dist ./wwwroot
 ENV REEL_PORT=7335 REEL_DATA=/data REEL_WEB=/app/wwwroot
 USER reel
