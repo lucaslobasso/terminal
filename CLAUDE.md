@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Reel is a lightweight, self-hosted alternative to Plex for series, anime and movies. A TypeScript + Preact client (web and Samsung Tizen 5.0+ TV) talks to Jellyfin through its own `MediaApi`, plus a small .NET companion server that stores skip marks and audio/subtitle preferences. Status: v0.1.0, never run on a real TV, Docker image not built yet. See README.md for the user view.
+Reel is a lightweight, self-hosted alternative to Plex for series, anime and movies. A TypeScript + Preact client (web and Samsung Tizen 5.0+ TV) talks to Jellyfin through its own `MediaApi`, plus a small .NET companion server that stores skip marks and audio/subtitle preferences. Status: v0.1.0, never run on a real TV; the Docker image builds and runs on amd64 (arm64 untested). See README.md for the user view.
 
 ## Layout
 
@@ -69,7 +69,7 @@ Also:
 
 - Pure logic gets unit tests (Vitest next to the code as `*.test.ts`; xUnit for the server). Skip resolution, track choice, subtitle conversion, focus picking and the Jellyfin mapping already have them.
 - Nothing has been verified on a real TV. Be defensive around `webapis.avplay` and other Samsung APIs: wrap calls in try/catch, tolerate missing methods, and never assume firmware behaviour.
-- Do not claim something works on TV, or that the Docker image builds, until it was run.
+- Do not claim something works on TV, or on arm64, until it was run. After changing `docker/Dockerfile`, build it and start the container: the native SQLite library (`libe_sqlite3.so`) must ship next to the binary.
 
 ## Do not commit
 

@@ -7,7 +7,7 @@ A lightweight, self-hosted alternative to Plex for series, anime and movies. Ree
 - **Skips intros once, everywhere.** Mark the intro in one episode and Reel finds it in the rest of the season.
 - **Made for anime.** Japanese audio with English subtitles by default, styled subtitles in the browser, specials after the seasons.
 
-> **Status: early version (v0.1.0).** Unit tests cover the logic. The Tizen app builds and passes an automated Chromium 63 compatibility check, but it has not been run on a real TV yet. The Docker image has not been built yet. See [Status and limits](#status-and-limits).
+> **Status: early version (v0.1.0).** Unit tests cover the logic. The Tizen app builds and passes an automated Chromium 63 compatibility check, but it has not been run on a real TV yet. The Docker image builds (linux-musl-x64, about 32 MB) and runs next to Jellyfin 12.4.0; the arm64 build is untested. See [Status and limits](#status-and-limits).
 
 **[Features](#features) · [How it works](#how-it-works) · [Requirements](#requirements) · [Quick start](#quick-start) · [TV app](#install-on-a-samsung-tv) · [Using it](#using-it) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits) · [Roadmap](#roadmap)**
 
@@ -165,7 +165,7 @@ docker/                 Dockerfile, compose.yaml, .env.example
 
 - **Early version, v0.1.0.** Unit tests cover the logic.
 - **Not run on a real TV.** The Tizen app builds and passes an automated Chromium 63 check (Chromium 63 is the engine of Tizen 5.0). The TV player (`webapis.avplay`) is untested on hardware.
-- **Docker image not built yet.** The Dockerfile and compose file are written but unverified.
+- **Docker image: amd64 only verified.** It builds and runs on x64 (Docker Desktop on Windows). The arm64 build, for ARM NAS boxes, is untested.
 - **Not in the Samsung store.** TVs need Developer Mode sideloading, and the certificate expires.
 - **Samsung TVs since 2018 do not decode DTS or TrueHD.** The server converts that audio.
 - **10-bit H.264 and, on 2019 TVs, AV1** need the server's video transcode.
