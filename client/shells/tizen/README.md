@@ -1,6 +1,6 @@
-# Reel for Samsung Tizen TV
+# Terminal for Samsung Tizen TV
 
-This folder wraps the Reel web client as a Tizen 5.0+ TV app. The client code is the same as on the web. Only the packaging lives here.
+This folder wraps the Terminal web client as a Tizen 5.0+ TV app. The client code is the same as on the web. Only the packaging lives here.
 
 Files:
 
@@ -8,7 +8,7 @@ Files:
 - `index.html`: the page the TV loads. It uses classic scripts because the app runs from `file://`.
 - `icon.png`: the app icon. Regenerate it with `node shells/tizen/make-icon.mjs`.
 - `assemble.mjs`: collects the built files into `dist-tizen/app/` and checks them for APIs that Tizen 5.0 (Chromium 63) lacks.
-- `package.mjs`: signs the app into `dist-tizen/Reel.wgt` and can install and run it on a TV.
+- `package.mjs`: signs the app into `dist-tizen/Terminal.wgt` and can install and run it on a TV.
 
 ## One-time setup
 
@@ -37,9 +37,9 @@ npm run package:tizen -- --profile MyProfile --install 192.168.1.50 --run
 ```
 
 - `--profile` is the Certificate Manager profile name. You can set `TIZEN_PROFILE` instead.
-- `--install <tv-ip>` connects with `sdb`, then installs `Reel.wgt` on that TV.
+- `--install <tv-ip>` connects with `sdb`, then installs `Terminal.wgt` on that TV.
 - `--run` starts the app after the install.
-- Without `--install`, you just get `dist-tizen/Reel.wgt`.
+- Without `--install`, you just get `dist-tizen/Terminal.wgt`.
 
 ## Notes
 

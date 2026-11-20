@@ -2,14 +2,14 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Reel.Server;
+using Terminal.Server;
 
-namespace Reel.Server.Tests;
+namespace Terminal.Server.Tests;
 
 /// <summary>New endpoints with no upstream configured: capabilities off, settings, hidden, keep, permissions.</summary>
 public class FeatureApiTests : IDisposable
 {
-    private readonly ReelApp _app = new();
+    private readonly TerminalApp _app = new();
     public void Dispose() => _app.Dispose();
 
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
@@ -105,7 +105,7 @@ public class FeatureApiTests : IDisposable
         var req = new HttpRequestMessage(HttpMethod.Options, "/api/delete/x");
         req.Headers.Add("Origin", "http://tv.local");
         req.Headers.Add("Access-Control-Request-Method", "POST");
-        req.Headers.Add("Access-Control-Request-Headers", "x-reel-token");
+        req.Headers.Add("Access-Control-Request-Headers", "x-terminal-token");
         var res = await _app.As(null).SendAsync(req);
         Assert.True(res.IsSuccessStatusCode);
         Assert.Contains("POST", res.Headers.GetValues("Access-Control-Allow-Methods").Single());
@@ -120,7 +120,7 @@ public class UpstreamFeatureTests : IDisposable
     private const string Sonarr = "http://sonarr.test";
     private const string Yt = "http://yt.test";
 
-    private readonly ReelApp _app = new(settings: new()
+    private readonly TerminalApp _app = new(settings: new()
     {
         ["JELLYFIN_API_KEY"] = "jf-key",
         ["RADARR_URL"] = Radarr + "/", ["RADARR_API_KEY"] = "radarr-key",

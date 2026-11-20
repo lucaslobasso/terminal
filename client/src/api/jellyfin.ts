@@ -44,7 +44,7 @@ export class HttpError extends Error {
 
 function authHeader(c: ClientInfo, token?: string): string {
   const clean = (s: string) => s.replace(/["\\,]/g, ' ')
-  let h = 'MediaBrowser Client="Reel", Device="' + clean(c.device) + '", DeviceId="' + clean(c.deviceId)
+  let h = 'MediaBrowser Client="Terminal", Device="' + clean(c.device) + '", DeviceId="' + clean(c.deviceId)
     + '", Version="' + clean(c.version) + '"'
   if (token) h += ', Token="' + token + '"'
   return h

@@ -2,9 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Reel.Server;
+namespace Terminal.Server;
 
-public sealed record ConfigResponse(bool Reel, string Version, string JellyfinUrl);
+/// <summary>`Reel` repeats `Terminal` for clients from before the rename (when the app was called Reel).</summary>
+public sealed record ConfigResponse(bool Terminal, bool Reel, string Version, string JellyfinUrl);
 public sealed record HealthResponse(bool Ok);
 public sealed record ErrorResponse(string Error);
 
@@ -21,9 +22,9 @@ public sealed record PrefBody(string? Audio, string? Subtitles);
 public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin);
 
 /// <summary>Global settings. Also the GET/PUT /api/settings shape.</summary>
-public sealed record ReelSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality)
+public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality)
 {
-    public static readonly ReelSettings Default = new(false, 7, null, "720");
+    public static readonly TerminalSettings Default = new(false, 7, null, "720");
 }
 
 public sealed record HiddenEntry(string ItemId, string HiddenAt);
@@ -43,7 +44,7 @@ public sealed record RecapVideo(string YoutubeId, string Title, string Channel, 
 [JsonSerializable(typeof(PrefsResponse))]
 [JsonSerializable(typeof(PrefBody))]
 [JsonSerializable(typeof(CapabilitiesResponse))]
-[JsonSerializable(typeof(ReelSettings))]
+[JsonSerializable(typeof(TerminalSettings))]
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(List<HiddenEntry>))]
 [JsonSerializable(typeof(List<string>))]
@@ -52,7 +53,7 @@ public sealed record RecapVideo(string YoutubeId, string Title, string Channel, 
 [JsonSerializable(typeof(List<RemovalLogEntry>))]
 [JsonSerializable(typeof(TrailersResponse))]
 [JsonSerializable(typeof(List<RecapVideo>))]
-internal sealed partial class ReelJson : JsonSerializerContext;
+internal sealed partial class TerminalJson : JsonSerializerContext;
 
 public static class Iso
 {
@@ -61,7 +62,7 @@ public static class Iso
         t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 }
 
-// ---- Upstream shapes (Jellyfin, Radarr, Sonarr, yt-resolver). Only the fields Reel reads. ----
+// ---- Upstream shapes (Jellyfin, Radarr, Sonarr, yt-resolver). Only the fields Terminal reads. ----
 
 public sealed class JfUserData
 {

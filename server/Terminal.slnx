@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Terminal.Server.Tests/Terminal.Server.Tests.csproj" />
+  <Project Path="Terminal.Server/Terminal.Server.csproj" />
+</Solution>

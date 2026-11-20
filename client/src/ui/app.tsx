@@ -320,7 +320,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
       pop,
       push(route) {
         apply(stackRef.current.concat([entry(route)]))
-        if (useHistory) history.pushState({ reel: true }, '')
+        if (useHistory) history.pushState({ terminal: true }, '')
       },
       replace(route) {
         apply(stackRef.current.slice(0, -1).concat([entry(route)]))

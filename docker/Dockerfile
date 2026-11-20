@@ -19,21 +19,21 @@ RUN case "$TARGETARCH" in \
       arm64) RID=linux-musl-arm64 ;; \
       *)     RID=linux-musl-x64 ;; \
     esac \
- && dotnet publish server/Reel.Server -c Release -r "$RID" -o /out \
+ && dotnet publish server/Terminal.Server -c Release -r "$RID" -o /out \
  && rm -f /out/*.pdb /out/*.dbg
 
 # 3. Runtime
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine
-RUN addgroup -S reel && adduser -S -G reel -H -s /sbin/nologin reel \
- && mkdir /data && chown reel:reel /data
+RUN addgroup -S terminal && adduser -S -G terminal -H -s /sbin/nologin terminal \
+ && mkdir /data && chown terminal:terminal /data
 WORKDIR /app
 # The binary plus the native SQLite library (libe_sqlite3.so) published next to it.
 COPY --from=server /out/ ./
 COPY --from=web /src/client/dist ./wwwroot
-ENV REEL_PORT=7335 REEL_DATA=/data REEL_WEB=/app/wwwroot
-USER reel
+ENV TERMINAL_PORT=7335 TERMINAL_DATA=/data TERMINAL_WEB=/app/wwwroot
+USER terminal
 VOLUME /data
 EXPOSE 7335
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD sh -c 'wget -q -O /dev/null "http://127.0.0.1:${REEL_PORT}/api/health"' || exit 1
-ENTRYPOINT ["/app/reel-server"]
+  CMD sh -c 'wget -q -O /dev/null "http://127.0.0.1:${TERMINAL_PORT}/api/health"' || exit 1
+ENTRYPOINT ["/app/terminal-server"]

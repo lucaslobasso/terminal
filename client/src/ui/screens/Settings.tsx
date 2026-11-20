@@ -1,5 +1,5 @@
 // Settings: playback defaults (per-library languages, trailer quality), library cleanup
-// (auto-remove of watched media, done by the Reel server) and the account.
+// (auto-remove of watched media, done by the Terminal server) and the account.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
@@ -167,9 +167,9 @@ export function SettingsScreen(props: { active: boolean }) {
               Removal deletes files through Radarr/Sonarr and stops them from downloading again.
             </p>
             {!extras.shared ? (
-              <div class="list-empty">Cleanup, deleting and trailers need the Reel server. You are connected to the media server directly.</div>
+              <div class="list-empty">Cleanup, deleting and trailers need the Terminal server. You are connected to the media server directly.</div>
             ) : !features.autoRemove ? (
-              <div class="list-empty">The Reel server has no Radarr/Sonarr connection (or no media server key) set up, so this is unavailable.</div>
+              <div class="list-empty">The Terminal server has no Radarr/Sonarr connection (or no media server key) set up, so this is unavailable.</div>
             ) : !admin ? (
               <div class="list-empty">Only an administrator can change cleanup.</div>
             ) : (
@@ -237,7 +237,7 @@ export function SettingsScreen(props: { active: boolean }) {
 
           <section class="panel">
             <h2 class="panel-title">Account</h2>
-            <Setting name={api.userName} hint={'Reel ' + VERSION + (extras.shared ? ' · with the Reel server' : ' · media server only')}>
+            <Setting name={api.userName} hint={'Terminal ' + VERSION + (extras.shared ? ' · with the Terminal server' : ' · media server only')}>
               <Button class="btn-sm" icon="user" first={!libraries.length} onClick={signOut}>Switch user / sign out</Button>
             </Setting>
           </section>

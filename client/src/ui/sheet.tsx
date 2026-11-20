@@ -179,7 +179,7 @@ export function ActionSheet(props: { req: ActionsRequest; onClose: () => void })
           ))}
         </div>
         {!features.delete && !features.autoRemove && !extras.shared
-          ? <div class="sheet-note">Deleting and auto-remove need the Reel server.</div>
+          ? <div class="sheet-note">Deleting and auto-remove need the Terminal server.</div>
           : null}
       </div>
     </div>

@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Reel.Server;
+using Terminal.Server;
 
-namespace Reel.Server.Tests;
+namespace Terminal.Server.Tests;
 
 public class YouTubeTests
 {
@@ -179,26 +179,26 @@ public class RemovalPlannerTests
 
 public class SettingsUpdateTests
 {
-    private static string? Apply(string json, out ReelSettings result, ReelSettings? current = null)
+    private static string? Apply(string json, out TerminalSettings result, TerminalSettings? current = null)
     {
         using var doc = JsonDocument.Parse(json);
-        return SettingsUpdate.TryApply(current ?? ReelSettings.Default, doc.RootElement.Clone(), out result);
+        return SettingsUpdate.TryApply(current ?? TerminalSettings.Default, doc.RootElement.Clone(), out result);
     }
 
     [Fact]
     public void Defaults_are_off_seven_days_no_owner_720()
     {
-        Assert.Equal(new ReelSettings(false, 7, null, "720"), ReelSettings.Default);
+        Assert.Equal(new TerminalSettings(false, 7, null, "720"), TerminalSettings.Default);
     }
 
     [Fact]
     public void Partial_update_keeps_other_fields_and_null_clears_owner()
     {
         Assert.Null(Apply("""{"autoRemoveDays":14}""", out var s));
-        Assert.Equal(ReelSettings.Default with { AutoRemoveDays = 14 }, s);
+        Assert.Equal(TerminalSettings.Default with { AutoRemoveDays = 14 }, s);
 
         Assert.Null(Apply("""{"autoRemoveEnabled":true,"ownerUserId":"abc-123","trailerQuality":"low"}""", out s, s));
-        Assert.Equal(new ReelSettings(true, 14, "abc-123", "low"), s);
+        Assert.Equal(new TerminalSettings(true, 14, "abc-123", "low"), s);
 
         Assert.Null(Apply("""{"ownerUserId":null}""", out s, s));
         Assert.Null(s.OwnerUserId);
@@ -222,7 +222,7 @@ public class SettingsUpdateTests
     public void Invalid_values_are_rejected(string json)
     {
         Assert.NotNull(Apply(json, out var s));
-        Assert.Equal(ReelSettings.Default, s);
+        Assert.Equal(TerminalSettings.Default, s);
     }
 
     [Theory]

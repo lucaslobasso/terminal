@@ -1,4 +1,4 @@
-// YouTube helpers. Reel never talks to YouTube from the client: the companion resolves and
+// YouTube helpers. Terminal never talks to YouTube from the client: the companion resolves and
 // proxies the stream (see Extras.ytStreamUrl).
 
 export type TrailerQuality = '720' | 'low'

@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 
 const SIZE = 512
 const SS = 4 // supersampling per axis
-const ACCENT = [0x6e, 0xa8, 0xff]
+// The app's accent colour (--accent in src/ui/styles.css).
+const ACCENT = [0xe9, 0xa5, 0x3f]
 const BG_TOP = [0x0d, 0x0f, 0x14]
 const BG_BOTTOM = [0x1a, 0x1f, 0x2b]
 
@@ -23,11 +24,30 @@ function inRoundRect(x, y, m, r) {
   return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 }
 
-// Play triangle, centred optically (shifted right a little), pointing right.
+// Rounded rectangle with its own corners (not tied to the icon square).
+function inBox(x, y, x0, y0, x1, y1, r) {
+  if (x < x0 || x > x1 || y < y0 || y > y1) return false
+  const cx = x < x0 + r ? x0 + r : x > x1 - r ? x1 - r : x
+  const cy = y < y0 + r ? y0 + r : y > y1 - r ? y1 - r : y
+  return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+}
+
+// A screen (outline, on a short stand) with a play triangle on it: a terminal for watching.
+const SCREEN = [100, 118, 412, 352]
+const LINE = 20
+function inScreen(x, y) {
+  const [x0, y0, x1, y1] = SCREEN
+  return inBox(x, y, x0, y0, x1, y1, 34) && !inBox(x, y, x0 + LINE, y0 + LINE, x1 - LINE, y1 - LINE, 16)
+}
+function inStand(x, y) {
+  return inBox(x, y, 240, 352, 272, 392, 0) || inBox(x, y, 172, 384, 340, 406, 11)
+}
+
+// Play triangle, centred optically in the screen (shifted right a little).
 const TRI = [
-  [196, 140],
-  [196, 372],
-  [384, 256],
+  [222, 178],
+  [222, 292],
+  [316, 235],
 ]
 function inTriangle(x, y) {
   const [a, b, c] = TRI
@@ -38,12 +58,6 @@ function inTriangle(x, y) {
   const neg = d1 < 0 || d2 < 0 || d3 < 0
   const pos = d1 > 0 || d2 > 0 || d3 > 0
   return !(neg && pos)
-}
-
-// Thin ring around the triangle: reads as a film reel / lens.
-function inRing(x, y) {
-  const d = Math.hypot(x - 256, y - 256)
-  return d >= 190 && d <= 208
 }
 
 const raw = Buffer.alloc(SIZE * (SIZE * 4 + 1))
@@ -59,7 +73,7 @@ for (let py = 0; py < SIZE; py++) {
         const y = py + (sy + 0.5) / SS
         if (inRoundRect(x, y, 16, 104)) {
           bgCov++
-          if (inTriangle(x, y) || inRing(x, y)) fgCov++
+          if (inTriangle(x, y) || inScreen(x, y) || inStand(x, y)) fgCov++
         }
       }
     }

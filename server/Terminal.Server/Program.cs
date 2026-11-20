@@ -2,14 +2,14 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.FileProviders;
-using Reel.Server;
+using Terminal.Server;
 
 var builder = WebApplication.CreateSlimBuilder(args);
-var opts = ReelOptions.From(builder.Configuration);
+var opts = TerminalOptions.From(builder.Configuration);
 
 builder.WebHost.UseUrls($"http://0.0.0.0:{opts.Port}");
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, ReelJson.Default));
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, TerminalJson.Default));
 builder.Services.AddCors();
 builder.Services.AddSingleton(opts);
 builder.Services.AddSingleton(new Store(opts.DataDir));
@@ -24,11 +24,13 @@ builder.Services.AddHostedService<AutoRemoveService>();
 
 var app = builder.Build();
 var webFound = Directory.Exists(opts.WebDir);
-Console.WriteLine($"Reel companion {ReelOptions.Version}: port {opts.Port}, jellyfin {opts.JellyfinUrl}, data {opts.DataDir}, web {(webFound ? opts.WebDir : "not found")}");
+Console.WriteLine($"Terminal companion {TerminalOptions.Version}: port {opts.Port}, jellyfin {opts.JellyfinUrl}, data {opts.DataDir}, web {(webFound ? opts.WebDir : "not found")}");
 Console.WriteLine($"Features: delete {(opts.CanDelete ? $"on (radarr {(opts.Radarr is null ? "no" : "yes")}, sonarr {(opts.Sonarr is null ? "no" : "yes")})" : "off")}, " +
                   $"auto-remove {(opts.CanAutoRemove ? "available" : "off")}, trailers/recaps {(opts.CanYouTube ? "on" : "off")}");
 
-app.UseCors(p => p.AllowAnyOrigin().WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS").WithHeaders("Content-Type", "X-Reel-Token", "Range"));
+// X-Reel-Token: the header of clients from before the rename (when the app was called Reel).
+app.UseCors(p => p.AllowAnyOrigin().WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+    .WithHeaders("Content-Type", "X-Terminal-Token", "X-Reel-Token", "Range"));
 
 if (webFound)
 {
@@ -49,26 +51,28 @@ if (webFound)
 }
 
 var api = app.MapGroup("/api");
-api.MapGet("/config", () => new ConfigResponse(true, ReelOptions.Version, opts.JellyfinUrl));
+api.MapGet("/config", () => new ConfigResponse(true, true, TerminalOptions.Version, opts.JellyfinUrl));
 api.MapGet("/health", () => new HealthResponse(true));
 
 // Header token everywhere; media routes (a <video> cannot send headers) also accept ?token=.
 static Func<EndpointFilterInvocationContext, EndpointFilterDelegate, ValueTask<object?>> Auth(bool allowQueryToken) => async (ctx, next) =>
 {
     var http = ctx.HttpContext;
-    var token = http.Request.Headers["X-Reel-Token"].ToString();
+    var token = http.Request.Headers["X-Terminal-Token"].ToString();
+    // Deprecated: clients from before the rename (when the app was called Reel) send X-Reel-Token.
+    if (token.Length == 0) token = http.Request.Headers["X-Reel-Token"].ToString();
     if (token.Length == 0 && allowQueryToken) token = http.Request.Query["token"].ToString();
-    if (token.Length == 0 || token.Length > 4096) return Results.Json(new ErrorResponse("unauthorized"), ReelJson.Default.ErrorResponse, statusCode: 401);
+    if (token.Length == 0 || token.Length > 4096) return Results.Json(new ErrorResponse("unauthorized"), TerminalJson.Default.ErrorResponse, statusCode: 401);
     try
     {
         var user = await http.RequestServices.GetRequiredService<ITokenValidator>().ValidateAsync(token, http.RequestAborted);
-        if (user is null) return Results.Json(new ErrorResponse("unauthorized"), ReelJson.Default.ErrorResponse, statusCode: 401);
+        if (user is null) return Results.Json(new ErrorResponse("unauthorized"), TerminalJson.Default.ErrorResponse, statusCode: 401);
         http.Items["user"] = user;
         http.Items["token"] = token;
     }
     catch (JellyfinUnreachableException)
     {
-        return Results.Json(new ErrorResponse("jellyfin unreachable"), ReelJson.Default.ErrorResponse, statusCode: 502);
+        return Results.Json(new ErrorResponse("jellyfin unreachable"), TerminalJson.Default.ErrorResponse, statusCode: 502);
     }
     return await next(ctx);
 };
@@ -78,8 +82,8 @@ authed.AddEndpointFilter(Auth(allowQueryToken: false));
 var media = api.MapGroup("");
 media.AddEndpointFilter(Auth(allowQueryToken: true));
 
-IResult Bad(string why) => Results.Json(new ErrorResponse(why), ReelJson.Default.ErrorResponse, statusCode: 400);
-IResult Error(int status, string why) => Results.Json(new ErrorResponse(why), ReelJson.Default.ErrorResponse, statusCode: status);
+IResult Bad(string why) => Results.Json(new ErrorResponse(why), TerminalJson.Default.ErrorResponse, statusCode: 400);
+IResult Error(int status, string why) => Results.Json(new ErrorResponse(why), TerminalJson.Default.ErrorResponse, statusCode: status);
 static JellyfinUser User(HttpContext c) => (JellyfinUser)c.Items["user"]!;
 static string UserId(HttpContext c) => User(c).Id;
 static string Token(HttpContext c) => (string)c.Items["token"]!;
@@ -91,7 +95,7 @@ authed.MapGet("/skip", (Store store, string? itemId, string? seasonId) =>
 {
     if (!ValidId(itemId) || (seasonId is not null && !ValidId(seasonId))) return Bad("invalid id");
     var season = seasonId is null ? new SkipSet(null, null) : store.GetSkip(true, seasonId);
-    return Results.Json(new SkipResponse(season, store.GetSkip(false, itemId!)), ReelJson.Default.SkipResponse);
+    return Results.Json(new SkipResponse(season, store.GetSkip(false, itemId!)), TerminalJson.Default.SkipResponse);
 });
 
 foreach (var (route, isSeason) in new[] { ("season", true), ("item", false) })
@@ -115,7 +119,7 @@ foreach (var (route, isSeason) in new[] { ("season", true), ("item", false) })
 }
 
 authed.MapGet("/prefs", (HttpContext http, Store store) =>
-    Results.Json(new PrefsResponse(store.GetPrefs(UserId(http))), ReelJson.Default.PrefsResponse));
+    Results.Json(new PrefsResponse(store.GetPrefs(UserId(http))), TerminalJson.Default.PrefsResponse));
 
 authed.MapPut("/prefs/library/{libraryId}", (HttpContext http, Store store, string libraryId, PrefBody body) =>
 {
@@ -129,11 +133,11 @@ IResult Forbidden() => Error(403, "admin only");
 
 authed.MapGet("/capabilities", (HttpContext http) =>
     Results.Json(new CapabilitiesResponse(opts.CanDelete, opts.CanYouTube, opts.CanYouTube, opts.CanAutoRemove, User(http).IsAdmin),
-        ReelJson.Default.CapabilitiesResponse));
+        TerminalJson.Default.CapabilitiesResponse));
 
 // ---- Settings (global; admins write) ----
 
-authed.MapGet("/settings", (Store store) => Results.Json(store.GetSettings(), ReelJson.Default.ReelSettings));
+authed.MapGet("/settings", (Store store) => Results.Json(store.GetSettings(), TerminalJson.Default.TerminalSettings));
 
 authed.MapPut("/settings", (HttpContext http, Store store, JsonElement body) =>
 {
@@ -146,7 +150,7 @@ authed.MapPut("/settings", (HttpContext http, Store store, JsonElement body) =>
 
 // ---- Hidden from Continue Watching (per user) ----
 
-authed.MapGet("/hidden", (HttpContext http, Store store) => Results.Json(store.GetHidden(UserId(http)), ReelJson.Default.ListHiddenEntry));
+authed.MapGet("/hidden", (HttpContext http, Store store) => Results.Json(store.GetHidden(UserId(http)), TerminalJson.Default.ListHiddenEntry));
 
 authed.MapPut("/hidden/{itemId}", (HttpContext http, Store store, string itemId) =>
 {
@@ -164,7 +168,7 @@ authed.MapDelete("/hidden/{itemId}", (HttpContext http, Store store, string item
 
 // ---- Keep (exempt from auto-remove; global) ----
 
-authed.MapGet("/keep", (Store store) => Results.Json(store.GetKeep(), ReelJson.Default.ListString));
+authed.MapGet("/keep", (Store store) => Results.Json(store.GetKeep(), TerminalJson.Default.ListString));
 
 authed.MapPut("/keep/{itemId}", (HttpContext http, Store store, string itemId) =>
 {
@@ -193,7 +197,7 @@ authed.MapPost("/delete/{itemId}", async (HttpContext http, DeleteService delete
     {
         var outcome = await deleter.DeleteAsync(itemId, scope, User(http), Token(http), http.RequestAborted);
         return outcome.Status == 200
-            ? Results.Json(new DeleteResponse(outcome.Deleted, outcome.Message), ReelJson.Default.DeleteResponse)
+            ? Results.Json(new DeleteResponse(outcome.Deleted, outcome.Message), TerminalJson.Default.DeleteResponse)
             : Error(outcome.Status, outcome.Message);
     }
     catch (UpstreamException e)
@@ -213,7 +217,7 @@ authed.MapGet("/removals/pending", async (HttpContext http, Store store, AutoRem
         var plan = await remover.PlanAsync(store.GetSettings(), http.RequestAborted) ?? [];
         var list = plan.Select(c => new PendingRemoval(c.Item.Id, DeleteService.Title(c.Item), c.Kind,
             Iso.Format(c.WatchedAt), Iso.Format(c.RemoveAt), c.Kept)).ToList();
-        return Results.Json(list, ReelJson.Default.ListPendingRemoval);
+        return Results.Json(list, TerminalJson.Default.ListPendingRemoval);
     }
     catch (UpstreamException e)
     {
@@ -222,7 +226,7 @@ authed.MapGet("/removals/pending", async (HttpContext http, Store store, AutoRem
 });
 
 authed.MapGet("/removals/log", (HttpContext http, Store store) =>
-    User(http).IsAdmin ? Results.Json(store.GetRemovalLog(100), ReelJson.Default.ListRemovalLogEntry) : Forbidden());
+    User(http).IsAdmin ? Results.Json(store.GetRemovalLog(100), TerminalJson.Default.ListRemovalLogEntry) : Forbidden());
 
 // ---- Trailers and recaps ----
 
@@ -233,7 +237,7 @@ authed.MapGet("/trailers/{itemId}", async (HttpContext http, JellyfinApi jf, str
     {
         var item = await jf.GetItemAsync(itemId, Token(http), UserId(http), "RemoteTrailers,LocalTrailerCount", http.RequestAborted);
         if (item is null) return Error(404, "Item not found in Jellyfin");
-        return Results.Json(new TrailersResponse(item.LocalTrailerCount ?? 0, YouTube.Trailers(item.RemoteTrailers)), ReelJson.Default.TrailersResponse);
+        return Results.Json(new TrailersResponse(item.LocalTrailerCount ?? 0, YouTube.Trailers(item.RemoteTrailers)), TerminalJson.Default.TrailersResponse);
     }
     catch (UpstreamException e)
     {
@@ -253,7 +257,7 @@ authed.MapGet("/recap/{seriesId}", async (HttpContext http, JellyfinApi jf, YtRe
         var name = item.Type == "Series" ? item.Name : item.SeriesName ?? item.Name;
         if (string.IsNullOrWhiteSpace(name)) return Error(404, "Item has no series name");
         var results = await yt.SearchAsync(YouTube.RecapQuery(name, season), 8, http.RequestAborted);
-        return Results.Json(YouTube.PickRecaps(results), ReelJson.Default.ListRecapVideo);
+        return Results.Json(YouTube.PickRecaps(results), TerminalJson.Default.ListRecapVideo);
     }
     catch (UpstreamException e)
     {
@@ -283,13 +287,13 @@ media.MapGet("/yt/stream/{youtubeId}", async (HttpContext http, Store store, YtR
     return Error(status == 404 ? 404 : 502, $"yt-resolver answered {status}");
 });
 
-app.MapFallback("/api/{**rest}", () => Results.Json(new ErrorResponse("not found"), ReelJson.Default.ErrorResponse, statusCode: 404));
+app.MapFallback("/api/{**rest}", () => Results.Json(new ErrorResponse("not found"), TerminalJson.Default.ErrorResponse, statusCode: 404));
 
 var index = Path.Combine(opts.WebDir, "index.html");
 app.MapFallback((HttpContext http) =>
 {
     if (!HttpMethods.IsGet(http.Request.Method) || http.Request.Path.StartsWithSegments("/assets")) return Results.NotFound();
-    if (!File.Exists(index)) return Results.Text("Reel companion server is running, but no web client was found (REEL_WEB).\n");
+    if (!File.Exists(index)) return Results.Text("Terminal companion server is running, but no web client was found (TERMINAL_WEB).\n");
     http.Response.Headers.CacheControl = "no-cache";
     return Results.File(index, "text/html");
 });

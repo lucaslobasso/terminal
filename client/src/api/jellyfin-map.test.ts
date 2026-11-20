@@ -288,7 +288,7 @@ describe('playbackInfoBody', () => {
   it('only includes AudioStreamIndex when given', () => {
     expect('AudioStreamIndex' in playbackInfoBody('u1', caps, {})).toBe(false)
     expect(playbackInfoBody('u1', caps, { audioIndex: 0 }).AudioStreamIndex).toBe(0)
-    expect(playbackInfoBody('u1', caps, {}).DeviceProfile.Name).toBe('Reel')
+    expect(playbackInfoBody('u1', caps, {}).DeviceProfile.Name).toBe('Terminal')
   })
 
   it('names the media source when known, so the requested tracks are kept', () => {

@@ -1,4 +1,4 @@
-/* Reel browse UI. Written for Chromium 63 (Tizen 5.0): no flex gap, aspect-ratio, inset,
+/* Terminal browse UI. Written for Chromium 63 (Tizen 5.0): no flex gap, aspect-ratio, inset,
    clamp/min/max, :is/:where/:has or backdrop-filter. Sizes are in rem, and the root font
    size follows the viewport width so the TV layout scales. Only transform and opacity are
    animated; gradients are plain CSS, never filters over images. */

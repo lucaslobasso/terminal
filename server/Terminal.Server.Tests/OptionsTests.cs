@@ -1,12 +1,12 @@
 using Microsoft.Extensions.Configuration;
-using Reel.Server;
+using Terminal.Server;
 
-namespace Reel.Server.Tests;
+namespace Terminal.Server.Tests;
 
 public class OptionsTests
 {
-    private static ReelOptions From(params (string Key, string? Value)[] values) =>
-        ReelOptions.From(new ConfigurationBuilder()
+    private static TerminalOptions From(params (string Key, string? Value)[] values) =>
+        TerminalOptions.From(new ConfigurationBuilder()
             .AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value)))
             .Build());
 
@@ -35,6 +35,25 @@ public class OptionsTests
     [InlineData(":70000")]
     public void Bad_port_only_url_is_rejected(string url) =>
         Assert.Throws<InvalidOperationException>(() => From(("JELLYFIN_URL", url), ("JELLYFIN_INTERNAL_URL", "http://jellyfin:8096")));
+
+    [Fact]
+    public void Terminal_variables_are_read_and_win_over_the_legacy_ones()
+    {
+        var o = From(("JELLYFIN_URL", "http://jf:8096"), ("TERMINAL_PORT", "8000"), ("TERMINAL_DATA", "/tmp/t-data"), ("TERMINAL_WEB", "/tmp/t-web"),
+            ("REEL_PORT", "9000"), ("REEL_DATA", "/tmp/r-data"), ("REEL_WEB", "/tmp/r-web"));
+        Assert.Equal(8000, o.Port);
+        Assert.Equal(Path.GetFullPath("/tmp/t-data"), o.DataDir);
+        Assert.Equal(Path.GetFullPath("/tmp/t-web"), o.WebDir);
+    }
+
+    [Fact]
+    public void Legacy_reel_variables_still_work()
+    {
+        var o = From(("JELLYFIN_URL", "http://jf:8096"), ("REEL_PORT", "9000"), ("REEL_DATA", "/tmp/r-data"), ("REEL_WEB", "/tmp/r-web"));
+        Assert.Equal(9000, o.Port);
+        Assert.Equal(Path.GetFullPath("/tmp/r-data"), o.DataDir);
+        Assert.Equal(Path.GetFullPath("/tmp/r-web"), o.WebDir);
+    }
 
     [Fact]
     public void Missing_url_is_rejected() =>

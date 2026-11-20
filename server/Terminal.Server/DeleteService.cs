@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Reel.Server;
+namespace Terminal.Server;
 
 /// <summary>Outcome of a delete: HTTP status for the API, files deleted, a message for the user.</summary>
 public sealed record DeleteOutcome(int Status, int Deleted, string Message)
@@ -22,7 +22,7 @@ public sealed class DeleteService
     private readonly ArrApi? _radarr;
     private readonly ArrApi? _sonarr;
 
-    public DeleteService(UpstreamHttp http, ReelOptions opts, JellyfinApi jf, Store store, ILogger<DeleteService> log)
+    public DeleteService(UpstreamHttp http, TerminalOptions opts, JellyfinApi jf, Store store, ILogger<DeleteService> log)
     {
         _jf = jf;
         _store = store;
