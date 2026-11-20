@@ -21,6 +21,10 @@ public sealed class Store
         Exec(c, "CREATE TABLE IF NOT EXISTS season_skip(season_id TEXT NOT NULL, kind TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(season_id, kind))");
         Exec(c, "CREATE TABLE IF NOT EXISTS item_skip(item_id TEXT NOT NULL, kind TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(item_id, kind))");
         Exec(c, "CREATE TABLE IF NOT EXISTS library_prefs(user_id TEXT NOT NULL, library_id TEXT NOT NULL, audio TEXT NOT NULL, subtitles TEXT NOT NULL, PRIMARY KEY(user_id, library_id))");
+        Exec(c, "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+        Exec(c, "CREATE TABLE IF NOT EXISTS hidden(user_id TEXT NOT NULL, item_id TEXT NOT NULL, hidden_at INTEGER NOT NULL, PRIMARY KEY(user_id, item_id))");
+        Exec(c, "CREATE TABLE IF NOT EXISTS keep(item_id TEXT PRIMARY KEY, kept_by TEXT NOT NULL, kept_at INTEGER NOT NULL)");
+        Exec(c, "CREATE TABLE IF NOT EXISTS removal_log(id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, removed_at INTEGER NOT NULL, reason TEXT NOT NULL, removed_by TEXT NOT NULL)");
     }
 
     private SqliteConnection Open()
@@ -105,5 +109,150 @@ public sealed class Store
         cmd.Parameters.AddWithValue("$a", audio);
         cmd.Parameters.AddWithValue("$s", subtitles);
         cmd.ExecuteNonQuery();
+    }
+
+    // ---- Global settings (key/value) ----
+
+    public ReelSettings GetSettings()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT key, value FROM settings";
+        using var r = cmd.ExecuteReader();
+        var s = ReelSettings.Default;
+        while (r.Read())
+        {
+            var v = r.GetString(1);
+            s = r.GetString(0) switch
+            {
+                "autoRemoveEnabled" => s with { AutoRemoveEnabled = v == "1" },
+                "autoRemoveDays" when int.TryParse(v, out var d) && d is >= 1 and <= 365 => s with { AutoRemoveDays = d },
+                "ownerUserId" => s with { OwnerUserId = v.Length == 0 ? null : v },
+                "trailerQuality" when v is "720" or "low" => s with { TrailerQuality = v },
+                _ => s,
+            };
+        }
+        return s;
+    }
+
+    public void SetSettings(ReelSettings s)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        foreach (var (k, v) in new[]
+                 {
+                     ("autoRemoveEnabled", s.AutoRemoveEnabled ? "1" : "0"),
+                     ("autoRemoveDays", s.AutoRemoveDays.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                     ("ownerUserId", s.OwnerUserId ?? ""),
+                     ("trailerQuality", s.TrailerQuality),
+                 })
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=$v";
+            cmd.Parameters.AddWithValue("$k", k);
+            cmd.Parameters.AddWithValue("$v", v);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    // ---- Hidden from Continue Watching (per user) ----
+
+    public List<HiddenEntry> GetHidden(string userId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT item_id, hidden_at FROM hidden WHERE user_id = $u ORDER BY hidden_at DESC";
+        cmd.Parameters.AddWithValue("$u", userId);
+        using var r = cmd.ExecuteReader();
+        var list = new List<HiddenEntry>();
+        while (r.Read()) list.Add(new HiddenEntry(r.GetString(0), Iso.Format(DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(1)))));
+        return list;
+    }
+
+    public void SetHidden(string userId, string itemId, DateTimeOffset at)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO hidden(user_id, item_id, hidden_at) VALUES($u, $i, $t) ON CONFLICT(user_id, item_id) DO UPDATE SET hidden_at=$t";
+        cmd.Parameters.AddWithValue("$u", userId);
+        cmd.Parameters.AddWithValue("$i", itemId);
+        cmd.Parameters.AddWithValue("$t", at.ToUnixTimeSeconds());
+        cmd.ExecuteNonQuery();
+    }
+
+    public void DeleteHidden(string userId, string itemId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM hidden WHERE user_id = $u AND item_id = $i";
+        cmd.Parameters.AddWithValue("$u", userId);
+        cmd.Parameters.AddWithValue("$i", itemId);
+        cmd.ExecuteNonQuery();
+    }
+
+    // ---- Keep (exempt from auto-remove; global) ----
+
+    public List<string> GetKeep()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT item_id FROM keep ORDER BY kept_at";
+        using var r = cmd.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list;
+    }
+
+    public void SetKeep(string itemId, string userId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO keep(item_id, kept_by, kept_at) VALUES($i, $u, $t) ON CONFLICT(item_id) DO NOTHING";
+        cmd.Parameters.AddWithValue("$i", itemId);
+        cmd.Parameters.AddWithValue("$u", userId);
+        cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        cmd.ExecuteNonQuery();
+    }
+
+    public void DeleteKeep(string itemId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM keep WHERE item_id = $i";
+        cmd.Parameters.AddWithValue("$i", itemId);
+        cmd.ExecuteNonQuery();
+    }
+
+    // ---- Removal log ----
+
+    public void LogRemoval(string itemId, string title, string kind, string reason, string by, DateTimeOffset at)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO removal_log(item_id, title, kind, removed_at, reason, removed_by) VALUES($i, $t, $k, $at, $r, $b)";
+        cmd.Parameters.AddWithValue("$i", itemId);
+        cmd.Parameters.AddWithValue("$t", title);
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$at", at.ToUnixTimeSeconds());
+        cmd.Parameters.AddWithValue("$r", reason);
+        cmd.Parameters.AddWithValue("$b", by);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Newest first.</summary>
+    public List<RemovalLogEntry> GetRemovalLog(int limit)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT item_id, title, kind, removed_at, reason, removed_by FROM removal_log ORDER BY id DESC LIMIT $n";
+        cmd.Parameters.AddWithValue("$n", limit);
+        using var r = cmd.ExecuteReader();
+        var list = new List<RemovalLogEntry>();
+        while (r.Read())
+            list.Add(new RemovalLogEntry(r.GetString(0), r.GetString(1), r.GetString(2),
+                Iso.Format(DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(3))), r.GetString(4), r.GetString(5)));
+        return list;
     }
 }

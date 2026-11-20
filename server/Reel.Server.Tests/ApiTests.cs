@@ -11,12 +11,13 @@ namespace Reel.Server.Tests;
 
 public sealed class FakeValidator : ITokenValidator
 {
-    public Task<string?> ValidateAsync(string token, CancellationToken ct) => token switch
+    public Task<JellyfinUser?> ValidateAsync(string token, CancellationToken ct) => token switch
     {
-        "tok-alice" => Task.FromResult<string?>("alice"),
-        "tok-bob" => Task.FromResult<string?>("bob"),
+        "tok-alice" => Task.FromResult<JellyfinUser?>(new JellyfinUser("alice", false)),
+        "tok-bob" => Task.FromResult<JellyfinUser?>(new JellyfinUser("bob", false)),
+        "tok-admin" => Task.FromResult<JellyfinUser?>(new JellyfinUser("admin", true)),
         "tok-down" => throw new JellyfinUnreachableException(new HttpRequestException()),
-        _ => Task.FromResult<string?>(null),
+        _ => Task.FromResult<JellyfinUser?>(null),
     };
 }
 
@@ -25,8 +26,14 @@ public sealed class ReelApp : WebApplicationFactory<Program>
     public string DataDir { get; } = Directory.CreateTempSubdirectory("reel-data-").FullName;
     public string? WebDir { get; }
 
-    public ReelApp(bool withWeb = false)
+    private readonly Dictionary<string, string?> _settings;
+
+    /// <summary>Fake upstream (Jellyfin, Radarr, Sonarr, yt-resolver). Nothing real is ever called.</summary>
+    public FakeHttp Upstream { get; } = new();
+
+    public ReelApp(bool withWeb = false, Dictionary<string, string?>? settings = null)
     {
+        _settings = settings ?? [];
         if (withWeb)
         {
             WebDir = Directory.CreateTempSubdirectory("reel-web-").FullName;
@@ -41,10 +48,13 @@ public sealed class ReelApp : WebApplicationFactory<Program>
         builder.UseSetting("JELLYFIN_URL", "http://jf.test:8096/");
         builder.UseSetting("REEL_DATA", DataDir);
         builder.UseSetting("REEL_WEB", WebDir ?? Path.Combine(DataDir, "no-web"));
+        foreach (var (k, v) in _settings) builder.UseSetting(k, v);
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<ITokenValidator>();
             s.AddSingleton<ITokenValidator, FakeValidator>();
+            s.RemoveAll<UpstreamHttp>();
+            s.AddSingleton(new UpstreamHttp(Upstream));
         });
     }
 
