@@ -149,13 +149,40 @@ export function Spinner() {
   return <div class="spinner-wrap"><div class="spinner" /></div>
 }
 
-export function Message(props: { text: string; onRetry?: () => void; first?: boolean }) {
+/**
+ * An empty or error state (base.css .empty / .error): icon, title, optional text and actions.
+ * `error` paints it in the danger colour. `children` adds more buttons after Retry.
+ */
+export function Message(props: {
+  text: string
+  title?: string
+  error?: boolean
+  icon?: IconName
+  onRetry?: () => void
+  first?: boolean
+  children?: ComponentChildren
+}) {
+  const icon: IconName = props.icon || (props.error ? 'alert' : 'film')
+  const title = props.title || (props.error ? 'Something went wrong' : '')
   return (
-    <div class="message">
-      <p>{props.text}</p>
-      {props.onRetry ? <Button onClick={props.onRetry} first={props.first}>Retry</Button> : null}
+    <div class={props.error ? 'error' : 'empty'} role={props.error ? 'alert' : undefined}>
+      <Icon name={icon} class="state-icon" />
+      {title ? <h2 class="state-title">{title}</h2> : null}
+      <p class="state-text">{props.text}</p>
+      {props.onRetry || props.children ? (
+        <div class="state-actions">
+          {props.onRetry ? <Button onClick={props.onRetry} first={props.first} icon="restart">Retry</Button> : null}
+          {props.children}
+        </div>
+      ) : null}
     </div>
   )
+}
+
+/** First character of a name for an avatar, safe for emoji and other surrogate pairs. */
+export function initial(name: string): string {
+  const chars = Array.from((name || '').trim())
+  return chars.length ? chars[0].toUpperCase() : '?'
 }
 
 /** A short message at the bottom of the screen (shown through AppCtx.toast). */
@@ -259,12 +286,6 @@ function cardText(item: MediaItem, variant: CardVariant): [string, string] {
   return [item.title, item.year ? String(item.year) : '']
 }
 
-const TICK = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-)
-
 /** The visual part of a card, without focus handling (VirtualGrid supplies the wrapper). */
 export function CardContent(props: { item: MediaItem; variant: CardVariant; title?: string; subtitle?: string }) {
   const { api } = useApp()
@@ -285,9 +306,9 @@ export function CardContent(props: { item: MediaItem; variant: CardVariant; titl
           ? <img class="card-img" src={src} alt="" onError={() => setBadSrc(src)} />
           : <div class="card-fallback">{title}</div>}
         {variant === 'thumb' && progress ? <div class="card-shade" /> : null}
-        {unplayed ? <div class="card-badge">{unplayed > 99 ? '99+' : unplayed}</div> : null}
-        {item.played && !unplayed ? <div class="card-tick">{TICK}</div> : null}
-        {progress ? <div class="card-progress"><div style={{ width: progress + '%' }} /></div> : null}
+        {unplayed ? <div class="card-badge badge badge-accent">{unplayed > 99 ? '99+' : unplayed}</div> : null}
+        {item.played && !unplayed ? <div class="card-badge card-tick badge badge-scrim"><Icon name="check" /></div> : null}
+        {progress ? <div class="card-progress progress"><div class="progress-fill" style={{ width: progress + '%' }} /></div> : null}
       </div>
       <div class="card-meta">
         <div class="card-title">{title}</div>
@@ -345,7 +366,7 @@ export function Card(props: {
 export function PersonCard(props: { name: string; role?: string; image?: ImageRef }) {
   const { api } = useApp()
   const [bad, setBad] = useState(false)
-  const initials = props.name.split(' ').map((p) => p.charAt(0)).join('').slice(0, 2)
+  const initials = props.name.split(' ').filter((p) => !!p).slice(0, 2).map(initial).join('')
   return (
     <div class="card card-person" data-f="" tabIndex={-1}>
       <div class="card-box">
@@ -364,10 +385,10 @@ export function PersonCard(props: { name: string; role?: string; image?: ImageRe
 function PlaceholderContent(props: { variant: CardVariant }) {
   return (
     <div class="card-inner card-placeholder">
-      <div class={'card-box card-box-' + props.variant} />
+      <div class={'card-box card-box-' + props.variant + ' skeleton'} />
       <div class="card-meta">
-        <div class="card-bar" />
-        <div class="card-bar card-bar-short" />
+        <div class="skeleton skeleton-line" />
+        <div class="skeleton skeleton-line skeleton-line-short" />
       </div>
     </div>
   )
@@ -682,7 +703,7 @@ export function VirtualGrid(props: {
   let status: VNode | null = null
   if (total === null) {
     status = error
-      ? <Message text={error.message} onRetry={() => { setError(null); loadPage(0) }} />
+      ? <Message error text={error.message} onRetry={() => { setError(null); loadPage(0) }} />
       : <Spinner />
   } else if (total === 0) {
     status = <Message text={props.emptyText || 'Nothing here yet'} />

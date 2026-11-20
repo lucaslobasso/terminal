@@ -134,8 +134,9 @@ export function ActionSheet(props: { req: ActionsRequest; onClose: () => void })
   if (step === 'confirm') {
     const choices = deleteChoices(item, { season: req.season, hasWatched: req.hasWatched })
     return (
-      <div class="layer" ref={layer}>
-        <div class="dialog" role="alertdialog">
+      <div class="sheet-layer" ref={layer}>
+        <div class="sheet-backdrop dialog-backdrop" />
+        <div class="dialog dialog-danger" role="alertdialog">
           <h2 class="dialog-title">Delete “{itemTitle(item)}”?</h2>
           <p class="dialog-text">
             The files are deleted through Radarr or Sonarr, which also stop downloading them again.
@@ -155,17 +156,19 @@ export function ActionSheet(props: { req: ActionsRequest; onClose: () => void })
   }
 
   return (
-    <div class="layer" ref={layer} onClick={(e) => { if (e.target === layer.current && !busy) props.onClose() }}>
+    <div class="sheet-layer" ref={layer}>
+      <div class="sheet-backdrop" onClick={() => { if (!busy) props.onClose() }} />
       <div class="sheet" role="menu">
+        <div class="sheet-grab" />
         <div class="sheet-head">
           <div class="sheet-title">{itemTitle(item)}</div>
           <div class="sheet-sub">{itemSub(item)}</div>
         </div>
-        <div class="sheet-list">
+        <div class="sheet-body">
           {ids.map((id, i) => (
             <div
               key={id}
-              class={'sheet-item' + (id === 'delete' ? ' sheet-item-danger' : '')}
+              class={'list-item' + (id === 'delete' ? ' list-item-danger' : '')}
               role="menuitem"
               data-f=""
               data-f-first={i === 0 ? '' : undefined}
@@ -174,7 +177,7 @@ export function ActionSheet(props: { req: ActionsRequest; onClose: () => void })
               onClick={() => doAction(id)}
             >
               <Icon name={LABELS[id].icon} />
-              {LABELS[id].label}
+              <span class="list-main"><span class="list-title">{LABELS[id].label}</span></span>
             </div>
           ))}
         </div>

@@ -274,7 +274,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
           {qc ? (
             <div class="quick-connect">
               <div class="qc-label">Quick Connect</div>
-              <div class="qc-code">{qc.code}</div>
+              <div class="qc-code no-liga">{qc.code}</div>
               <p class="connect-hint">Approve this code in Jellyfin: Settings → Quick Connect</p>
             </div>
           ) : null}

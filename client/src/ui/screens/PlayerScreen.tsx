@@ -1191,16 +1191,15 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
         )}
 
         {menu && plan && (
-          <div class="player-menu" ref={menuRef}>
-            {menu === 'audio' && <div class="player-menu-title"><Icon name="audio" />Audio</div>}
-            {menu === 'subs' && <div class="player-menu-title"><Icon name="subtitles" />Subtitles</div>}
-            {menu === 'markscope' && (
-              <div class="player-menu-title">
-                <Icon name="mark-intro" />
-                This season already has a mark. Save it for
-              </div>
-            )}
-            <div class="player-menu-list" data-vscroll>
+          <div class="sheet player-menu" ref={menuRef} role="menu">
+            <div class="sheet-grab" />
+            <div class="sheet-head player-menu-title">
+              {menu === 'audio' && <div class="sheet-title"><Icon name="audio" />Audio</div>}
+              {menu === 'subs' && <div class="sheet-title"><Icon name="subtitles" />Subtitles</div>}
+              {menu === 'markscope' && <div class="sheet-title"><Icon name="mark-intro" />Save the mark for</div>}
+              {menu === 'markscope' && <div class="sheet-sub">This season already has a mark.</div>}
+            </div>
+            <div class="sheet-body player-menu-list" data-vscroll>
               {menu === 'audio' && plan.audio.map((t) => (
                 <MenuItem key={t.index} current={t.index === audioIdx} onClick={() => chooseAudio(t.index)}
                   label={trackLabel(t.language, t.label, 'Track ' + (t.ordinal + 1))} />
@@ -1218,7 +1217,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           </div>
         )}
 
-        {toast && <div class="player-toast">{toast}</div>}
+        {toast && <div class="toast player-toast" role="status"><span class="toast-body">{toast}</span></div>}
 
         {busy && <div class="player-spinner" />}
 
@@ -1240,15 +1239,16 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 function MenuItem(props: { label: string; current: boolean; onClick: () => void }) {
   return (
     <div
-      class={'player-menu-item' + (props.current ? ' is-current' : '')}
-      role="button"
+      class={'list-item player-menu-item' + (props.current ? ' is-current' : '')}
+      role="menuitemradio"
+      aria-checked={props.current ? 'true' : 'false'}
       data-f
       data-current={props.current ? true : undefined}
       tabIndex={-1}
       onClick={props.onClick}
     >
-      {props.current ? <Icon name="check" class="player-menu-check" /> : null}
-      {props.label}
+      <span class="list-lead player-menu-check">{props.current ? <Icon name="check" /> : null}</span>
+      <span class="list-main"><span class="list-title no-liga">{props.label}</span></span>
     </div>
   )
 }

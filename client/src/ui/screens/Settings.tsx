@@ -182,7 +182,7 @@ export function SettingsScreen(props: { active: boolean }) {
                     class={'btn-sm' + (settings.autoRemoveEnabled ? ' is-on' : '')}
                     onClick={() => change({ autoRemoveEnabled: !settings.autoRemoveEnabled })}
                   >
-                    <span class="toggle-dot" />
+                    <span class={'toggle' + (settings.autoRemoveEnabled ? ' is-on' : '')}><span /></span>
                     {settings.autoRemoveEnabled ? 'On' : 'Off'}
                   </Button>
                 </Setting>
@@ -211,7 +211,7 @@ export function SettingsScreen(props: { active: boolean }) {
                     <div key={r.itemId} class="list-item">
                       <span class="list-main">
                         {r.title}
-                        {r.kept ? <span class="tag tag-success">Kept</span> : null}
+                        {r.kept ? <span class="badge badge-success">Kept</span> : null}
                       </span>
                       <span class="list-side">{r.kept ? 'skipped' : 'removes ' + shortDate(r.removeAt)}</span>
                     </div>
@@ -225,7 +225,7 @@ export function SettingsScreen(props: { active: boolean }) {
                     <div key={r.itemId + r.removedAt} class="list-item">
                       <span class="list-main">
                         {r.title}
-                        <span class="tag">{r.reason === 'auto' ? 'Auto' : 'By ' + r.by}</span>
+                        <span class="badge">{r.reason === 'auto' ? 'Auto' : 'By ' + r.by}</span>
                       </span>
                       <span class="list-side">{shortDate(r.removedAt)}</span>
                     </div>
