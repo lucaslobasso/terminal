@@ -2,7 +2,7 @@
 // so all of it is unit tested against recorded responses.
 
 import type {
-  AudioTrack, DeviceCaps, ImageRef, Library, MediaItem, PlaybackPlan, PlaybackRequest,
+  AudioTrack, DeviceCaps, ImageRef, Library, MediaItem, Person, PlaybackPlan, PlaybackRequest,
   Segment, SubtitleTrack,
 } from './types'
 
@@ -25,6 +25,24 @@ function img(id: string | undefined, type: string, tag: string | undefined): Ima
 
 function first(list: string[] | undefined): string | undefined {
   return list && list.length ? list[0] : undefined
+}
+
+export function mapPeople(list: Dto[]): Person[] {
+  const out: Person[] = []
+  for (const p of list) {
+    if (!p || !p.Id || !p.Name) continue
+    const t: string = p.Type
+    const person: Person = {
+      id: p.Id,
+      name: p.Name,
+      kind: t === 'Actor' || t === 'GuestStar' ? 'actor' : t === 'Director' ? 'director' : t === 'Writer' ? 'writer' : 'other',
+    }
+    if (p.Role) person.role = p.Role
+    const image = img(p.Id, 'Primary', p.PrimaryImageTag)
+    if (image) person.image = image
+    out.push(person)
+  }
+  return out
 }
 
 export function mapItem(d: Dto): MediaItem {
@@ -71,8 +89,30 @@ export function mapItem(d: Dto): MediaItem {
     item.backdrop = ownBackdrop
   }
 
+  const logo = img(d.Id, 'Logo', tags.Logo) || img(d.ParentLogoItemId, 'Logo', d.ParentLogoImageTag)
+  if (logo) item.logo = logo
+  if (d.People && d.People.length) item.people = mapPeople(d.People)
+  if (d.ProviderIds) {
+    const ids: Record<string, string> = {}
+    let any = false
+    for (const k of Object.keys(d.ProviderIds)) {
+      if (d.ProviderIds[k]) { ids[k.toLowerCase()] = String(d.ProviderIds[k]); any = true }
+    }
+    if (any) item.providerIds = ids
+  }
+  if (d.RemoteTrailers && d.RemoteTrailers.length) {
+    const list = d.RemoteTrailers.filter((t: Dto) => t && t.Url).map((t: Dto) => ({ name: t.Name || '', url: t.Url }))
+    if (list.length) item.remoteTrailers = list
+  }
+  if (d.LocalTrailerCount) item.localTrailerCount = d.LocalTrailerCount
+  if (d.CanDelete != null) item.canDelete = !!d.CanDelete
+  if (d.Studios && d.Studios.length) item.studios = d.Studios.map((x: Dto) => x.Name).filter((n: string) => !!n)
+  const tagline = first(d.Taglines)
+  if (tagline) item.tagline = tagline
+
   const ud = d.UserData
   if (ud) {
+    if (ud.LastPlayedDate) item.lastPlayedAt = ud.LastPlayedDate
     if (ud.Played) item.played = true
     if (ud.UnplayedItemCount != null) item.unplayedCount = ud.UnplayedItemCount
     if (ud.PlaybackPositionTicks) {
