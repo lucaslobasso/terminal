@@ -6,8 +6,8 @@ import type { ImageRef, MediaItem, Page } from '../api/types'
 import { IME_CANCEL, IME_DONE } from '../platform'
 import { useApp } from './app'
 import { focusEl, focusKey, focused, move } from './focus'
-import { Icon } from './icons'
-import type { IconName } from './icons'
+import { Icon } from './transit/src/Icon'
+import type { IconName } from './transit/src/Icon'
 
 // ---- data -----------------------------------------------------------------------------
 
@@ -162,7 +162,7 @@ export function Message(props: {
   first?: boolean
   children?: ComponentChildren
 }) {
-  const icon: IconName = props.icon || (props.error ? 'alert' : 'film')
+  const icon: IconName = props.icon || (props.error ? 'error' : 'film')
   const title = props.title || (props.error ? 'Something went wrong' : '')
   return (
     <div class={props.error ? 'error' : 'empty'} role={props.error ? 'alert' : undefined}>

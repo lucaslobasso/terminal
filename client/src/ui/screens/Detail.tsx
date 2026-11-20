@@ -229,7 +229,7 @@ export function Detail(props: { active: boolean; id: string }) {
     <Button key="watched" icon={item.played ? 'undo' : 'check'} first={!buttons.length} onClick={toggleWatched} disabled={busy === 'watched'}>
       {item.played ? 'Unwatched' : 'Watched'}
     </Button>,
-    <Button key="more" class="btn-icon" icon="more" label="More actions" fk="more" onClick={() => {
+    <Button key="more" class="btn-icon" icon="more-horizontal" label="More actions" fk="more" onClick={() => {
       const req = actionsFor()
       if (req) openActions(req)
     }} />,

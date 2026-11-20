@@ -10,8 +10,8 @@ import { actionIds, deleteChoices, hidePlan } from './actions'
 import type { ActionId, DeleteChoice } from './actions'
 import { Button, episodeParts, errorText, initial, joinDot } from './components'
 import { focusEl, focusFirst, popScope, pushScope } from './focus'
-import { Icon } from './icons'
-import type { IconName } from './icons'
+import { Icon } from './transit/src/Icon'
+import type { IconName } from './transit/src/Icon'
 
 function itemTitle(it: MediaItem): string {
   return it.kind === 'episode' && it.seriesTitle ? it.seriesTitle : it.title
@@ -27,7 +27,7 @@ function itemSub(it: MediaItem): string {
 const LABELS: { [k in ActionId]: { label: string; icon: IconName } } = {
   played: { label: 'Mark as watched', icon: 'check' },
   unplayed: { label: 'Mark as unwatched', icon: 'undo' },
-  hide: { label: 'Remove from Continue Watching', icon: 'hide' },
+  hide: { label: 'Remove from Continue Watching', icon: 'eye-off' },
   keep: { label: 'Keep (never auto-remove)', icon: 'pin' },
   unkeep: { label: 'Stop keeping', icon: 'unpin' },
   delete: { label: 'Delete…', icon: 'trash' },
@@ -244,11 +244,11 @@ export function ProfileSheet(props: { onClose: () => void }) {
           </div>
         </div>
         <div class="sheet-body">
-          {item('settings', 'gear', 'Settings', () => {
+          {item('settings', 'settings', 'Settings', () => {
             props.onClose()
             nav.tab({ name: 'settings' })
           }, true)}
-          {item('signout', 'user', 'Switch user / sign out', () => {
+          {item('signout', 'log-out', 'Switch user / sign out', () => {
             props.onClose()
             signOut()
           })}

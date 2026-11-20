@@ -237,7 +237,7 @@ export function SettingsScreen(props: { active: boolean }) {
           <section class="panel">
             <h2 class="panel-title">Account</h2>
             <Setting name={api.userName} hint={'Terminal ' + VERSION + (extras.shared ? ' · with the Terminal server' : ' · media server only')}>
-              <Button class="btn-sm" icon="user" first={!libraries.length} onClick={signOut}>Switch user / sign out</Button>
+              <Button class="btn-sm" icon="log-out" first={!libraries.length} onClick={signOut}>Switch user / sign out</Button>
             </Setting>
           </section>
         </div>

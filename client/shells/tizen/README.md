@@ -6,8 +6,8 @@ Files:
 
 - `config.xml`: the Tizen app manifest (id, privileges, settings).
 - `index.html`: the page the TV loads. It uses classic scripts because the app runs from `file://`.
-- `icon.png`: the app icon. Regenerate it with `node shells/tizen/make-icon.mjs`.
-- `assemble.mjs`: collects the built files into `dist-tizen/app/` and checks them for APIs that Tizen 5.0 (Chromium 63) lacks.
+- `icon.png`: the app icon (512x512), vendored from transit-ui with the web icons in `client/public/` (`node ../transit-ui/sync.mjs terminal`). Do not edit it here.
+- `assemble.mjs`: collects the built files into `dist-tizen/app/` and checks them for APIs that Tizen 5.0 (Chromium 63) lacks. The library build inlines the transit-ui fonts into `app.css`; assemble writes the woff2 files back out to `app/fonts/` (dropping the woff fallbacks Chromium 63 does not need) and fails if any `url()` in `app.css` points at a missing file.
 - `package.mjs`: signs the app into `dist-tizen/Terminal.wgt` and can install and run it on a TV.
 
 ## One-time setup

@@ -10,6 +10,8 @@ import type { Connection } from '../../store'
 import { ScreenFrame, clientInfo, useKeys } from '../app'
 import { Button, Spinner, TextField } from '../components'
 import { focusFirst } from '../focus'
+// The brand mark (transit-ui app icon glyph, currentColor), inlined as markup.
+import markSvg from '../../../public/mark.svg?raw'
 
 type Step = 'probing' | 'address' | 'users' | 'password' | 'manual'
 
@@ -329,7 +331,10 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
 
   return (
     <ScreenFrame active={true} class="ui connect">
-      <div class="connect-brand">Terminal</div>
+      <div class="connect-brand">
+        <span class="connect-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: markSvg }} />
+        Terminal
+      </div>
       <div class="connect-body" data-vscroll="">
         {body}
         {error ? <p class="connect-error">{error}</p> : null}
