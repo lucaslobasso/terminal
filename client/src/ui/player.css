@@ -567,3 +567,22 @@ object.video-surface { background: transparent; }
   .mark-hint, .player-error { left: 1.6rem; right: 1.6rem; width: auto; margin-left: 0; }
   .subs-top, .subs-bottom { left: 2rem; right: 2rem; }
 }
+
+/* Phones and tablets: the transport gets its own centred row above next-episode and the
+   tools, so the three groups never overlap or push the transport off centre. Everything that
+   lifts above the controls lifts further. */
+@media (max-width: 899.98px) {
+  .osd-buttons { flex-wrap: wrap; }
+  .osd-group-center { order: -1; flex: 1 1 100%; justify-content: center; margin-bottom: 1.6rem; }
+  .osd-group-start, .osd-group-end { flex: 1 1 auto; }
+  .pbtn-face { width: 4.2rem; height: 4.2rem; }
+  .pbtn-face .icon { width: 2rem; height: 2rem; }
+  .osd-group-start .pbtn-face { width: 4.2rem; }
+  .pbtn-pill .pbtn-face { height: 4.2rem; }
+  .pbtn-big .pbtn-face { width: 5.8rem; height: 5.8rem; }
+  .osd-full .subs-bottom, .osd-compact .subs-bottom { transform: translateY(-23rem); }
+  .osd-full .skip-btn, .osd-full .next-card,
+  .osd-compact .skip-btn, .osd-compact .next-card { transform: translateY(-22rem); }
+  .osd-full .skip-btn:focus, .osd-compact .skip-btn:focus { transform: translateY(-22rem) scale(1.06); }
+  .next-card { width: auto; left: 1.6rem; }
+}
