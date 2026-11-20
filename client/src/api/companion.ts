@@ -2,10 +2,81 @@
 // With a Reel companion server they are shared by every device; without one they stay on
 // this device.
 
-import type { SegmentKind } from './types'
+import type { HiddenEntry, SegmentKind } from './types'
+import { ytStreamUrl, type TrailerQuality } from './youtube'
 import type { ItemMarks, Range, SeasonTemplate, SkipData } from '../player/skip'
 import type { TrackPrefs } from '../player/tracks'
 import { loadJson, saveJson } from '../store'
+
+export interface Capabilities {
+  /** Radarr or Sonarr is configured, so items can be deleted. */
+  delete: boolean
+  /** Trailers (YouTube) can be played. */
+  trailers: boolean
+  /** Recaps (YouTube) can be played. */
+  recaps: boolean
+  autoRemove: boolean
+  /** The signed-in user administers the media server. */
+  isAdmin: boolean
+}
+
+export interface ExtrasSettings {
+  autoRemoveEnabled: boolean
+  autoRemoveDays: number
+  ownerUserId: string | null
+  trailerQuality: TrailerQuality
+}
+
+export type DeleteScope = 'item' | 'season' | 'series' | 'watched'
+
+export interface DeleteResult {
+  deleted: number
+  message: string
+}
+
+export interface PendingRemoval {
+  itemId: string
+  title: string
+  kind: 'movie' | 'episode'
+  watchedAt: string
+  removeAt: string
+  kept: boolean
+}
+
+export interface RemovalLogEntry {
+  itemId: string
+  title: string
+  kind: 'movie' | 'episode'
+  removedAt: string
+  reason: 'auto' | 'manual'
+  by: string
+}
+
+export interface TrailerInfo {
+  /** Trailers stored with the media (MediaApi.localTrailers). */
+  local: number
+  remote: { name: string; youtubeId: string }[]
+}
+
+export interface Recap {
+  youtubeId: string
+  title: string
+  channel: string
+  durationSec: number
+}
+
+/** Thrown by features that need a companion server when there is none. */
+export class UnsupportedError extends Error {
+  constructor(what: string) {
+    super(what + ' needs the Reel server')
+  }
+}
+
+export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, isAdmin: false }
+
+export const DEFAULT_SETTINGS: ExtrasSettings = {
+  autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '720',
+}
 
 export interface Extras {
   /** True when backed by a companion server (shared between devices). */
@@ -16,6 +87,27 @@ export interface Extras {
   saveItemMark(itemId: string, kind: SegmentKind, range: Range): Promise<void>
   libraryPrefs(): Promise<{ [libraryId: string]: TrackPrefs }>
   saveLibraryPrefs(libraryId: string, prefs: TrackPrefs): Promise<void>
+
+  /** What the server behind this can do. Everything false without a companion. */
+  capabilities(): Promise<Capabilities>
+  settings(): Promise<ExtrasSettings>
+  /** Admin only. Partial updates are fine. Unsupported without a companion. */
+  saveSettings(partial: Partial<ExtrasSettings>): Promise<void>
+  /** Continue Watching entries this user hid; pass to MediaApi.home(). */
+  hidden(): Promise<HiddenEntry[]>
+  hide(itemId: string): Promise<void>
+  unhide(itemId: string): Promise<void>
+  /** Ids exempt from auto-remove. Empty without a companion. */
+  keep(): Promise<string[]>
+  setKeep(itemId: string, on: boolean): Promise<void>
+  /** Admin only; needs capabilities().delete. Unsupported without a companion. */
+  deleteItem(itemId: string, scope: DeleteScope): Promise<DeleteResult>
+  pendingRemovals(): Promise<PendingRemoval[]>
+  removalLog(): Promise<RemovalLogEntry[]>
+  trailers(itemId: string): Promise<TrailerInfo>
+  recaps(seriesId: string, season?: number): Promise<Recap[]>
+  /** URL of the proxied YouTube video, usable as a <video> src (the token rides in the query). */
+  ytStreamUrl(youtubeId: string, quality: TrailerQuality): string
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -60,6 +152,14 @@ export async function probeCompanion(base: string): Promise<string | null> {
   }
 }
 
+export class CompanionError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 export class CompanionExtras implements Extras {
   readonly shared = true
   private base: string
@@ -74,7 +174,13 @@ export class CompanionExtras implements Extras {
     const headers: { [k: string]: string } = { 'X-Reel-Token': this.token }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const res = await fetch(this.base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
-    if (!res.ok) throw new Error('Reel server error ' + res.status)
+    if (!res.ok) {
+      const msg = res.status === 403 ? 'Only an administrator can do that'
+        : res.status === 404 ? 'Not found on the Reel server'
+        : res.status === 501 ? 'Not set up on the Reel server'
+        : 'Reel server error ' + res.status
+      throw new CompanionError(res.status, msg)
+    }
     return res.status === 204 ? null : res.json()
   }
 
@@ -101,7 +207,82 @@ export class CompanionExtras implements Extras {
   async saveLibraryPrefs(libraryId: string, prefs: TrackPrefs): Promise<void> {
     await this.call('PUT', '/api/prefs/library/' + encodeURIComponent(libraryId), prefs)
   }
+
+  async capabilities(): Promise<Capabilities> {
+    try {
+      const r = await this.call('GET', '/api/capabilities')
+      return {
+        delete: !!r.delete, trailers: !!r.trailers, recaps: !!r.recaps, autoRemove: !!r.autoRemove, isAdmin: !!r.isAdmin,
+      }
+    } catch (e) {
+      // An older server without the endpoint simply has none of these.
+      return NO_CAPABILITIES
+    }
+  }
+
+  async settings(): Promise<ExtrasSettings> {
+    const r = await this.call('GET', '/api/settings')
+    return {
+      autoRemoveEnabled: !!r.autoRemoveEnabled,
+      autoRemoveDays: r.autoRemoveDays || DEFAULT_SETTINGS.autoRemoveDays,
+      ownerUserId: r.ownerUserId || null,
+      trailerQuality: r.trailerQuality === 'low' ? 'low' : '720',
+    }
+  }
+
+  async saveSettings(partial: Partial<ExtrasSettings>): Promise<void> {
+    await this.call('PUT', '/api/settings', partial)
+  }
+
+  async hidden(): Promise<HiddenEntry[]> {
+    return (await this.call('GET', '/api/hidden')) || []
+  }
+
+  async hide(itemId: string): Promise<void> {
+    await this.call('PUT', '/api/hidden/' + encodeURIComponent(itemId))
+  }
+
+  async unhide(itemId: string): Promise<void> {
+    await this.call('DELETE', '/api/hidden/' + encodeURIComponent(itemId))
+  }
+
+  async keep(): Promise<string[]> {
+    return (await this.call('GET', '/api/keep')) || []
+  }
+
+  async setKeep(itemId: string, on: boolean): Promise<void> {
+    await this.call(on ? 'PUT' : 'DELETE', '/api/keep/' + encodeURIComponent(itemId))
+  }
+
+  async deleteItem(itemId: string, scope: DeleteScope): Promise<DeleteResult> {
+    const r = await this.call('POST', '/api/delete/' + encodeURIComponent(itemId) + '?scope=' + scope)
+    return { deleted: (r && r.deleted) || 0, message: (r && r.message) || '' }
+  }
+
+  async pendingRemovals(): Promise<PendingRemoval[]> {
+    return (await this.call('GET', '/api/removals/pending')) || []
+  }
+
+  async removalLog(): Promise<RemovalLogEntry[]> {
+    return (await this.call('GET', '/api/removals/log')) || []
+  }
+
+  async trailers(itemId: string): Promise<TrailerInfo> {
+    const r = await this.call('GET', '/api/trailers/' + encodeURIComponent(itemId))
+    return { local: (r && r.local) || 0, remote: (r && r.remote) || [] }
+  }
+
+  async recaps(seriesId: string, season?: number): Promise<Recap[]> {
+    return (await this.call('GET', '/api/recap/' + encodeURIComponent(seriesId)
+      + (season != null ? '?season=' + season : ''))) || []
+  }
+
+  ytStreamUrl(youtubeId: string, quality: TrailerQuality): string {
+    return ytStreamUrl(this.base, youtubeId, quality, this.token)
+  }
 }
+
+const HIDDEN_KEY = 'hidden'
 
 interface LocalData {
   seasons: { [id: string]: any }
@@ -146,5 +327,63 @@ export class LocalExtras implements Extras {
     const d = this.load()
     d.libraries[libraryId] = prefs
     saveJson('extras', d)
+  }
+
+  async capabilities(): Promise<Capabilities> {
+    return NO_CAPABILITIES
+  }
+
+  async settings(): Promise<ExtrasSettings> {
+    return DEFAULT_SETTINGS
+  }
+
+  async saveSettings(): Promise<void> {
+    throw new UnsupportedError('Settings')
+  }
+
+  async hidden(): Promise<HiddenEntry[]> {
+    return loadJson<HiddenEntry[]>(HIDDEN_KEY) || []
+  }
+
+  async hide(itemId: string): Promise<void> {
+    const list = (await this.hidden()).filter((h) => h.itemId !== itemId)
+    list.push({ itemId, hiddenAt: new Date().toISOString() })
+    saveJson(HIDDEN_KEY, list)
+  }
+
+  async unhide(itemId: string): Promise<void> {
+    saveJson(HIDDEN_KEY, (await this.hidden()).filter((h) => h.itemId !== itemId))
+  }
+
+  async keep(): Promise<string[]> {
+    return []
+  }
+
+  async setKeep(): Promise<void> {
+    throw new UnsupportedError('Keeping')
+  }
+
+  async deleteItem(): Promise<DeleteResult> {
+    throw new UnsupportedError('Deleting')
+  }
+
+  async pendingRemovals(): Promise<PendingRemoval[]> {
+    return []
+  }
+
+  async removalLog(): Promise<RemovalLogEntry[]> {
+    return []
+  }
+
+  async trailers(): Promise<TrailerInfo> {
+    return { local: 0, remote: [] }
+  }
+
+  async recaps(): Promise<Recap[]> {
+    return []
+  }
+
+  ytStreamUrl(): string {
+    throw new UnsupportedError('Playing YouTube videos')
   }
 }
