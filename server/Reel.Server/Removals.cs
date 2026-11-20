@@ -101,11 +101,11 @@ public sealed class AutoRemover(JellyfinApi jf, DeleteService deleter, Store sto
     }
 }
 
-/// <summary>Runs auto-remove hourly, first about two minutes after start, when it is enabled in the settings.</summary>
+/// <summary>Runs auto-remove once a day, first about two minutes after start, when it is enabled in the settings.</summary>
 public sealed class AutoRemoveService(AutoRemover remover, ReelOptions opts, ILogger<AutoRemoveService> log) : BackgroundService
 {
     public static readonly TimeSpan FirstRun = TimeSpan.FromMinutes(2);
-    public static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    public static readonly TimeSpan Interval = TimeSpan.FromDays(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

@@ -148,7 +148,7 @@ Jellyfin should mount your media **read-only**; Radarr (movies) and Sonarr (TV) 
 
 Afterwards Reel asks Jellyfin to rescan its libraries, and records the removal in a log that admins can read. Only Jellyfin administrators can delete. Items Radarr or Sonarr do not manage cannot be deleted from Reel.
 
-**Auto-remove** (needs `JELLYFIN_API_KEY` plus Radarr or Sonarr) runs every hour, first about two minutes after start. It is **off by default**: an admin picks the owner (the Jellyfin user whose watch history counts), the number of days (default 7), checks the preview of pending removals, and then turns it on. A played movie or episode is removed once its last play is older than that many days, unless it is kept (the item, its season or its series) or any user is partway through it.
+**Auto-remove** (needs `JELLYFIN_API_KEY` plus Radarr or Sonarr) runs once a day, first about two minutes after start. It is **off by default**: an admin picks the owner (the Jellyfin user whose watch history counts), the number of days (default 7), checks the preview of pending removals, and then turns it on. A played movie or episode is removed once its last play is older than that many days, unless it is kept (the item, its season or its series) or any user is partway through it.
 
 ## Development
 
