@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { MediaItem, Page } from '../../api/types'
 import { isTizen } from '../../platform'
 import { ScreenFrame, useApp } from '../app'
-import { CardContent, TextField, TopBar, VirtualGrid } from '../components'
+import { CardContent, TextField, VirtualGrid } from '../components'
 
 const DEBOUNCE_MS = 400
 const MIN_CHARS = 2
@@ -36,7 +36,8 @@ export function Search(props: { active: boolean }) {
   }
 
   const header = (
-    <div class="grid-header under-topbar" data-search>
+    <div class="grid-header" data-search>
+      <h1 class="page-title">Search</h1>
       <TextField
         value={text}
         onInput={setText}
@@ -50,7 +51,6 @@ export function Search(props: { active: boolean }) {
 
   return (
     <ScreenFrame active={props.active} class="ui">
-      <TopBar current="search" />
       <VirtualGrid
         fetchPage={fetchPage}
         variant="poster"

@@ -405,55 +405,6 @@ export function Row(props: { title: string; children: ComponentChildren }) {
   )
 }
 
-// ---- top bar --------------------------------------------------------------------------
-
-/** `current` is 'home', 'search', 'settings' or a library id. Floats over the page. */
-export function TopBar(props: { current: string }) {
-  const { api, nav, libraries } = useApp()
-  const ref = useRef<HTMLElement>(null)
-  const [solid, setSolid] = useState(false)
-  // The page below scrolls under the bar; past the top the bar gets a solid backing.
-  useEffect(() => {
-    const host = ref.current && ref.current.parentElement
-    if (!host) return
-    const onScroll = (e: Event) => {
-      const t = e.target as HTMLElement
-      if (t && t.hasAttribute && t.hasAttribute('data-vscroll')) setSolid(t.scrollTop > 8)
-    }
-    host.addEventListener('scroll', onScroll, true)
-    return () => host.removeEventListener('scroll', onScroll, true)
-  }, [])
-  const tab = (key: string, label: string, go: () => void) => (
-    <Button key={key} class={'btn-sm btn-ghost' + (props.current === key ? ' is-current' : '')} onClick={go}>
-      {label}
-    </Button>
-  )
-  return (
-    <header class={'topbar' + (solid ? ' is-solid' : '')} ref={ref}>
-      <div class="brand">Terminal</div>
-      <nav class="tabs" data-hscroll="">
-        {tab('home', 'Home', () => nav.tab({ name: 'home' }))}
-        {libraries.map((l) => tab(l.id, l.title, () => nav.tab({ name: 'library', id: l.id, title: l.title })))}
-      </nav>
-      <div class="topbar-end">
-        <Button
-          class={'btn-sm btn-icon' + (props.current === 'search' ? ' btn-chip is-current' : '')}
-          icon="search"
-          label="Search"
-          onClick={() => nav.tab({ name: 'search' })}
-        />
-        <Button
-          class={'btn-sm btn-icon' + (props.current === 'settings' ? ' btn-chip is-current' : '')}
-          icon="gear"
-          label="Settings"
-          onClick={() => nav.tab({ name: 'settings' })}
-        />
-        <span class="avatar" title={api.userName}>{api.userName.charAt(0)}</span>
-      </div>
-    </header>
-  )
-}
-
 // ---- virtual grid ---------------------------------------------------------------------
 
 const PAGE = 60

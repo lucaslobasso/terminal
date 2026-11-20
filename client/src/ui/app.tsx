@@ -1,4 +1,5 @@
-// App shell: sign-in gate, the screen stack, and the single place where key presses arrive.
+// App shell: sign-in gate, the shell nav (transit-ui <Nav>: a rail on TV and wide screens, a
+// tab bar on phones), the screen stack, and the single place where key presses arrive.
 
 import { createContext } from 'preact'
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -16,6 +17,12 @@ import { deviceId, loadConnection, saveConnection } from '../store'
 import type { Connection } from '../store'
 import { Toast, MENU_EVENT } from './components'
 import { currentScope, ensureFocus, focusEl, focused, move, popScope, pushScope } from './focus'
+import { inReach, inShell, isBaseScope, rememberMainFocus } from './transit/src/focus-shell'
+import { Nav as ShellNav } from './transit/src/Nav'
+import type { NavItem } from './transit/src/Nav'
+import { currentTab, libraryIcon, resolveTab, routeOfTab, tabOf } from './tabs'
+// The brand mark (transit-ui app icon glyph), inlined as markup for the rail.
+import markSvg from '../../public/mark.svg?raw'
 import { LongPress } from './longpress'
 import { isSearchShortcut } from './shortcuts'
 import { Connect } from './screens/Connect'
@@ -27,7 +34,7 @@ import { Search } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
 import { TrailerScreen } from './screens/Trailer'
 import type { TrailerSource } from './screens/Trailer'
-import { ActionSheet } from './sheet'
+import { ActionSheet, ProfileSheet } from './sheet'
 
 export const VERSION = '0.1.0'
 
@@ -70,11 +77,18 @@ interface Entry {
 export interface Nav {
   push(route: Route): void
   replace(route: Route): void
-  /** Switches between the top-level sections (home, a library, search). */
+  /**
+   * Switches to a top-level section (home, a library, search, settings): it becomes the root
+   * of the stack, replacing the history entries instead of adding one. Choosing the section
+   * already at the root pops back to it and scrolls it to the top, without a remount.
+   */
   tab(route: Route): void
   back(): void
   open(item: MediaItem): void
 }
+
+/** Sent to a screen's root to scroll it back to the top (the current tab chosen again). */
+export const TO_TOP_EVENT = 'terminaltotop'
 
 /** What the actions sheet is opened for (see sheet.tsx). */
 export interface ActionsRequest {
@@ -225,7 +239,7 @@ function onContextMenu(e: MouseEvent): void {
   const t = e.target as HTMLElement | null
   const el = t && t.closest ? (t.closest('[data-menu]') as HTMLElement | null) : null
   const scope = currentScope()
-  if (!el || !scope || !scope.contains(el)) return
+  if (!el || !scope || !inReach(el, scope, isBaseScope(scope))) return
   e.preventDefault()
   focusEl(el)
   openMenuOf(el)
@@ -244,16 +258,21 @@ function onMouseMove(e: MouseEvent): void {
   const active = document.activeElement as HTMLElement | null
   if (!el || el === active || (active && active.tagName === 'INPUT')) return
   const scope = currentScope()
-  if (scope && scope.contains(el)) el.focus()
+  // The rail counts as part of every screen (not of sheets and dialogs).
+  if (scope && inReach(el, scope, isBaseScope(scope))) {
+    el.focus()
+    rememberMainFocus(el)
+  }
 }
 
 // ---- screens ------------------------------------------------------------------------
 
 /**
  * One layer of the screen stack. Screens below the top one stay mounted but invisible,
- * so going back is instant and lands on the same card.
+ * so going back is instant and lands on the same card. `bleed`: the screen runs under the
+ * translucent rail (Home, Detail; styles.css .screen-bleed).
  */
-export function ScreenFrame(props: { active: boolean; class?: string; children: ComponentChildren }) {
+export function ScreenFrame(props: { active: boolean; class?: string; bleed?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
   const last = useRef<HTMLElement | null>(null)
   // Remembered as it happens: once the screen is hidden the browser has already moved the
@@ -264,27 +283,101 @@ export function ScreenFrame(props: { active: boolean; class?: string; children: 
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as HTMLElement
       const holder = t && t.closest ? (t.closest('[data-f]') as HTMLElement | null) : null
-      if (holder) last.current = holder
+      if (holder) {
+        last.current = holder
+        rememberMainFocus(holder)
+      }
+    }
+    // The tab was chosen again: back to the top, and Right from the rail lands at the top.
+    const onTop = () => {
+      const scrollers = el.querySelectorAll('[data-vscroll]')
+      for (let i = 0; i < scrollers.length; i++) (scrollers[i] as HTMLElement).scrollTop = 0
+      const first = (el.querySelector('[data-f-first]') || el.querySelector('[data-f]')) as HTMLElement | null
+      last.current = first
+      rememberMainFocus(first)
+      if (first && !inShell(document.activeElement as HTMLElement | null) && el.contains(document.activeElement)) focusEl(first)
     }
     el.addEventListener('focusin', onFocusIn)
-    return () => el.removeEventListener('focusin', onFocusIn)
+    el.addEventListener(TO_TOP_EVENT, onTop)
+    return () => {
+      el.removeEventListener('focusin', onFocusIn)
+      el.removeEventListener(TO_TOP_EVENT, onTop)
+    }
   }, [])
   useEffect(() => {
     const el = ref.current
     if (!props.active || !el) return
     pushScope(el)
-    if (!(last.current && el.contains(last.current) && focusEl(last.current))) ensureFocus()
+    // A tab switched from the rail keeps the focus on the rail; otherwise restore it here.
+    if (!inShell(document.activeElement as HTMLElement | null)) {
+      if (!(last.current && el.contains(last.current) && focusEl(last.current))) ensureFocus()
+    }
     return () => {
       const f = focused()
-      if (f) last.current = f
+      if (f && el.contains(f)) last.current = f
       popScope(el)
     }
   }, [props.active])
   return (
-    <div ref={ref} class={'screen ' + (props.class || '') + (props.active ? '' : ' screen-hidden')}>
+    <div
+      ref={ref}
+      data-f-base=""
+      class={'screen ' + (props.class || '') + (props.bleed ? ' screen-bleed' : '') + (props.active ? '' : ' screen-hidden')}
+    >
       {props.children}
     </div>
   )
+}
+
+/** Sends an event that does not bubble (CustomEvent with a fallback for old engines). */
+function sendEvent(el: Element, name: string): void {
+  let ev: Event
+  try {
+    ev = new CustomEvent(name)
+  } catch (e) {
+    ev = document.createEvent('Event')
+    ev.initEvent(name, false, false)
+  }
+  el.dispatchEvent(ev)
+}
+
+const BAR_QUERY = '(max-width: 899.98px)'
+
+/** True while the nav is the phone's bottom bar (nav.css: below 900px, never on the TV). */
+function useIsBar(): boolean {
+  const get = () =>
+    !document.documentElement.classList.contains('tv') && !!window.matchMedia && window.matchMedia(BAR_QUERY).matches
+  const [bar, setBar] = useState(get)
+  useEffect(() => {
+    if (!window.matchMedia) return
+    const mq = window.matchMedia(BAR_QUERY)
+    const on = () => setBar(get())
+    // addListener: MediaQueryList.addEventListener is too new for Chromium 63.
+    mq.addListener(on)
+    return () => mq.removeListener(on)
+  }, [])
+  return bar
+}
+
+/** Libraries for the nav, loaded once by the shell; retried with a growing delay on failure. */
+function useLibraries(api: MediaApi): [Library[], (l: Library[]) => void] {
+  const [libraries, setLibraries] = useState<Library[]>([])
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let live = true
+    let timer = 0
+    api.libraries().then(
+      (l) => { if (live) setLibraries(l) },
+      () => {
+        if (live) timer = window.setTimeout(() => setAttempt((n) => n + 1), Math.min(30000, 2000 * (attempt + 1)))
+      },
+    )
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [api, attempt])
+  return [libraries, setLibraries]
 }
 
 function Main(props: { conn: Connection; onSignOut: () => void }) {
@@ -300,11 +393,17 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
     return conn.companionUrl ? new CompanionExtras(conn.companionUrl, conn.session.token) : new LocalExtras()
   }, [conn])
   const caps = useMemo(() => (isTizen ? tizenCaps() : browserCaps()), [])
-  const [libraries, setLibraries] = useState<Library[]>([])
+  const [libraries, setLibraries] = useLibraries(api)
+  const librariesRef = useRef(libraries)
+  librariesRef.current = libraries
+  const lastLibrary = useRef('')
+  const isBar = useIsBar()
   const [stack, setStack] = useState<Entry[]>([{ key: 0, route: { name: 'home' } }])
   const stackRef = useRef(stack)
   const nextKey = useRef(1)
   const useHistory = !isTizen
+  // popstate events caused by our own history.go() (unwinding after a tab switch) to ignore.
+  const skipPops = useRef(0)
 
   const nav = useMemo<Nav>(() => {
     const apply = (next: Entry[]) => {
@@ -315,6 +414,12 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
     const pop = () => {
       const s = stackRef.current
       if (s.length > 1) apply(s.slice(0, -1))
+    }
+    // Drops the history entries of screens that were removed from the stack in one go.
+    const unwind = (count: number) => {
+      if (!useHistory || count <= 0) return
+      skipPops.current++
+      history.go(-count)
     }
     const n: Nav & { pop(): void } = {
       pop,
@@ -327,17 +432,26 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
       },
       tab(route) {
         const s = stackRef.current
-        if (route.name === 'home') {
-          if (s.length > 1) n.back()
-        } else if (s.length <= 1) {
-          n.push(route)
-        } else {
-          n.replace(route)
+        if (route.name === 'library') lastLibrary.current = route.id
+        if (tabOf(route) === tabOf(s[0].route)) {
+          // The section at the root: back to it (same screen, same key) and to its top.
+          if (s.length > 1) {
+            apply([s[0]])
+            unwind(s.length - 1)
+          }
+          const root = document.querySelector('.app-stage > .screen')
+          if (root) sendEvent(root, TO_TOP_EVENT)
+          return
         }
+        apply([entry(route)])
+        unwind(s.length - 1)
       },
       back() {
-        if (stackRef.current.length <= 1) {
-          exitApp()
+        const s = stackRef.current
+        if (s.length <= 1) {
+          // Back from another section goes Home first, then leaves the app.
+          if (s[0].route.name !== 'home') apply([entry({ name: 'home' })])
+          else exitApp()
           return
         }
         if (useHistory) history.back()
@@ -354,7 +468,13 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
 
   useEffect(() => {
     if (!useHistory) return
-    const onPop = () => (nav as Nav & { pop(): void }).pop()
+    const onPop = () => {
+      if (skipPops.current > 0) {
+        skipPops.current--
+        return
+      }
+      (nav as Nav & { pop(): void }).pop()
+    }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
@@ -368,6 +488,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         return
       }
       nav.tab({ name: 'search' })
+      // Search keeps its text when it was already the section; the input is reached anyway.
       // The new screen mounts on the next render; try for a few frames.
       let tries = 0
       const attempt = () => {
@@ -405,26 +526,64 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
 
   const [actions, setActions] = useState<{ req: ActionsRequest; n: number } | null>(null)
   const openActions = (req: ActionsRequest) => setActions((a) => ({ req, n: a ? a.n + 1 : 1 }))
+  const [profileOpen, setProfileOpen] = useState(false)
+
+  // ---- shell nav ----
+  const navItems: NavItem[] = [{ id: 'home', label: 'Home', icon: 'home' }]
+  for (const l of libraries) navItems.push({ id: 'lib:' + l.id, label: l.title, icon: libraryIcon(l), only: 'rail' })
+  navItems.push(
+    { id: 'library', label: 'Library', icon: 'library', only: 'bar', hidden: !libraries.length },
+    { id: 'search', label: 'Search', icon: 'search' },
+  )
+  const footItems: NavItem[] = [
+    { id: 'settings', label: 'Settings', icon: 'settings' },
+    { id: 'profile', label: api.userName || 'Profile', icon: 'user' },
+  ]
+  const onTab = (id: string) => {
+    if (id === 'profile') {
+      setProfileOpen(true)
+      return
+    }
+    const tab = resolveTab(id, librariesRef.current, lastLibrary.current)
+    const route = tab ? (routeOfTab(tab, librariesRef.current) as Route | null) : null
+    if (route) nav.tab(route)
+  }
 
   const ctx: AppCtx = {
     api, extras, caps, features, nav, libraries, setLibraries, signOut: props.onSignOut, toast, openActions,
   }
   const top = stack.length - 1
+  const topName = stack[top].route.name
+  // Full-screen video: no nav, no offsets.
+  const immersive = topName === 'player' || topName === 'trailer'
   return (
     <Ctx.Provider value={ctx}>
-      {stack.map((e, i) => {
-        const active = i === top
-        const r = e.route
-        if (r.name === 'home') return <Home key={e.key} active={active} />
-        if (r.name === 'library') return <LibraryScreen key={e.key} active={active} id={r.id} title={r.title} />
-        if (r.name === 'search') return <Search key={e.key} active={active} />
-        if (r.name === 'detail') return <Detail key={e.key} active={active} id={r.id} />
-        if (r.name === 'settings') return <SettingsScreen key={e.key} active={active} />
-        if (r.name === 'trailer') return <TrailerScreen key={e.key} active={active} title={r.title} sources={r.sources} />
-        return <PlayerScreen key={e.key} active={active} id={r.id} restart={!!r.restart} />
-      })}
-      {actions ? <ActionSheet key={actions.n} req={actions.req} onClose={() => setActions(null)} /> : null}
-      {toastMsg ? <Toast key={toastMsg.n} text={toastMsg.text} /> : null}
+      <div class={'app-shell' + (immersive ? ' nav-off' : '')}>
+        <ShellNav
+          brand={{ name: 'Terminal', markSvg }}
+          variant="cinematic"
+          items={navItems}
+          footerItems={footItems}
+          current={currentTab(stack[0].route, isBar)}
+          onSelect={onTab}
+        />
+        <div class="app-stage">
+          {stack.map((e, i) => {
+            const active = i === top
+            const r = e.route
+            if (r.name === 'home') return <Home key={e.key} active={active} />
+            if (r.name === 'library') return <LibraryScreen key={e.key} active={active} id={r.id} title={r.title} />
+            if (r.name === 'search') return <Search key={e.key} active={active} />
+            if (r.name === 'detail') return <Detail key={e.key} active={active} id={r.id} />
+            if (r.name === 'settings') return <SettingsScreen key={e.key} active={active} />
+            if (r.name === 'trailer') return <TrailerScreen key={e.key} active={active} title={r.title} sources={r.sources} />
+            return <PlayerScreen key={e.key} active={active} id={r.id} restart={!!r.restart} />
+          })}
+        </div>
+        {actions ? <ActionSheet key={actions.n} req={actions.req} onClose={() => setActions(null)} /> : null}
+        {profileOpen ? <ProfileSheet onClose={() => setProfileOpen(false)} /> : null}
+        {toastMsg ? <Toast key={toastMsg.n} text={toastMsg.text} /> : null}
+      </div>
     </Ctx.Provider>
   )
 }

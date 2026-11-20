@@ -9,7 +9,7 @@ import type { UserSummary } from '../../api/types'
 import { LANGUAGES, NO_PREFS, languageLabel } from '../../player/tracks'
 import type { TrackPrefs } from '../../player/tracks'
 import { ScreenFrame, VERSION, useApp } from '../app'
-import { Button, TopBar, errorText } from '../components'
+import { Button, errorText } from '../components'
 import { ensureFocus } from '../focus'
 
 const LANG_CODES = LANGUAGES.map((l) => l.code)
@@ -117,8 +117,7 @@ export function SettingsScreen(props: { active: boolean }) {
 
   return (
     <ScreenFrame active={props.active} class="ui">
-      <TopBar current="settings" />
-      <div class="page under-topbar" data-vscroll="">
+      <div class="page" data-vscroll="">
         <div class="settings">
           <h1 class="page-title">Settings</h1>
 

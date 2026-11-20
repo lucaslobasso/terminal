@@ -6,7 +6,7 @@ import type { MediaItem } from '../../api/types'
 import { ScreenFrame, useApp } from '../app'
 import type { ActionsRequest } from '../app'
 import {
-  Button, Card, IMAGE_WIDTH, Message, Row, Spinner, TopBar, episodeParts, joinDot, remaining, runtime, useAsync,
+  Button, Card, IMAGE_WIDTH, Message, Row, Spinner, episodeParts, joinDot, remaining, runtime, useAsync,
   useReactivated,
 } from '../components'
 import { ensureFocus, focusFirst, focused } from '../focus'
@@ -151,17 +151,23 @@ export function Home(props: { active: boolean }) {
   let content
   if (!data) {
     content = (
-      <div class="under-topbar">
-        {home.error ? <Message text={home.error.message} onRetry={home.reload} first /> : <Spinner />}
+      <div class="page-pad">
+        {home.error
+          ? <Message error title="Can’t reach the server" text={home.error.message} onRetry={home.reload} first />
+          : <Spinner />}
       </div>
     )
   } else if (!data.libraries.length) {
-    content = <div class="under-topbar"><Message text="This server has no movie or TV libraries yet." onRetry={home.reload} /></div>
+    content = (
+      <div class="page-pad">
+        <Message title="No libraries yet" text="This server has no movie or TV libraries yet." onRetry={home.reload} first />
+      </div>
+    )
   } else {
     const picks = heroPicks(data.continueWatching, data.latest)
     content = (
       <div>
-        {picks.length ? <Hero picks={picks} active={props.active} /> : <div class="under-topbar" />}
+        {picks.length ? <Hero picks={picks} active={props.active} /> : <div class="hero-none" />}
         {data.continueWatching.length ? (
           <Row title="Continue watching">
             {data.continueWatching.map((it) => (
@@ -177,15 +183,14 @@ export function Home(props: { active: boolean }) {
           </Row>
         ))}
         {!data.continueWatching.length && !data.latest.length
-          ? <Message text="Nothing here yet. Add some movies or shows to your server." />
+          ? <Message title="Nothing here yet" text="Add some movies or shows to your server." />
           : null}
       </div>
     )
   }
 
   return (
-    <ScreenFrame active={props.active} class="ui">
-      <TopBar current="home" />
+    <ScreenFrame active={props.active} class="ui home" bleed>
       <div class="page" data-vscroll="">
         {content}
       </div>

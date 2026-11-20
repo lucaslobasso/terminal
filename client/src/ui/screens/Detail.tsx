@@ -323,7 +323,7 @@ export function Detail(props: { active: boolean; id: string }) {
   )
 
   return (
-    <ScreenFrame active={props.active} class="ui detail">
+    <ScreenFrame active={props.active} class="ui detail" bleed>
       {backdrop}
       {isSeries ? (
         <VirtualGrid
