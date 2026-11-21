@@ -22,7 +22,7 @@ import { Nav as ShellNav } from './transit/src/Nav'
 import type { NavItem } from './transit/src/Nav'
 import { currentTab, libraryIcon, resolveTab, routeOfTab, tabOf } from './tabs'
 // The brand mark (transit-ui app icon glyph), inlined as markup for the rail.
-import markSvg from '../../public/mark.svg?raw'
+import markSvg from './transit/mark.svg?raw'
 import { LongPress } from './longpress'
 import { isSearchShortcut } from './shortcuts'
 import { Connect } from './screens/Connect'

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.1",
+  "version": "0.1.2",
   "base": "../../../..",
   "files": {
     "client/public/favicon.ico": "745cd082e4803084556d6d03c973f96aea90957b4555021a550d1ef74075dfe5",
@@ -10,7 +10,7 @@
     "client/public/icons/maskable-512.png": "e6fc7de9b990cf9cd6317ce9a49d73233c78aff65cd69aef0dcc8552fd4f22ac",
     "client/public/mark.svg": "e884bc60e710f232c0f472db2e342496f3bc4e776b3759b8c2cfce6231334dd5",
     "client/shells/tizen/icon.png": "b3e74e89aa52972860c9ea904a6aa2297454a1aac3ff406d52bbf9f6ff97efa9",
-    "client/src/ui/transit/extract-fonts.mjs": "36004b2735959684f135a59dd146cca3c5e875bc3de08ad024b7ddad44e4875a",
+    "client/src/ui/transit/extract-fonts.mjs": "7d69d0c5032ca2886529039d9867a6f5939805f07dabc50fd0f41a1fe88cf0a4",
     "client/src/ui/transit/fonts/FiraCode-400.woff": "c949d7fc62b4abe4bfbb6d6856cf7b20f2b1c29b9ccf52eaebbb876776dee125",
     "client/src/ui/transit/fonts/FiraCode-400.woff2": "12f3782b57f711441376b5cec937719d9e194aff3a6eb1912e9be9e32b116560",
     "client/src/ui/transit/fonts/FiraCode-500.woff": "0a10199c443a1c48361a142ef55d3d25998d5ee048764b358a1dc810fd217c7a",
@@ -20,16 +20,17 @@
     "client/src/ui/transit/fonts/FiraCode-700.woff": "d799399b9c562f7d4dea8b102df9f983902bb2a4cf486ba1e7df6ff581a4d603",
     "client/src/ui/transit/fonts/FiraCode-700.woff2": "a3a5f27f676c0df698be1d5b34cd02026030638091df9d4491f2d60415a78ec4",
     "client/src/ui/transit/fonts/OFL.txt": "1d41e10031ab125302780a05ec4c91d218e47db0c7e37cf315cce5e608cdc25c",
-    "client/src/ui/transit/src/Icon.tsx": "80bab564bde4a8dfe346096162b355befa6d61e2e6079b4674eda55c934b7cf0",
-    "client/src/ui/transit/src/Nav.tsx": "de3073722255b539cb7840375d0f9013be2947bd32b853795eee0cc12176d56e",
-    "client/src/ui/transit/src/accent.css": "5bbf5533c469aca194d9ea99c357e6e0cfe6f7b0336ec409f65d38fd446f8ed8",
-    "client/src/ui/transit/src/base.css": "290fea49733885e744625f91cfcbe9f209d409ebd347c7556b73e93c7eabf318",
-    "client/src/ui/transit/src/focus-shell.ts": "bebbda72eed5e2321e6ac22185562a57b7c476e8301d7a1be91c4eeb97a49a3b",
-    "client/src/ui/transit/src/fonts.css": "854c24b0b2795acee9df283e8c4b349583e4ec18abcd899a80c857b428a3bec8",
-    "client/src/ui/transit/src/icons.ts": "073e4b1ba76f89caf9ce6bee6f719187f4df356a586b6069093a236607501dbc",
-    "client/src/ui/transit/src/keys-mode.ts": "8de47c036938e497ef594de82d099383588c750ae372b93184a3afe95dac9565",
-    "client/src/ui/transit/src/nav.css": "3c5c8f6b602c78e1c9fdd072040d3c946d1c4d4e10c814e9a09a92146d3a4a41",
-    "client/src/ui/transit/src/tokens.css": "75e0c672b46e106c590cba9a62b339b0879e7c32a569f1fe5485d2bd42cefb50",
-    "client/src/ui/transit/verify.mjs": "96915b8dea7a52feee38b3c8ee407c763d48b8e79e86c1ecbe3e282307803fa4"
+    "client/src/ui/transit/mark.svg": "e884bc60e710f232c0f472db2e342496f3bc4e776b3759b8c2cfce6231334dd5",
+    "client/src/ui/transit/src/Icon.tsx": "bc81e7d4e168bacdf075e2128d77f4718bb5958843b2462289682e64de795707",
+    "client/src/ui/transit/src/Nav.tsx": "1c7c888f5331eb7b9b990add7fbc6b50a1e17055bccbdf73c52e3106b6da240e",
+    "client/src/ui/transit/src/accent.css": "ef3f66b2edd16bfd9b603dff2284cad73776643ad13486f536b7c638c32a0424",
+    "client/src/ui/transit/src/base.css": "f75175d86c48fd28f1b3c96fed6c2c61646a3c03e76d827429bb4247dc5c053d",
+    "client/src/ui/transit/src/focus-shell.ts": "afde498fd0fd13d4753c500f2ee7d926e12cfaed139d43c248b20ddab8b0d3b0",
+    "client/src/ui/transit/src/fonts.css": "b320b819c74113cc36e2098655f29c891a6410ee943d648788b85a02ae2ca5ab",
+    "client/src/ui/transit/src/icons.ts": "1e07d92ef1feaf5baca16c52cb5742d23fe611292545a0a3e15fe919015ab91e",
+    "client/src/ui/transit/src/keys-mode.ts": "dcbff54f87fdedc1a015e8a166f39be5080879a907d7a75e2f4979378bd7a834",
+    "client/src/ui/transit/src/nav.css": "6ea17b95ed43e1b9226f3a9c90366b0aa7df89dde52deb6c0c8215db22c84f08",
+    "client/src/ui/transit/src/tokens.css": "fb5a2f784bbc6cd3e22077abc4ca1d5491916c49ba4edcf79823a315134d88fb",
+    "client/src/ui/transit/verify.mjs": "6e686a960a11e32ecee3a5b378875cdad21ba12c6aca50b70c285d141130bed5"
   }
 }

@@ -11,7 +11,7 @@ import { ScreenFrame, clientInfo, useKeys } from '../app'
 import { Button, Spinner, TextField, initial } from '../components'
 import { focusFirst } from '../focus'
 // The brand mark (transit-ui app icon glyph, currentColor), inlined as markup.
-import markSvg from '../../../public/mark.svg?raw'
+import markSvg from '../transit/mark.svg?raw'
 
 type Step = 'probing' | 'address' | 'users' | 'password' | 'manual'
 
