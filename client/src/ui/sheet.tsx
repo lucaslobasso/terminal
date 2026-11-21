@@ -164,7 +164,7 @@ export function ActionSheet(props: { req: ActionsRequest; onClose: () => void })
           <div class="sheet-title">{itemTitle(item)}</div>
           <div class="sheet-sub">{itemSub(item)}</div>
         </div>
-        <div class="sheet-body">
+        <div class="sheet-body list list-menu">
           {ids.map((id, i) => (
             <div
               key={id}

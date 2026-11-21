@@ -271,7 +271,7 @@ export function Detail(props: { active: boolean; id: string }) {
   const header = (
     <div class="detail-head">
       {backButton}
-      <div class="detail-info">
+      <div class="detail-info" data-keep="">
         {item.logo
           ? <img class="logo-img" src={api.imageUrl(item.logo, IMAGE_WIDTH.logo)} alt={item.title} />
           : <h1 class="detail-title">{item.title}</h1>}

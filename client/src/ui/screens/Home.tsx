@@ -100,7 +100,7 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
         <div class="scrim-left" />
         <div class="scrim-bottom" />
       </div>
-      <div class="hero-body" key={'b' + id}>
+      <div class="hero-body" data-keep="" key={'b' + id}>
         <div class="eyebrow">{pick.eyebrow}</div>
         {logo
           ? <img class="logo-img" src={api.imageUrl(logo, IMAGE_WIDTH.logo)} alt={title} />

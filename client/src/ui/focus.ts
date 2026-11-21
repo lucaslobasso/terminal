@@ -125,9 +125,24 @@ function reveal(el: HTMLElement): void {
       page.scrollTop = 0
       return
     }
-    // Further down, keep the focused element around the middle, so the next row is in view.
-    const target = r.top + (r.height - e.height) * 0.45
-    if (Math.abs(e.top - target) > 4) page.scrollTop += e.top - target
+    // Further down, put the focused element about a third from the top, so the next row is in
+    // view. Blocks marked data-keep (the hero text) are never left half cut by the top edge:
+    // they stay whole when the focus still fits below them, else they scroll out completely.
+    const pageTop = e.top - r.top + page.scrollTop // the focus, in page coordinates
+    const margin = r.height * 0.03
+    let want = pageTop - r.height / 3
+    const keeps = page.querySelectorAll('[data-keep]')
+    for (let i = 0; i < keeps.length; i++) {
+      const k = keeps[i].getBoundingClientRect()
+      const kt = k.top - r.top + page.scrollTop
+      const kb = kt + k.height
+      if (want > kt && want < kb) {
+        const whole = Math.max(0, kt - margin)
+        want = pageTop + e.height - whole <= r.height - margin ? whole : kb
+      }
+    }
+    want = Math.max(0, want)
+    if (Math.abs(want - page.scrollTop) > 4) page.scrollTop = want
   }
 }
 

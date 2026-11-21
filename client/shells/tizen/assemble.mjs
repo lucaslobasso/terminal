@@ -4,14 +4,12 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { extractFonts } from '../../src/ui/transit/extract-fonts.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..', '..') // client/
 const buildDir = join(root, 'dist-tizen', 'build')
 const appDir = join(root, 'dist-tizen', 'app')
-// transit-ui's vendored fonts (Fira Code). Vite's library build inlines them into app.css as
-// data: URLs, woff2 and woff alike; see shipFonts below.
-const fontDir = join(root, 'src', 'ui', 'transit', 'fonts')
 
 // ---- Pattern lists: extend here ---------------------------------------------------------
 const JS_FORBIDDEN = [
@@ -88,56 +86,6 @@ export function compatGuard(file, text, forbidden, gapRegex) {
   return { errors, warnings }
 }
 
-/**
- * The library build inlines every font as base64. Chromium 63 reads woff2, so the woff
- * fallbacks are dropped and each woff2 goes back to being a file in fonts/ next to app.css
- * (app.css is ~4x smaller and the TV decodes only the weights it uses).
- */
-function shipFonts(css) {
-  if (!existsSync(fontDir)) fail(`transit-ui fonts not found: ${fontDir}
-Run node ../transit-ui/sync.mjs terminal`)
-  const outFonts = join(appDir, 'fonts')
-  mkdirSync(outFonts, { recursive: true })
-  let shipped = 0
-  for (const f of readdirSync(fontDir)) {
-    const b64 = readFileSync(join(fontDir, f)).toString('base64')
-    if (f.endsWith('.woff2')) {
-      const inline = `url(data:font/woff2;base64,${b64})`
-      if (css.indexOf(inline) < 0) continue
-      css = css.split(inline).join(`url(fonts/${f})`)
-      cpSync(join(fontDir, f), join(outFonts, f))
-      shipped++
-    } else if (f.endsWith('.woff')) {
-      // The fallback entry after its woff2 (minified or not): `, url(data:font/woff;...) format("woff")`.
-      let i = css.indexOf(`url(data:font/woff;base64,${b64})`)
-      while (i >= 0) {
-        const comma = css.lastIndexOf(',', i)
-        const end = css.indexOf(')', css.indexOf('format(', i)) + 1
-        css = css.slice(0, comma) + css.slice(end)
-        i = css.indexOf(`url(data:font/woff;base64,${b64})`)
-      }
-    } else if (f === 'OFL.txt') {
-      cpSync(join(fontDir, f), join(outFonts, f))
-    }
-  }
-  if (!shipped) fail('no transit-ui font found inlined in app.css (did fonts.css or the build change?)')
-  if (css.indexOf('data:font/') >= 0) fail('app.css still inlines a font that assemble.mjs does not know')
-  return css
-}
-
-/** Every url() in app.css must be a data: URL or a file inside the app folder. */
-function checkCssUrls(css) {
-  const bad = []
-  const re = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g
-  let m
-  while ((m = re.exec(css))) {
-    const u = m[2]
-    if (u.indexOf('data:') === 0 || u[0] === '#') continue
-    if (!existsSync(join(appDir, u.split('?')[0].split('#')[0]))) bad.push(u)
-  }
-  if (bad.length) fail(`app.css references files missing from the app folder: ${bad.join(', ')}`)
-}
-
 const jsSrc = join(buildDir, 'app.js')
 const cssSrc = join(buildDir, 'app.css')
 if (!existsSync(jsSrc)) {
@@ -157,11 +105,18 @@ for (const f of ['config.xml', 'index.html', 'icon.png']) {
   cpSync(src, join(appDir, f))
 }
 cpSync(jsSrc, join(appDir, 'app.js'))
-writeFileSync(join(appDir, 'app.css'), shipFonts(readFileSync(cssSrc, 'utf8')))
-checkCssUrls(readFileSync(join(appDir, 'app.css'), 'utf8'))
+// Vite's library build inlines the transit-ui fonts into app.css; move the woff2 files back out
+// (extractFonts also fails on a url() that does not resolve inside the app folder).
+let fonts
+try {
+  fonts = extractFonts(readFileSync(cssSrc, 'utf8'), { outDir: appDir, woff2Only: true })
+} catch (e) {
+  fail(e.message)
+}
+writeFileSync(join(appDir, 'app.css'), fonts.css)
 
 const js = compatGuard('app.js', readFileSync(jsSrc, 'utf8'), JS_FORBIDDEN, null)
-const css = compatGuard('app.css', readFileSync(cssSrc, 'utf8'), CSS_FORBIDDEN, CSS_WARN_GAP)
+const css = compatGuard('app.css', fonts.css, CSS_FORBIDDEN, CSS_WARN_GAP)
 
 for (const w of css.warnings) console.warn(`WARNING ${w}`)
 const errors = [...js.errors, ...css.errors]
