@@ -268,6 +268,10 @@ export class MockApi implements MediaApi {
     return started && candidate ? copy(candidate) : null
   }
 
+  async libraries(): Promise<Library[]> {
+    return delay(this.s.libraries.slice())
+  }
+
   async home(hidden?: HiddenEntry[]): Promise<HomeData> {
     const all = Object.keys(this.s.items).map((k) => this.s.items[k])
     const resume = all.filter((it) => it.positionMs && !it.played && it.kind !== 'season')

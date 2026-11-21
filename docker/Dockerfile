@@ -7,7 +7,7 @@ WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
-RUN npm run build
+RUN npm run transit:verify && npm run build
 
 # 2. Companion server, Native AOT
 FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS server

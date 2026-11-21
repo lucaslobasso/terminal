@@ -25,8 +25,8 @@ import type { Action } from '../../platform'
 import { loadTrackChoice, saveTrackChoice } from '../../store'
 import { ScreenFrame, useApp, useKeys } from '../app'
 import { focusEl, focusKey, focused, popScope, pushScope } from '../focus'
-import { Icon } from '../icons'
-import type { IconName } from '../icons'
+import { Icon } from '../transit/src/Icon'
+import type { IconName } from '../transit/src/Icon'
 import '../player.css'
 
 const HIDE_MS = 4000
@@ -1146,16 +1146,16 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
                 {next && btn('next', 'skip-next', 'Next episode', goNext, { text: 'Next episode' })}
               </div>
               <div class="osd-group osd-group-center">
-                {btn('back10', 'replay10', 'Back 10 seconds', () => seekBy(-1, 10000))}
+                {btn('back10', 'replay-10', 'Back 10 seconds', () => seekBy(-1, 10000))}
                 {btn('play', playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', togglePlay, { first: true, big: true })}
-                {btn('fwd10', 'forward10', 'Forward 10 seconds', () => seekBy(1, 10000))}
+                {btn('fwd10', 'forward-10', 'Forward 10 seconds', () => seekBy(1, 10000))}
               </div>
               <div class="osd-group osd-group-end">
-                {plan && plan.audio.length > 0 && btn('audio', 'audio', 'Audio', () => openMenu('audio', 'audio'))}
+                {plan && plan.audio.length > 0 && btn('audio', 'audio-track', 'Audio', () => openMenu('audio', 'audio'))}
                 {plan && plan.subtitles.length > 0 && btn('subs', 'subtitles', 'Subtitles', () => openMenu('subs', 'subs'))}
-                {btn('mark-intro', 'mark-intro', markingIntro ? 'Intro ends here' : 'Mark intro', () => pressMark('intro'),
+                {btn('mark-intro', 'flag', markingIntro ? 'Intro ends here' : 'Mark intro', () => pressMark('intro'),
                   { on: markingIntro })}
-                {btn('mark-credits', 'mark-credits', markingCredits ? 'Credits end here' : 'Mark credits', () => pressMark('credits'),
+                {btn('mark-credits', 'flag-checkered', markingCredits ? 'Credits end here' : 'Mark credits', () => pressMark('credits'),
                   { on: markingCredits, capEnd: !fsSupported })}
                 {fsSupported && btn('fullscreen', fullscreen ? 'fullscreen-exit' : 'fullscreen',
                   fullscreen ? 'Exit fullscreen' : 'Fullscreen', toggleFullscreen, { capEnd: true })}
@@ -1166,7 +1166,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
         {showSkip && (
           <div class="skip-btn" role="button" data-f data-fk="skip" tabIndex={-1} onClick={doSkip}>
-            <Icon name={skipNext ? 'skip-next' : 'skip'} />
+            <Icon name={skipNext ? 'skip-next' : 'chevrons-right'} />
             <span class="skip-btn-text">{skipLabel}</span>
           </div>
         )}
@@ -1184,23 +1184,22 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
         {marking && (
           <div class="mark-hint">
-            <Icon name={marking.kind === 'intro' ? 'mark-intro' : 'mark-credits'} class="mark-hint-icon" />
+            <Icon name={marking.kind === 'intro' ? 'flag' : 'flag-checkered'} class="mark-hint-icon" />
             Marking {marking.kind === 'intro' ? 'the intro' : 'the credits'} from {fmt(marking.startMs)}.
             Press “{marking.kind === 'intro' ? 'Intro ends here' : 'Credits end here'}” where it ends. Back cancels.
           </div>
         )}
 
         {menu && plan && (
-          <div class="player-menu" ref={menuRef}>
-            {menu === 'audio' && <div class="player-menu-title"><Icon name="audio" />Audio</div>}
-            {menu === 'subs' && <div class="player-menu-title"><Icon name="subtitles" />Subtitles</div>}
-            {menu === 'markscope' && (
-              <div class="player-menu-title">
-                <Icon name="mark-intro" />
-                This season already has a mark. Save it for
-              </div>
-            )}
-            <div class="player-menu-list" data-vscroll>
+          <div class="sheet player-menu" ref={menuRef} role="menu">
+            <div class="sheet-grab" />
+            <div class="sheet-head player-menu-title">
+              {menu === 'audio' && <div class="sheet-title"><Icon name="audio-track" />Audio</div>}
+              {menu === 'subs' && <div class="sheet-title"><Icon name="subtitles" />Subtitles</div>}
+              {menu === 'markscope' && <div class="sheet-title"><Icon name="flag" />Save the mark for</div>}
+              {menu === 'markscope' && <div class="sheet-sub">This season already has a mark.</div>}
+            </div>
+            <div class="sheet-body player-menu-list" data-vscroll>
               {menu === 'audio' && plan.audio.map((t) => (
                 <MenuItem key={t.index} current={t.index === audioIdx} onClick={() => chooseAudio(t.index)}
                   label={trackLabel(t.language, t.label, 'Track ' + (t.ordinal + 1))} />
@@ -1218,17 +1217,17 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           </div>
         )}
 
-        {toast && <div class="player-toast">{toast}</div>}
+        {toast && <div class="toast player-toast" role="status"><span class="toast-body">{toast}</span></div>}
 
         {busy && <div class="player-spinner" />}
 
         {error && (
           <div class="player-error">
-            <Icon name="alert" class="player-error-icon" />
+            <Icon name="error" class="player-error-icon" />
             <div class="player-error-title">Can’t play this video</div>
             <div class="player-error-msg">{error}</div>
             <div class="pbtn pbtn-pill" role="button" data-f data-fk="goback" tabIndex={-1} onClick={leave}>
-              <span class="pbtn-face"><Icon name="back" /><span class="pbtn-text">Go back</span></span>
+              <span class="pbtn-face"><Icon name="chevron-left" /><span class="pbtn-text">Go back</span></span>
             </div>
           </div>
         )}
@@ -1240,15 +1239,16 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 function MenuItem(props: { label: string; current: boolean; onClick: () => void }) {
   return (
     <div
-      class={'player-menu-item' + (props.current ? ' is-current' : '')}
-      role="button"
+      class={'list-item player-menu-item' + (props.current ? ' is-current' : '')}
+      role="menuitemradio"
+      aria-checked={props.current ? 'true' : 'false'}
       data-f
       data-current={props.current ? true : undefined}
       tabIndex={-1}
       onClick={props.onClick}
     >
-      {props.current ? <Icon name="check" class="player-menu-check" /> : null}
-      {props.label}
+      <span class="list-lead player-menu-check">{props.current ? <Icon name="check" /> : null}</span>
+      <span class="list-main"><span class="list-title no-liga">{props.label}</span></span>
     </div>
   )
 }

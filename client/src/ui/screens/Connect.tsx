@@ -8,8 +8,10 @@ import { isTizen } from '../../platform'
 import { loadLastAddress, saveLastAddress } from '../../store'
 import type { Connection } from '../../store'
 import { ScreenFrame, clientInfo, useKeys } from '../app'
-import { Button, Spinner, TextField } from '../components'
+import { Button, Spinner, TextField, initial } from '../components'
 import { focusFirst } from '../focus'
+// The brand mark (transit-ui app icon glyph, currentColor), inlined as markup.
+import markSvg from '../transit/mark.svg?raw'
 
 type Step = 'probing' | 'address' | 'users' | 'password' | 'manual'
 
@@ -253,7 +255,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
                 tabIndex={-1}
                 onClick={() => pickProfile(u.name)}
               >
-                <span class="profile-avatar">{u.name.charAt(0).toUpperCase()}</span>
+                <span class="profile-avatar">{initial(u.name)}</span>
                 <span class="profile-name">{u.name}</span>
               </button>
             ))}
@@ -274,7 +276,7 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
           {qc ? (
             <div class="quick-connect">
               <div class="qc-label">Quick Connect</div>
-              <div class="qc-code">{qc.code}</div>
+              <div class="qc-code no-liga">{qc.code}</div>
               <p class="connect-hint">Approve this code in Jellyfin: Settings → Quick Connect</p>
             </div>
           ) : null}
@@ -329,7 +331,10 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
 
   return (
     <ScreenFrame active={true} class="ui connect">
-      <div class="connect-brand">Terminal</div>
+      <div class="connect-brand">
+        <span class="connect-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: markSvg }} />
+        Terminal
+      </div>
       <div class="connect-body" data-vscroll="">
         {body}
         {error ? <p class="connect-error">{error}</p> : null}

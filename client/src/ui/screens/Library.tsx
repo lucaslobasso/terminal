@@ -4,7 +4,7 @@
 import { useState } from 'preact/hooks'
 import type { MediaItem, SortKey } from '../../api/types'
 import { ScreenFrame, useApp } from '../app'
-import { Button, CardContent, TopBar, VirtualGrid, useReactivated } from '../components'
+import { Button, CardContent, VirtualGrid, useReactivated } from '../components'
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: 'name', label: 'A–Z' },
@@ -13,7 +13,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ]
 
 export function LibraryScreen(props: { active: boolean; id: string; title: string }) {
-  const { api, nav, openActions } = useApp()
+  const { api, libraries, nav, openActions } = useApp()
   const [sort, setSort] = useState<SortKey>('name')
   const [refresh, setRefresh] = useState(0)
   const reload = () => setRefresh((n) => n + 1)
@@ -21,7 +21,22 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
   useReactivated(props.active, reload)
 
   const header = (
-    <div class="grid-header under-topbar">
+    <div class="grid-header">
+      {libraries.length > 1 ? (
+        // Phones: the bar has one "Library" tab, so the libraries are picked here (CSS hides
+        // this row where the rail lists them).
+        <div class="chips lib-chips">
+          {libraries.map((l) => (
+            <Button
+              key={l.id}
+              class={'btn-sm btn-chip' + (l.id === props.id ? ' is-current' : '')}
+              onClick={() => nav.tab({ name: 'library', id: l.id, title: l.title })}
+            >
+              {l.title}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       <h1 class="page-title">{props.title}</h1>
       <div class="toolbar">
         {SORTS.map((s) => (
@@ -35,7 +50,6 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
 
   return (
     <ScreenFrame active={props.active} class="ui">
-      <TopBar current={props.id} />
       <VirtualGrid
         fetchPage={(start, limit) => api.libraryItems(props.id, start, limit, sort)}
         variant="poster"

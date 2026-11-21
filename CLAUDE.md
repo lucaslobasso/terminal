@@ -10,7 +10,7 @@ Terminal is a lightweight, self-hosted alternative to Plex for series, anime and
 
 ## Commands
 
-- Client (in `client/`): `npm run typecheck`, `npm test`, `npm run build` (web), `npm run build:tizen` (TV build plus the compatibility guard), `npm run package:tizen` (signs the .wgt).
+- Client (in `client/`): `npm run typecheck`, `npm test`, `npm run build` (web), `npm run build:tizen` (TV build plus the compatibility guard), `npm run package:tizen` (signs the .wgt), `npm run transit:verify` (vendored transit-ui unchanged).
 - Server (in `server/`): `dotnet test`, `dotnet run --project Terminal.Server` (needs `JELLYFIN_URL`). `server/nuget.config` pins restore to nuget.org.
 - Run typecheck, tests and `build:tizen` after client changes. `build:tizen` is the one that catches Tizen breakage.
 
@@ -40,27 +40,32 @@ Also:
 - `tsconfig.json` `lib` is ES2017 on purpose, so the compiler rejects newer APIs. Do not raise it.
 - Preact stays on v10. v11 needs `queueMicrotask`.
 - The TV bundle is a single classic script (IIFE, `file://`). `hls.js` and `jassub` may only be imported dynamically (`import()`), behind `if (!__TIZEN__)`, so the TV build drops them. A surviving `import(` fails the guard.
-- `npm run build:tizen` runs `shells/tizen/assemble.mjs`, which fails on the forbidden JS and CSS above and only warns on `gap:` (check it is on a grid container). Extend its pattern lists when you add a constraint.
+- `npm run build:tizen` runs `shells/tizen/assemble.mjs`, which fails on the forbidden JS and CSS above and only warns on `gap:` (check it is on a grid container). Extend its pattern lists when you add a constraint. It also writes the transit-ui fonts out to `app/fonts/` (the library build inlines them) and checks every `url()` in `app.css`.
+- transit-ui's stricter CSS lint: `node ../transit-ui/tools/lint-css.mjs src` (from `client/`).
 
 ## Focus and navigation (remote control)
 
 - Anything focusable has `data-f` and `tabIndex={-1}`. Arrow keys jump to the nearest `data-f` element in that direction (`ui/focus.ts`, judged by position, no per-screen wiring).
 - `data-f-first` marks where focus starts. `data-fk="key"` gives an element a name so code can focus it.
 - `data-hscroll` marks a horizontally scrolling row and `data-vscroll` a vertically scrolling page; focus changes scroll them.
-- Every screen renders inside `ScreenFrame` (`ui/app.tsx`). It confines navigation to the screen and restores the last focus. Lower screens stay mounted but hidden.
+- Every screen renders inside `ScreenFrame` (`ui/app.tsx`). It confines navigation to the screen (plus the shell nav: its root has `data-f-base`, see transit-ui `focus-shell.ts`) and restores the last focus. Lower screens stay mounted but hidden. Left from the content enters the rail on the current tab (Down into the phone bar); Right (Up) returns to where the focus was.
 - Screens see key presses first through `useKeys(handler, active)`. Return true to consume.
+- `installKeysMode()` (transit-ui, called in `main.tsx`) shows focus rings on desktop only after keyboard use; the TV (`html.tv`) always shows them. `data-keep` marks a block (hero text, detail info) that `reveal()` in `focus.ts` never leaves half cut by the top edge when it scrolls a page.
 - Hovering with the mouse moves the focus (`app.tsx`), so there is no separate hover style: style `:focus` only.
 - Items with actions carry `data-menu` and listen for `MENU_EVENT` (`components.tsx`; `Card` and `VirtualGrid` take `onMenu`). `app.tsx` sends the event on a long Enter press (600 ms, `ui/longpress.ts`; short presses click on release, and until a key release has been seen Enter clicks on press), on the `menu` action (Tools 10135 and red 403 on Tizen, registered in `platform.ts`; the context-menu key 93 in a browser) and on right-click. `AppCtx.openActions` shows the sheet (`ui/sheet.tsx`); which actions appear is decided in `ui/actions.ts` from `AppCtx.features` (companion capabilities, all false without one).
 - Overlays (action sheet, dialogs) push their own focus scope and handle Back through `useKeys`; give the focus back to the opener on close.
 - Global keyboard shortcuts are matched by pure helpers in `ui/shortcuts.ts` and handled at the top of `onKeyDown` in `app.tsx`, before the text-field early return. **Alt+L** opens search (or focuses and selects its input when already there) through a module-level callback that `Main` sets, since `onKeyDown` lives outside the app tree.
 - Use `TextField` for text input. Arrowing onto it only highlights it; Enter starts editing, so the TV's on-screen keyboard stays closed until then. Do not focus an `<input>` directly.
 
-## Styling
+## Styling (transit-ui)
 
-- `ui/styles.css` starts with the design tokens: colours (`--bg-rgb` for see-through scrims), spacing `--s1..--s7`, type `--fs-xs..--fs-2xl`, radii, and the card sizes. Use them; no raw colours elsewhere (player.css included).
+- The look comes from transit-ui, the design system shared with Station and Line, vendored into `client/src/ui/transit/` by `node ../transit-ui/sync.mjs terminal` (also `client/public/` icons and `shells/tizen/icon.png`). Never edit those files: fix transit-ui and sync again. `npm run transit:verify` fails on any drift (the Docker build runs it).
+- Load order (`main.tsx`): transit `fonts.css`, `tokens.css`, `accent.css`, `base.css`, `nav.css`, then `ui/styles.css` and `ui/player.css`. Tokens (colours with `--*-rgb` twins for scrims, `--s1..--s7`, `--fs-xs..--fs-2xl`, radii, `--shadow-*`, `--dur-*`/`--ease-*`, z-scale, `--ring`) and the root font-size live in `tokens.css`. No raw colours, durations or shadows in the app CSS; Terminal-only tokens (card sizes, seek-bar zones, video/subtitle black and white) are at the top of `styles.css`.
+- Use base.css components before writing CSS: `.btn` (+ `btn-primary`, `btn-sm`, `btn-ghost`, `btn-chip`, `btn-icon`, `btn-danger`; `Button` in `components.tsx`), `.chip`, `.badge`, `.progress`, `.card*`, `.list-item`, `.field` (`TextField`), `.toggle`, `.spinner`, `.skeleton`, `.empty`/`.error` (`Message`), `.sheet` + `.sheet-backdrop`, `.dialog`, `.toast`. The player's track menu and toast are the shared sheet and toast.
+- Font: Fira Code with ligatures. Put `.no-liga` on literal text (addresses, pairing codes, track/codec names, resolutions); inputs already have it.
 - Card sizes (`--poster-w`, `--thumb-w`, `--card-gap`, `--card-row-gap`, `--card-meta-h`) are read by `VirtualGrid`, so rows and grids match. Change them only there.
-- Icons live in `ui/icons.tsx` (24x24, stroke or fill with `currentColor`); add new ones there in the same style. The player controls are round icon-only `.pbtn` buttons (`btn()` in `PlayerScreen.tsx`) whose label shows as a caption under the focused button, since a remote cannot hover.
-- One button class: `Button` / `.btn` with variants `btn-primary`, `btn-sm`, `btn-ghost` (tabs), `btn-chip` (seasons, sorts), `btn-icon`, `btn-danger`.
+- Icons: transit-ui `Icon` (`ui/transit/src/Icon.tsx`, canonical kebab-case names from its `icons.ts`). Missing glyphs go into transit-ui. The player controls are round icon-only `.pbtn` buttons (`btn()` in `PlayerScreen.tsx`) whose label shows as a caption under the focused button, since a remote cannot hover.
+- Shell nav: transit-ui `<Nav variant="cinematic">`, mounted once in `Main` (`app.tsx`) inside `.app-shell`, with the screens in `.app-stage`. A rail at >=900px and on `html.tv` (set in `main.tsx` on Tizen, `?tv=1` in dev), a bottom bar below. The lit tab is `tabOf(stack[0].route)` (`ui/tabs.ts`); `nav.tab()` replaces the root, or pops to it and scrolls to the top when it is already the root. Home and Detail pass `bleed` to `ScreenFrame` and run under the rail; content offsets use `var(--content-left)`. Player and trailer set `.nav-off`.
 - `html.tv-video` makes the page see-through for AVPlay; only set it when the AVPlay player is in use.
 
 ## Mock mode (development)
@@ -72,7 +77,7 @@ Also:
 - Animate only `transform` and `opacity`.
 - No per-tick re-renders in the player. Keep time-based state in refs and update the DOM directly.
 - Long lists use the virtualised grid in `ui/components.tsx`. Do not render hundreds of cards.
-- Size in `rem`. The root font-size is tied to viewport width (`calc(100vw / N)` in `ui/styles.css`), so one layout fits any TV resolution. Avoid raw `px` for layout.
+- Size in `rem`. The root font-size is tied to viewport width (`tokens.css`: `100vw / 120` at 1280px and up and on TV), so one layout fits any TV resolution. Avoid raw `px` for layout.
 
 ## Server notes
 

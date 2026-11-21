@@ -142,7 +142,7 @@ Credits work the same way with **Mark credits** and **Credits end here**. The in
 
 **Audio and subtitle language per library**
 
-Open **Settings** (the gear in the top bar) and use the **Audio** and **Subtitles** buttons next to each library to cycle through the options. The choice is saved per library. With the companion it is shared by all your devices.
+Open **Settings** (the gear in the side rail, or the bottom bar on a phone) and use the **Audio** and **Subtitles** buttons next to each library to cycle through the options. The choice is saved per library. With the companion it is shared by all your devices.
 
 ## Removing media
 

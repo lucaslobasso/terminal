@@ -1,6 +1,10 @@
 // Remote-control navigation. Anything with a `data-f` attribute can take focus; pressing an
 // arrow moves to the nearest such element in that direction, judged by position on screen.
-// No per-screen wiring is needed.
+// No per-screen wiring is needed. The shell nav (transit-ui <Nav>) sits outside every screen;
+// transit-ui focus-shell.ts makes it reachable from screen scopes marked data-f-base, enters it
+// on the current tab and returns to the content where focus left it.
+
+import { inReach, isBaseScope, rememberMainFocus, shellMove } from './transit/src/focus-shell'
 
 export type Dir = 'left' | 'right' | 'up' | 'down'
 
@@ -83,7 +87,20 @@ export function focused(): HTMLElement | null {
   const a = document.activeElement as HTMLElement | null
   if (!scope || !a || a === document.body) return null
   const holder = a.hasAttribute('data-f') ? a : (a.closest('[data-f]') as HTMLElement | null)
-  return holder && scope.contains(holder) ? holder : null
+  return holder && inReach(holder, scope, isBaseScope(scope)) ? holder : null
+}
+
+/**
+ * The left edge of the visible part of `row`: past the side rail when the row runs under it
+ * (Home and Detail bleed under the translucent rail), else the row's own edge.
+ */
+function visibleLeft(row: HTMLElement, r: DOMRect): number {
+  const nav = document.querySelector('[data-f-shell]') as HTMLElement | null
+  if (!nav || !nav.offsetWidth) return r.left
+  const n = nav.getBoundingClientRect()
+  // A side rail is taller than wide; the phone's bottom bar never covers a row's left edge.
+  if (n.height <= n.width || n.right <= r.left || row.contains(nav)) return r.left
+  return Math.max(r.left, n.right)
 }
 
 /** Scrolls the containers around `el` so it is fully on screen. */
@@ -93,7 +110,8 @@ function reveal(el: HTMLElement): void {
     const r = row.getBoundingClientRect()
     const e = el.getBoundingClientRect()
     const pad = r.width * 0.04
-    if (e.left < r.left + pad) row.scrollLeft += e.left - r.left - pad
+    const left = visibleLeft(row, r)
+    if (e.left < left + pad) row.scrollLeft += e.left - left - pad
     else if (e.right > r.right - pad) row.scrollLeft += e.right - r.right + pad
   }
   const page = el.closest('[data-vscroll]') as HTMLElement | null
@@ -107,9 +125,24 @@ function reveal(el: HTMLElement): void {
       page.scrollTop = 0
       return
     }
-    // Further down, keep the focused element around the middle, so the next row is in view.
-    const target = r.top + (r.height - e.height) * 0.45
-    if (Math.abs(e.top - target) > 4) page.scrollTop += e.top - target
+    // Further down, put the focused element about a third from the top, so the next row is in
+    // view. Blocks marked data-keep (the hero text) are never left half cut by the top edge:
+    // they stay whole when the focus still fits below them, else they scroll out completely.
+    const pageTop = e.top - r.top + page.scrollTop // the focus, in page coordinates
+    const margin = r.height * 0.03
+    let want = pageTop - r.height / 3
+    const keeps = page.querySelectorAll('[data-keep]')
+    for (let i = 0; i < keeps.length; i++) {
+      const k = keeps[i].getBoundingClientRect()
+      const kt = k.top - r.top + page.scrollTop
+      const kb = kt + k.height
+      if (want > kt && want < kb) {
+        const whole = Math.max(0, kt - margin)
+        want = pageTop + e.height - whole <= r.height - margin ? whole : kb
+      }
+    }
+    want = Math.max(0, want)
+    if (Math.abs(want - page.scrollTop) > 4) page.scrollTop = want
   }
 }
 
@@ -117,6 +150,7 @@ export function focusEl(el: HTMLElement | null): boolean {
   if (!el) return false
   el.focus()
   reveal(el)
+  rememberMainFocus(el)
   return true
 }
 
@@ -146,8 +180,6 @@ export function move(dir: Dir): boolean {
   if (!scope) return false
   const from = focused()
   if (!from) return focusFirst()
-  const list = focusables(scope).filter((el) => el !== from)
-  const i = pickNext(from.getBoundingClientRect(), list.map((el) => el.getBoundingClientRect()), dir)
-  if (i < 0) return false
-  return focusEl(list[i])
+  const next = shellMove(from, dir, scope, isBaseScope(scope), pickNext)
+  return next ? focusEl(next) : false
 }

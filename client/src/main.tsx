@@ -1,7 +1,24 @@
 import { render } from 'preact'
+// transit-ui first (fonts, tokens, the Terminal accent, shared components, shell nav), then the
+// app's own styles, which build on those tokens.
+import './ui/transit/src/fonts.css'
+import './ui/transit/src/tokens.css'
+import './ui/transit/src/accent.css'
+import './ui/transit/src/base.css'
+import './ui/transit/src/nav.css'
 import './ui/styles.css'
 import { App } from './ui/app'
+import { isTizen } from './platform'
 import { migrateLegacyKeys } from './store'
+import { installKeysMode } from './ui/transit/src/keys-mode'
+
+// The TV layout (always the rail, wider focus ring, root size by width) is keyed on html.tv,
+// so it has to be there before the first render. classList, so other classes survive.
+// Development: `?tv=1` previews the TV layout in a browser.
+if (isTizen || (import.meta.env.DEV && /[?&]tv=1/.test(window.location.search))) document.documentElement.classList.add('tv')
+
+// Focus rings only after keyboard / remote use on desktop (the TV keeps them; html.tv).
+installKeysMode()
 
 // Keys saved while the app was called Reel move to the new prefix before anything reads them.
 migrateLegacyKeys()

@@ -1,9 +1,10 @@
 // Run after `vite build --config vite.tizen.config.ts`.
 // Builds a clean dist-tizen/app/ (the folder `tizen package` signs) and checks the bundle
 // for APIs that do not exist in Chromium 63 (Tizen 5.0).
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { extractFonts } from '../../src/ui/transit/extract-fonts.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..', '..') // client/
@@ -104,10 +105,18 @@ for (const f of ['config.xml', 'index.html', 'icon.png']) {
   cpSync(src, join(appDir, f))
 }
 cpSync(jsSrc, join(appDir, 'app.js'))
-cpSync(cssSrc, join(appDir, 'app.css'))
+// Vite's library build inlines the transit-ui fonts into app.css; move the woff2 files back out
+// (extractFonts also fails on a url() that does not resolve inside the app folder).
+let fonts
+try {
+  fonts = extractFonts(readFileSync(cssSrc, 'utf8'), { outDir: appDir, woff2Only: true })
+} catch (e) {
+  fail(e.message)
+}
+writeFileSync(join(appDir, 'app.css'), fonts.css)
 
 const js = compatGuard('app.js', readFileSync(jsSrc, 'utf8'), JS_FORBIDDEN, null)
-const css = compatGuard('app.css', readFileSync(cssSrc, 'utf8'), CSS_FORBIDDEN, CSS_WARN_GAP)
+const css = compatGuard('app.css', fonts.css, CSS_FORBIDDEN, CSS_WARN_GAP)
 
 for (const w of css.warnings) console.warn(`WARNING ${w}`)
 const errors = [...js.errors, ...css.errors]
@@ -117,7 +126,12 @@ if (errors.length) {
   process.exit(1)
 }
 
-for (const f of ['app.js', 'app.css']) {
+for (const f of ['app.js', 'app.css', 'fonts']) {
+  if (f === 'fonts') {
+    const n = readdirSync(join(appDir, f)).filter((x) => x.endsWith('.woff2')).length
+    console.log(`fonts/: ${n} woff2 file(s)`)
+    continue
+  }
   const size = statSync(join(appDir, f)).size
   console.log(`${f}: ${size} bytes (${(size / 1024).toFixed(1)} KB)`)
 }

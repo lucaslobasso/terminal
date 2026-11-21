@@ -196,6 +196,8 @@ export interface MediaApi {
    * covers are dropped from `continueWatching` (see filterHidden in api/hidden.ts).
    */
   home(hidden?: HiddenEntry[]): Promise<HomeData>
+  /** The movie and TV libraries, for the navigation (also part of home()). */
+  libraries(): Promise<Library[]>
   libraryItems(libraryId: string, start: number, limit: number, sort: SortKey): Promise<Page<MediaItem>>
   item(id: string): Promise<MediaItem>
   seasons(seriesId: string): Promise<MediaItem[]>

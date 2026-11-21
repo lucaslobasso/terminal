@@ -6,7 +6,7 @@ import {
 } from './jellyfin-map'
 import { filterHidden } from './hidden'
 import type {
-  DeviceCaps, HiddenEntry, HomeData, ImageRef, MediaApi, MediaItem, Page, PlaybackPlan, PlaybackRequest,
+  DeviceCaps, HiddenEntry, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, PlaybackRequest,
   PlaybackState, Segment, SortKey, SubtitleTrack, UserSummary,
 } from './types'
 
@@ -196,6 +196,11 @@ export class JellyfinAdapter implements MediaApi {
     const p = ref.split('|')
     return this.s.serverUrl + '/Items/' + p[0] + '/Images/' + p[1]
       + '?fillWidth=' + Math.round(width) + '&quality=80&format=Webp&tag=' + p[2]
+  }
+
+  async libraries(): Promise<Library[]> {
+    const views = await this.get('/UserViews?' + this.uid)
+    return mapLibraries(views.Items || [])
   }
 
   async home(hidden?: HiddenEntry[]): Promise<HomeData> {

@@ -124,11 +124,21 @@ export function Detail(props: { active: boolean; id: string }) {
     return true
   }, props.active)
 
+  // Back on screen for touch and mouse (a remote has its Back key; hidden on the TV).
+  const backButton = <Button class="btn-icon detail-back" icon="chevron-left" label="Back" onClick={nav.back} />
+
   if (!data) {
     return (
-      <ScreenFrame active={props.active} class="ui">
+      <ScreenFrame active={props.active} class="ui detail" bleed>
         <div class="page" data-vscroll="">
-          {st.error ? <Message text={st.error.message} onRetry={st.reload} first /> : <Spinner />}
+          {backButton}
+          <div class="page-pad">
+            {st.error ? (
+              <Message error title="Can’t open this title" text={st.error.message} onRetry={st.reload} first>
+                <Button icon="chevron-left" onClick={nav.back}>Go back</Button>
+              </Message>
+            ) : <Spinner />}
+          </div>
         </div>
       </ScreenFrame>
     )
@@ -229,7 +239,7 @@ export function Detail(props: { active: boolean; id: string }) {
     <Button key="watched" icon={item.played ? 'undo' : 'check'} first={!buttons.length} onClick={toggleWatched} disabled={busy === 'watched'}>
       {item.played ? 'Unwatched' : 'Watched'}
     </Button>,
-    <Button key="more" class="btn-icon" icon="more" label="More actions" fk="more" onClick={() => {
+    <Button key="more" class="btn-icon" icon="more-horizontal" label="More actions" fk="more" onClick={() => {
       const req = actionsFor()
       if (req) openActions(req)
     }} />,
@@ -260,7 +270,8 @@ export function Detail(props: { active: boolean; id: string }) {
 
   const header = (
     <div class="detail-head">
-      <div class="detail-info">
+      {backButton}
+      <div class="detail-info" data-keep="">
         {item.logo
           ? <img class="logo-img" src={api.imageUrl(item.logo, IMAGE_WIDTH.logo)} alt={item.title} />
           : <h1 class="detail-title">{item.title}</h1>}
@@ -323,7 +334,7 @@ export function Detail(props: { active: boolean; id: string }) {
   )
 
   return (
-    <ScreenFrame active={props.active} class="ui detail">
+    <ScreenFrame active={props.active} class="ui detail" bleed>
       {backdrop}
       {isSeries ? (
         <VirtualGrid

@@ -9,7 +9,7 @@ import type { UserSummary } from '../../api/types'
 import { LANGUAGES, NO_PREFS, languageLabel } from '../../player/tracks'
 import type { TrackPrefs } from '../../player/tracks'
 import { ScreenFrame, VERSION, useApp } from '../app'
-import { Button, TopBar, errorText } from '../components'
+import { Button, Message, Spinner, errorText } from '../components'
 import { ensureFocus } from '../focus'
 
 const LANG_CODES = LANGUAGES.map((l) => l.code)
@@ -53,7 +53,11 @@ export function SettingsScreen(props: { active: boolean }) {
   const { api, extras, features, libraries, signOut, toast } = useApp()
   const [prefs, setPrefs] = useState<{ [id: string]: TrackPrefs }>({})
   const [settings, setSettings] = useState<ExtrasSettings>(DEFAULT_SETTINGS)
-  const [loaded, setLoaded] = useState(false)
+  // Playback and cleanup settings come from the server; until they are in, or when they
+  // failed, those panels show a spinner or an error with Retry instead of defaults.
+  const [status, setStatus] = useState<'loading' | 'ok' | 'error'>('loading')
+  const [loadError, setLoadError] = useState('')
+  const loaded = status !== 'loading'
   const [users, setUsers] = useState<UserSummary[]>([])
   const [pending, setPending] = useState<PendingRemoval[] | null>(null)
   const [log, setLog] = useState<RemovalLogEntry[] | null>(null)
@@ -62,10 +66,21 @@ export function SettingsScreen(props: { active: boolean }) {
   const admin = features.isAdmin
   const cleanup = extras.shared && features.autoRemove && admin
 
-  useEffect(() => {
-    extras.libraryPrefs().then(setPrefs, () => undefined)
-    extras.settings().then((s) => { setSettings(s); setLoaded(true) }, () => setLoaded(true))
-  }, [])
+  const load = () => {
+    setStatus('loading')
+    Promise.all([extras.libraryPrefs(), extras.settings()]).then(
+      (r) => {
+        setPrefs(r[0])
+        setSettings(r[1])
+        setStatus('ok')
+      },
+      (e) => {
+        setLoadError(errorText(e))
+        setStatus('error')
+      },
+    )
+  }
+  useEffect(load, [])
 
   useEffect(() => {
     if (!cleanup) return
@@ -117,12 +132,18 @@ export function SettingsScreen(props: { active: boolean }) {
 
   return (
     <ScreenFrame active={props.active} class="ui">
-      <TopBar current="settings" />
-      <div class="page under-topbar" data-vscroll="">
+      <div class="page" data-vscroll="">
         <div class="settings">
           <h1 class="page-title">Settings</h1>
 
-          <section class="panel">
+          {status === 'loading' ? <Spinner /> : null}
+          {status === 'error' ? (
+            <section class="panel">
+              <Message error title="Can’t load settings" text={loadError} onRetry={load} first />
+            </section>
+          ) : null}
+
+          {status === 'ok' ? <section class="panel">
             <h2 class="panel-title">Playback</h2>
             <p class="panel-text">
               Default audio and subtitle languages for each library. Picking a track in the player still wins for that show.
@@ -158,9 +179,9 @@ export function SettingsScreen(props: { active: boolean }) {
                 ))}
               </Setting>
             ) : null}
-          </section>
+          </section> : null}
 
-          <section class="panel">
+          {status === 'ok' ? <section class="panel">
             <h2 class="panel-title">Library cleanup</h2>
             <p class="panel-text">
               Removes movies and episodes some days after they were watched. Off until you turn it on.
@@ -182,7 +203,7 @@ export function SettingsScreen(props: { active: boolean }) {
                     class={'btn-sm' + (settings.autoRemoveEnabled ? ' is-on' : '')}
                     onClick={() => change({ autoRemoveEnabled: !settings.autoRemoveEnabled })}
                   >
-                    <span class="toggle-dot" />
+                    <span class={'toggle' + (settings.autoRemoveEnabled ? ' is-on' : '')}><span /></span>
                     {settings.autoRemoveEnabled ? 'On' : 'Off'}
                   </Button>
                 </Setting>
@@ -211,7 +232,7 @@ export function SettingsScreen(props: { active: boolean }) {
                     <div key={r.itemId} class="list-item">
                       <span class="list-main">
                         {r.title}
-                        {r.kept ? <span class="tag tag-success">Kept</span> : null}
+                        {r.kept ? <span class="badge badge-success">Kept</span> : null}
                       </span>
                       <span class="list-side">{r.kept ? 'skipped' : 'removes ' + shortDate(r.removeAt)}</span>
                     </div>
@@ -225,7 +246,7 @@ export function SettingsScreen(props: { active: boolean }) {
                     <div key={r.itemId + r.removedAt} class="list-item">
                       <span class="list-main">
                         {r.title}
-                        <span class="tag">{r.reason === 'auto' ? 'Auto' : 'By ' + r.by}</span>
+                        <span class="badge">{r.reason === 'auto' ? 'Auto' : 'By ' + r.by}</span>
                       </span>
                       <span class="list-side">{shortDate(r.removedAt)}</span>
                     </div>
@@ -233,12 +254,12 @@ export function SettingsScreen(props: { active: boolean }) {
                 </div>
               </div>
             )}
-          </section>
+          </section> : null}
 
           <section class="panel">
             <h2 class="panel-title">Account</h2>
             <Setting name={api.userName} hint={'Terminal ' + VERSION + (extras.shared ? ' · with the Terminal server' : ' · media server only')}>
-              <Button class="btn-sm" icon="user" first={!libraries.length} onClick={signOut}>Switch user / sign out</Button>
+              <Button class="btn-sm" icon="log-out" first={status !== 'ok' || !libraries.length} onClick={signOut}>Switch user / sign out</Button>
             </Setting>
           </section>
         </div>

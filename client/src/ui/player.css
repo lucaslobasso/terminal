@@ -1,6 +1,8 @@
-/* Player screen. Sized in rem (1rem = 16px on a 1920-wide screen). Written for Chromium 63:
-   no flex gap, inset, clamp/min/max, backdrop-filter or :focus-visible; only transform and
-   opacity are animated. */
+/* Player screen. Sized in rem (1rem = 16px on a 1920-wide screen). Colours, durations and
+   shadows come from the transit-ui tokens (and the Terminal ones in styles.css); the track
+   menu and the toast are base.css's .sheet and .toast. Written for Chromium 63: no flex gap,
+   inset, clamp/min/max, backdrop-filter or :focus-visible; only transform and opacity are
+   animated. */
 
 /* The TV draws AVPlay video on a layer behind the page, so nothing here may paint over it.
    html.tv-video (set only for AVPlay) makes the page itself see-through; see styles.css. */
@@ -36,7 +38,7 @@
 }
 
 /* Only the <video> gets a black backdrop; the AVPlay <object> must stay see-through. */
-video.video-surface { background: #000; object-fit: contain; }
+video.video-surface { background: var(--video-bg); object-fit: contain; }
 object.video-surface { background: transparent; }
 
 .player-hit {
@@ -66,7 +68,7 @@ object.video-surface { background: transparent; }
 }
 
 .subs-top { top: 4rem; }
-.subs-bottom { bottom: 5rem; transition: transform 150ms ease-out; }
+.subs-bottom { bottom: 5rem; transition: transform var(--dur-2) var(--ease-out); }
 
 /* Make room for the controls instead of hiding lines behind them. The compact bar sits as
    high as the full one (the hidden buttons keep their space), so both lift the same. */
@@ -75,17 +77,18 @@ object.video-surface { background: transparent; }
 .sub-cue {
   display: block;
   margin-top: 0.3rem;
-  color: #fff;
+  color: var(--sub-text);
+  font-family: var(--font-reading);
   font-size: 2.9rem;
   font-weight: 600;
   line-height: 1.3;
   white-space: pre-line;
   text-shadow:
-    0.14rem 0 0 #000,
-    -0.14rem 0 0 #000,
-    0 0.14rem 0 #000,
-    0 -0.14rem 0 #000,
-    0 0.2rem 0.6rem rgba(0, 0, 0, 0.8);
+    0.14rem 0 0 var(--sub-edge),
+    -0.14rem 0 0 var(--sub-edge),
+    0 0.14rem 0 var(--sub-edge),
+    0 -0.14rem 0 var(--sub-edge),
+    0 0.2rem 0.6rem rgba(var(--scrim-rgb), 0.8);
 }
 
 /* ---- on-screen controls --------------------------------------------------------------- */
@@ -100,7 +103,7 @@ object.video-surface { background: transparent; }
 }
 
 .osd-top, .osd-bottom, .osd-buttons {
-  transition: opacity 150ms ease-out;
+  transition: opacity var(--dur-2) var(--ease-out);
 }
 
 .osd-top {
@@ -109,7 +112,7 @@ object.video-surface { background: transparent; }
   right: 0;
   top: 0;
   padding: 3rem 4rem 7rem;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+  background: linear-gradient(to bottom, rgba(var(--scrim-rgb), 0.75), rgba(var(--scrim-rgb), 0));
 }
 
 .osd-bottom {
@@ -118,7 +121,7 @@ object.video-surface { background: transparent; }
   right: 0;
   bottom: 0;
   padding: 8rem 4rem 4.4rem;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
+  background: linear-gradient(to top, rgba(var(--scrim-rgb), 0.85), rgba(var(--scrim-rgb), 0));
 }
 
 .osd-full .osd-top, .osd-full .osd-bottom, .osd-compact .osd-bottom { pointer-events: auto; }
@@ -131,7 +134,8 @@ object.video-surface { background: transparent; }
 .osd-title {
   font-size: 2.4rem;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-tight);
 }
 
 .osd-subtitle {
@@ -144,11 +148,11 @@ object.video-surface { background: transparent; }
   display: inline-block;
   margin-left: 1.2rem;
   padding: 0.2rem 0.7rem;
-  border: 0.1rem solid rgba(255, 255, 255, 0.35);
-  border-radius: 0.4rem;
-  font-size: 1rem;
+  border: 0.1rem solid var(--glass-strong);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.05rem;
+  letter-spacing: var(--ls-wide);
   text-transform: uppercase;
   vertical-align: middle;
   color: var(--muted);
@@ -166,14 +170,14 @@ object.video-surface { background: transparent; }
 .seek-track {
   position: relative;
   height: 0.5rem;
-  border-radius: 0.25rem;
-  background: rgba(255, 255, 255, 0.22);
-  transition: transform 120ms ease-out;
+  border-radius: var(--r-pill);
+  background: rgba(var(--text-rgb), 0.22);
+  transition: transform var(--dur-1) var(--ease-out);
 }
 
 .seek:focus .seek-track {
   transform: scaleY(1.6);
-  box-shadow: 0 0 0 0.15rem var(--accent);
+  box-shadow: 0 0 0 0.15rem var(--focus);
 }
 
 .seek-fill {
@@ -182,7 +186,7 @@ object.video-surface { background: transparent; }
   top: 0;
   width: 100%;
   height: 100%;
-  border-radius: 0.25rem;
+  border-radius: var(--r-pill);
   background: var(--accent);
   transform-origin: 0 50%;
   transform: scaleX(0);
@@ -192,7 +196,7 @@ object.video-surface { background: transparent; }
   position: absolute;
   top: -0.25rem;
   bottom: -0.25rem;
-  border-radius: 0.2rem;
+  border-radius: var(--r-sm);
 }
 
 .seek-zone-intro { background: var(--zone-intro); }
@@ -204,7 +208,7 @@ object.video-surface { background: transparent; }
   bottom: -0.3rem;
   width: 0.2rem;
   margin-left: -0.1rem;
-  background: rgba(255, 255, 255, 0.75);
+  background: rgba(var(--text-rgb), 0.75);
 }
 
 .seek-thumb {
@@ -215,8 +219,8 @@ object.video-surface { background: transparent; }
   height: 1.3rem;
   margin: -0.65rem 0 0 -0.65rem;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0.4rem rgba(0, 0, 0, 0.6);
+  background: var(--text);
+  box-shadow: var(--shadow-1);
 }
 
 .osd-times {
@@ -226,7 +230,7 @@ object.video-surface { background: transparent; }
 }
 
 .osd-time {
-  font-size: 1.5rem;
+  font-size: var(--fs-lg);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -274,7 +278,7 @@ object.video-surface { background: transparent; }
   /* Dark glass: readable over bright video too (no backdrop-filter on Chromium 63). */
   background: rgba(var(--bg-rgb), 0.5);
   color: var(--text);
-  transition: transform 120ms ease-out;
+  transition: transform var(--dur-1) var(--ease-out);
 }
 .pbtn-face .icon { width: 2.3rem; height: 2.3rem; }
 
@@ -297,13 +301,15 @@ object.video-surface { background: transparent; }
 }
 .pbtn-pill .pbtn-face .icon { width: 2rem; height: 2rem; margin-right: 0.8rem; }
 .pbtn-text {
-  font-size: 1.5rem;
+  font-size: var(--fs-lg);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
 
-/* Visible from across the room: filled, ringed and slightly larger. */
+/* Visible from across the room: filled, ringed and slightly larger. The face draws the ring,
+   not the focus holder (base.css rings every [data-f]:focus). */
+.pbtn:focus, .skip-btn:focus, .seek:focus { box-shadow: none; }
 .pbtn:focus .pbtn-face {
   border-color: var(--accent);
   background: var(--accent);
@@ -329,7 +335,7 @@ object.video-surface { background: transparent; }
   bottom: -0.2rem;
   border: 0.2rem solid var(--accent);
   border-radius: 50%;
-  animation: mark-pulse 1.6s ease-out infinite;
+  animation: mark-pulse 1.6s var(--ease-out) infinite;
   pointer-events: none;
 }
 @keyframes mark-pulse {
@@ -347,7 +353,7 @@ object.video-surface { background: transparent; }
   text-align: center;
   opacity: 0;
   transform: translateY(-0.4rem);
-  transition: opacity 120ms ease-out, transform 120ms ease-out;
+  transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
   pointer-events: none;
 }
 .pbtn-cap-text {
@@ -358,7 +364,7 @@ object.video-surface { background: transparent; }
   color: var(--text);
   font-size: var(--fs-sm);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: var(--lh-tight);
   white-space: nowrap;
 }
 .pbtn:focus .pbtn-cap, .pbtn.is-on .pbtn-cap { opacity: 1; transform: translateY(0); }
@@ -375,7 +381,7 @@ object.video-surface { background: transparent; }
   position: absolute;
   right: 4rem;
   bottom: 6rem;
-  transition: transform 150ms ease-out;
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .osd-full .skip-btn, .osd-full .next-card,
@@ -391,7 +397,7 @@ object.video-surface { background: transparent; }
   border-radius: var(--r-pill);
   background: rgba(var(--bg-rgb), 0.82);
   color: var(--text);
-  font-size: 1.6rem;
+  font-size: var(--fs-lg);
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -413,93 +419,42 @@ object.video-surface { background: transparent; }
   border: 0.1rem solid var(--line);
   border-radius: var(--r-lg);
   background: rgba(var(--bg-rgb), 0.9);
+  box-shadow: var(--shadow-2);
 }
 
-.next-card-title { font-size: 1.9rem; font-weight: 700; }
-.next-card-name { margin: 0.4rem 0 1.4rem; font-size: 1.4rem; color: var(--muted); }
+.next-card-title { font-size: var(--fs-xl); font-weight: 700; letter-spacing: var(--ls-tight); }
+.next-card-name { margin: 0.4rem 0 1.4rem; font-size: var(--fs-md); color: var(--muted); }
 .next-card-btn { margin: 0 0 1rem; }
-.next-card-hint { font-size: 1.2rem; color: var(--muted); }
+.next-card-hint { font-size: var(--fs-sm); color: var(--muted); }
 
 /* ---- marking hint, toast -------------------------------------------------------------- */
 
-.mark-hint, .player-toast {
+.mark-hint {
   position: absolute;
   left: 50%;
+  top: 11rem;
   width: 60rem;
   margin-left: -30rem;
   padding: 1rem 1.6rem;
+  border: 0.12rem solid var(--accent);
   border-radius: var(--r-md);
   background: rgba(var(--bg-rgb), 0.88);
-  font-size: 1.4rem;
-  line-height: 1.4;
+  font-size: var(--fs-md);
+  line-height: var(--lh);
   text-align: center;
 }
-
-.mark-hint { top: 11rem; border: 0.12rem solid var(--accent); }
 .mark-hint-icon { width: 1.8rem; height: 1.8rem; margin: -0.2rem 0.8rem 0 0; color: var(--accent); }
-.player-toast { top: 3rem; font-weight: 600; }
+/* base.css .toast, moved to the top: the controls own the bottom of the screen. */
+.player-toast { top: var(--s6); bottom: auto; }
 
-/* ---- menus ---------------------------------------------------------------------------- */
+/* ---- menus: base.css .sheet with .list-item rows ---------------------------------------- */
 
-.player-menu {
-  position: absolute;
-  right: 4rem;
-  bottom: 18.5rem;
-  width: 32rem;
-  padding: 1.4rem 0 1rem;
-  border: 0.1rem solid var(--line);
-  border-radius: var(--r-lg);
-  background: rgba(var(--bg-rgb), 0.94);
-  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.6);
-}
-
-.player-menu-title {
-  display: flex;
-  align-items: center;
-  padding: 0 2rem 0.8rem;
-  font-size: 1.3rem;
-  font-weight: 700;
-  letter-spacing: 0.05rem;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.player-menu-title .icon { width: 1.8rem; height: 1.8rem; margin-right: 0.8rem; color: var(--text-2); }
-
-.player-menu-list {
-  max-height: 36rem;
-  overflow-y: auto;
-  padding: 0.4rem 1.2rem;
-}
-
-.player-menu-item {
-  position: relative;
-  margin: 0.3rem 0;
-  padding: 0.9rem 1.2rem 0.9rem 4rem;
-  border-radius: var(--r-md);
-  font-size: 1.5rem;
-  outline: none;
-  cursor: pointer;
-  transition: transform 120ms ease-out;
-}
-.player-menu-item.is-current { font-weight: 700; }
-
-.player-menu-check {
-  position: absolute;
-  left: 1.2rem;
-  top: 50%;
-  width: 1.8rem;
-  height: 1.8rem;
-  margin-top: -0.9rem;
-  color: var(--accent);
-}
-
-.player-menu-item:focus {
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: var(--ring);
-  transform: scale(1.03);
-}
-.player-menu-item:focus .player-menu-check { color: var(--on-accent); }
+.player-menu .sheet-title .icon { width: 1.8rem; height: 1.8rem; margin: -0.2rem 0.8rem 0 0; color: var(--text-2); }
+.player-menu-list { max-height: 36rem; }
+.player-menu-check { width: 1.8rem; height: 1.8rem; color: var(--accent); }
+.player-menu-check .icon { display: block; width: 100%; height: 100%; }
+.player-menu-item.is-current .list-title { color: var(--text); font-weight: 700; }
+.player-menu-item.is-current:focus .list-title { color: var(--on-accent); }
 
 /* ---- spinner, error ------------------------------------------------------------------- */
 
@@ -510,16 +465,11 @@ object.video-surface { background: transparent; }
   width: 5rem;
   height: 5rem;
   margin: -2.5rem 0 0 -2.5rem;
-  border: 0.45rem solid rgba(255, 255, 255, 0.25);
+  border: 0.45rem solid var(--glass-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: player-spin 0.9s linear infinite;
+  animation: t-spin 0.9s linear infinite;
   pointer-events: none;
-}
-
-@keyframes player-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
 }
 
 .player-error {
@@ -532,13 +482,14 @@ object.video-surface { background: transparent; }
   border: 0.1rem solid var(--line);
   border-radius: var(--r-lg);
   background: var(--surface-1);
+  box-shadow: var(--shadow-3);
   text-align: center;
   transform: translateY(-50%);
 }
 
 .player-error-icon { width: 4.2rem; height: 4.2rem; margin-bottom: 1.2rem; color: var(--danger); }
-.player-error-title { font-size: 2.2rem; font-weight: 700; }
-.player-error-msg { margin: 1rem 0 2rem; font-size: 1.5rem; color: var(--muted); }
+.player-error-title { font-size: var(--fs-xl); font-weight: 700; letter-spacing: var(--ls-tight); }
+.player-error-msg { margin: 1rem 0 2rem; font-size: var(--fs-md); color: var(--muted); }
 .player-error .pbtn { margin: 0 0.6rem 0.6rem; }
 
 /* ---- trailer screen ------------------------------------------------------------------- */
@@ -549,16 +500,16 @@ object.video-surface { background: transparent; }
   right: 0;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 250ms ease-out;
+  transition: opacity var(--dur-2) var(--ease-out);
 }
 .show-ui .trailer-top, .show-ui .trailer-bottom { opacity: 1; }
-.trailer-top { top: 0; padding: 3rem 4rem 7rem; background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0)); }
+.trailer-top { top: 0; padding: 3rem 4rem 7rem; background: linear-gradient(to bottom, rgba(var(--scrim-rgb), 0.75), rgba(var(--scrim-rgb), 0)); }
 .trailer-bottom {
   bottom: 0;
   display: flex;
   align-items: center;
   padding: 7rem 4rem 3rem;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
+  background: linear-gradient(to top, rgba(var(--scrim-rgb), 0.7), rgba(var(--scrim-rgb), 0));
 }
 .trailer-count {
   display: inline-block;
@@ -596,13 +547,13 @@ object.video-surface { background: transparent; }
   color: var(--text);
 }
 .key-cap .icon { width: 1.4rem; height: 1.4rem; }
-.key-cap-word { padding: 0 0.7rem; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04rem; text-transform: uppercase; }
+.key-cap-word { padding: 0 0.7rem; font-size: var(--fs-xs); font-weight: 700; letter-spacing: var(--ls-wide); text-transform: uppercase; }
 .key-hint-label { margin-left: 0.4rem; }
 .player-error .btn { margin: 0 0.6rem 0.6rem; }
 
 /* ---- phones --------------------------------------------------------------------------- */
 
-@media (max-width: 900px) {
+@media (max-width: 899.98px) {
   .osd-top, .trailer-top { padding: 1.5rem 1.6rem 4rem; }
   .trailer-bottom { padding: 4rem 1.6rem 1.5rem; }
   .osd-bottom { padding: 5rem 1.6rem 4rem; }
@@ -612,7 +563,26 @@ object.video-surface { background: transparent; }
   .osd-group-start .pbtn-face { width: 4.6rem; padding: 0; }
   .osd-group-start .pbtn-face .icon { margin: 0; }
   .key-hint { margin-right: 1.2rem; }
-  .skip-btn, .next-card, .player-menu { right: 1.6rem; }
-  .mark-hint, .player-toast, .player-error { left: 1.6rem; right: 1.6rem; width: auto; margin-left: 0; }
+  .skip-btn, .next-card { right: 1.6rem; }
+  .mark-hint, .player-error { left: 1.6rem; right: 1.6rem; width: auto; margin-left: 0; }
   .subs-top, .subs-bottom { left: 2rem; right: 2rem; }
+}
+
+/* Phones and tablets: the transport gets its own centred row above next-episode and the
+   tools, so the three groups never overlap or push the transport off centre. Everything that
+   lifts above the controls lifts further. */
+@media (max-width: 899.98px) {
+  .osd-buttons { flex-wrap: wrap; }
+  .osd-group-center { order: -1; flex: 1 1 100%; justify-content: center; margin-bottom: 1.6rem; }
+  .osd-group-start, .osd-group-end { flex: 1 1 auto; }
+  .pbtn-face { width: 4.2rem; height: 4.2rem; }
+  .pbtn-face .icon { width: 2rem; height: 2rem; }
+  .osd-group-start .pbtn-face { width: 4.2rem; }
+  .pbtn-pill .pbtn-face { height: 4.2rem; }
+  .pbtn-big .pbtn-face { width: 5.8rem; height: 5.8rem; }
+  .osd-full .subs-bottom, .osd-compact .subs-bottom { transform: translateY(-23rem); }
+  .osd-full .skip-btn, .osd-full .next-card,
+  .osd-compact .skip-btn, .osd-compact .next-card { transform: translateY(-22rem); }
+  .osd-full .skip-btn:focus, .osd-compact .skip-btn:focus { transform: translateY(-22rem) scale(1.06); }
+  .next-card { width: auto; left: 1.6rem; }
 }
