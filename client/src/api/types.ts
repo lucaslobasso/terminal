@@ -45,6 +45,8 @@ export interface MediaItem {
   rating?: number
   officialRating?: string
   genres?: string[]
+  /** Production countries, e.g. ['Japan'] (used to tell anime). */
+  countries?: string[]
   seriesId?: string
   seriesTitle?: string
   seasonId?: string
@@ -207,6 +209,11 @@ export interface MediaApi {
   /** The episode that follows the given one, or null. */
   episodeAfter(episode: MediaItem): Promise<MediaItem | null>
   search(query: string): Promise<MediaItem[]>
+  /**
+   * The library movie or show with these TMDB/TVDB ids (the title narrows the lookup), or null
+   * when it is not there (yet).
+   */
+  findByProviderIds(kind: 'movie' | 'series', ids: { tmdb?: number | null; tvdb?: number | null }, title: string): Promise<MediaItem | null>
   /** Items like this one. */
   similar(id: string, limit?: number): Promise<MediaItem[]>
   /** Trailers stored with the media (playable like any item). */

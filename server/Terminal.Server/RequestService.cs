@@ -10,13 +10,14 @@ public sealed record RequestOutcome(int Status, RequestResponse? Added, string M
 
 /// <summary>
 /// Adds movies (Radarr) and series (Sonarr) with saved defaults, and feeds the Search screen: Arr lookups and a
-/// TMDB trending list. Replaces a separate Seerr. Admin-only; the endpoints check that.
+/// TMDB trending list. Replaces a separate Seerr. Admin-only; the endpoints check that. Download progress, the detail
+/// page and cancelling live in RequestService.Detail.cs.
 /// </summary>
-public sealed class RequestService
+public sealed partial class RequestService
 {
     public const string TmdbBase = "https://api.themoviedb.org/3";
     private static readonly TimeSpan TrendingTtl = TimeSpan.FromHours(6);
-    private static readonly TimeSpan LibraryTtl = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan LibraryTtl = TimeSpan.FromSeconds(30);
     private const int MaxPerService = 20;
 
     private readonly UpstreamHttp _http;
@@ -26,11 +27,13 @@ public sealed class RequestService
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (DateTimeOffset At, List<TmdbItem> Items)> _trending = [];
     private readonly Dictionary<string, (DateTimeOffset At, List<ArrMedia> Items)> _library = [];
+    private readonly YtResolver? _yt;
 
-    public RequestService(UpstreamHttp http, TerminalOptions opts)
+    public RequestService(UpstreamHttp http, TerminalOptions opts, YtResolver yt)
     {
         _http = http;
         _tmdbKey = opts.TmdbApiKey;
+        if (opts.CanYouTube) _yt = yt;
         if (opts.Radarr is { } r) _radarr = new ArrApi(http.Api, r, "Radarr");
         if (opts.Sonarr is { } s) _sonarr = new ArrApi(http.Api, s, "Sonarr");
     }
@@ -49,15 +52,16 @@ public sealed class RequestService
         var q = Uri.EscapeDataString(term);
         var movies = _radarr?.GetAsync($"/api/v3/movie/lookup?term={q}", UpstreamJson.Default.ListArrMedia, ct);
         var series = _sonarr?.GetAsync($"/api/v3/series/lookup?term={q}", UpstreamJson.Default.ListArrMedia, ct);
-        var items = new List<DiscoverItem>();
+        var found = new List<(string Kind, ArrMedia Media, DiscoverItem Item)>();
         UpstreamException? failure = null;
         var ok = 0;
-        foreach (var (task, map) in new[] { (movies, (Func<ArrMedia, DiscoverItem>)DiscoverMap.FromRadarr), (series, DiscoverMap.FromSonarr) })
+        foreach (var (task, kind) in new[] { (movies, "movie"), (series, "series") })
         {
             if (task is null) continue;
             try
             {
-                items.AddRange((await task).Take(MaxPerService).Select(map));
+                found.AddRange((await task).Take(MaxPerService)
+                    .Select(m => (kind, m, kind == "movie" ? DiscoverMap.FromRadarr(m) : DiscoverMap.FromSonarr(m))));
                 ok++;
             }
             catch (UpstreamException e)
@@ -66,23 +70,39 @@ public sealed class RequestService
             }
         }
         if (ok == 0 && failure is not null) throw failure;
-        return items;
+        return await WithProgressAsync(found, ct);
     }
 
     // ---- Trending (TMDB) ----
 
+    /// <summary>Kind movie or series (this week's TMDB trending), or anime (popular Japanese animated series, as series items).</summary>
     public async Task<List<DiscoverItem>> TrendingAsync(string kind, CancellationToken ct)
     {
         var trending = await TmdbTrendingAsync(kind, ct);
-        var library = await LibraryAsync(kind, ct);
-        return trending.Take(MaxPerService).Select(t => DiscoverMap.FromTmdb(t, kind, library)).ToList();
+        var arrKind = kind == "movie" ? "movie" : "series";
+        var library = await LibraryAsync(arrKind, ct);
+        var found = new List<(string Kind, ArrMedia Media, DiscoverItem Item)>();
+        foreach (var t in trending.Take(MaxPerService))
+        {
+            var item = DiscoverMap.FromTmdb(t, arrKind, library);
+            if (kind == "anime") item = item with { Anime = true };
+            var match = t.Id > 0 ? library.FirstOrDefault(m => m.TmdbId == t.Id) : null;
+            found.Add((arrKind, match ?? new ArrMedia(), item));
+        }
+        return await WithProgressAsync(found, ct);
     }
 
     private async Task<List<TmdbItem>> TmdbTrendingAsync(string kind, CancellationToken ct)
     {
         lock (_lock)
             if (_trending.TryGetValue(kind, out var hit) && DateTimeOffset.UtcNow - hit.At < TrendingTtl) return hit.Items;
-        var page = await TmdbGetAsync(kind == "movie" ? "/trending/movie/week?page=1" : "/trending/tv/week?page=1", UpstreamJson.Default.TmdbPage, ct);
+        var path = kind switch
+        {
+            "movie" => "/trending/movie/week?page=1",
+            "anime" => "/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&page=1",
+            _ => "/trending/tv/week?page=1",
+        };
+        var page = await TmdbGetAsync(path, UpstreamJson.Default.TmdbPage, ct);
         lock (_lock) _trending[kind] = (DateTimeOffset.UtcNow, page.Results);
         return page.Results;
     }
@@ -115,7 +135,11 @@ public sealed class RequestService
 
     private void InvalidateLibrary(string kind)
     {
-        lock (_lock) _library.Remove(kind);
+        lock (_lock)
+        {
+            _library.Remove(kind);
+            _queues.Remove(kind);
+        }
     }
 
     // ---- Options and defaults ----

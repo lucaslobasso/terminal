@@ -1,9 +1,65 @@
-// Pure rules for the "Add to library" cards: what a card says and what pressing it does.
+// Pure rules for the "Add to library" cards and the discover detail page: badge text, progress
+// wording, sizes, and matching a TMDB/TVDB title against library items by their provider ids.
 
-import type { DiscoverItem, DiscoverState } from '../api/companion'
+import type { DiscoverItem, DiscoverState, Progress } from '../api/companion'
+import { matchesIds, pickByIds } from '../api/provider-match'
+import type { MediaItem } from '../api/types'
 
-export function badgeLabel(state: DiscoverState): string {
-  return state === 'available' ? 'In library' : state === 'downloading' ? 'Downloading' : 'Add'
+export { matchesIds, pickByIds }
+
+/** Badge text. `progress` shortens "Downloading" to "42%", "Queued" and so on. */
+export function badgeLabel(state: DiscoverState, progress?: Progress | null): string {
+  if (state === 'available') return 'In library'
+  if (state === 'downloading') return progress ? progressShort(progress) : 'Downloading'
+  return 'Add'
+}
+
+/** Short badge form of a download's progress. */
+export function progressShort(p: Progress): string {
+  switch (p.status) {
+    case 'searching': return 'Searching'
+    case 'waiting': return 'Waiting'
+    case 'queued': return 'Queued'
+    case 'importing': return 'Importing'
+    case 'stalled': return 'Stalled'
+    case 'failed': return 'Failed'
+    default: return p.percent != null ? Math.round(p.percent) + '%' : 'Downloading'
+  }
+}
+
+/** One sentence for the progress panel; the server's own message wins. */
+export function progressMessage(p: Progress): string {
+  if (p.message) return p.message
+  switch (p.status) {
+    case 'searching': return 'Searching for a release'
+    case 'waiting': return 'Waiting for a release to appear'
+    case 'queued': return 'In the download queue'
+    case 'importing': return 'Download finished, importing'
+    case 'stalled': return 'Download stalled'
+    case 'failed': return 'Download failed'
+    default: return p.percent != null ? 'Downloading, ' + Math.round(p.percent) + '%' : 'Downloading'
+  }
+}
+
+/** "45 s left", "12 min left", "2 h 5 min left"; '' when unknown. */
+export function etaText(seconds: number | null | undefined): string {
+  if (seconds == null || !isFinite(seconds) || seconds < 0) return ''
+  if (seconds < 60) return Math.max(1, Math.round(seconds)) + ' s left'
+  const mins = Math.round(seconds / 60)
+  if (mins < 60) return mins + ' min left'
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return h + ' h' + (m ? ' ' + m + ' min' : '') + ' left'
+}
+
+/** "850 MB", "1.4 GB"; '' when unknown. */
+export function bytesText(n: number | null | undefined): string {
+  if (n == null || !isFinite(n) || n < 0) return ''
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = n
+  let i = 0
+  while (v >= 1000 && i < units.length - 1) { v /= 1000; i++ }
+  return (i >= 3 || (i > 0 && v < 10) ? v.toFixed(1) : String(Math.round(v))) + ' ' + units[i]
 }
 
 /** Stable key for a card (the same title can exist as a movie and a show). */
@@ -11,17 +67,13 @@ export function discoverKey(item: DiscoverItem): string {
   return item.kind + ':' + (item.tmdbId != null ? 't' + item.tmdbId : item.tvdbId != null ? 'v' + item.tvdbId : item.title)
 }
 
-export type PressOutcome =
-  | { action: 'request' }
-  | { action: 'toast'; text: string }
-  | { action: 'ignore' }
+export function matchesDiscover(item: MediaItem, d: DiscoverItem): boolean {
+  return matchesIds(item, d.kind, { tmdb: d.tmdbId, tvdb: d.tvdbId })
+}
 
-/** Pressing a card adds it once; everything else only says why nothing happened. */
-export function onPress(state: DiscoverState, inFlight: boolean): PressOutcome {
-  if (inFlight) return { action: 'ignore' }
-  if (state === 'available') return { action: 'toast', text: 'Already in your library' }
-  if (state === 'downloading') return { action: 'toast', text: 'Already downloading' }
-  return { action: 'request' }
+/** What pressing a card does: open the library page, or the discover detail page. */
+export function openTarget(state: DiscoverState): 'library' | 'discover' {
+  return state === 'available' ? 'library' : 'discover'
 }
 
 /** The state shown while a request is out: optimistic downloading, reverted on failure. */

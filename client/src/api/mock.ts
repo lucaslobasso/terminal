@@ -9,9 +9,11 @@ import type {
   Segment, SortKey, UserSummary,
 } from './types'
 import { filterHidden } from './hidden'
+import { pickByIds } from './provider-match'
 import {
   DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
+  type CancelResult, type DiscoverDetail, type Progress,
 } from './companion'
 import type { TrailerQuality } from './youtube'
 import type { ItemMarks, SkipData } from '../player/skip'
@@ -178,6 +180,7 @@ function build(): Store {
       tagline: i % 2 === 0 ? 'Some maps lead home. This one leads further.' : undefined,
       studios: ['Northlight Pictures'],
     }
+    if (i === 3) it.genres = ['Animation', 'Anime']
     if (i === 1 || i === 6) { it.positionMs = it.durationMs! * 0.42; it.progress = 0.42; it.lastPlayedAt = iso(1 + i) }
     if (i % 5 === 2) { it.played = true; it.lastPlayedAt = iso(10 + i) }
     s.items[id] = it
@@ -190,7 +193,7 @@ function build(): Store {
     const lib = i >= 6 ? 'lib-anime' : 'lib-shows'
     const series: MediaItem = {
       id, kind: 'series', title, year: 2005 + (h % 20), overview: OVERVIEW, rating: 6 + (h % 35) / 10,
-      officialRating: 'TV-14', genres: [GENRES[h % GENRES.length], 'Drama'],
+      officialRating: 'TV-14', genres: lib === 'lib-anime' ? ['Animation', 'Anime'] : [GENRES[h % GENRES.length], 'Drama'],
       poster: posterArt(title, title), backdrop: backdropArt(title), thumb: backdropArt(title + 't'),
       logo: i % 2 === 0 ? logoArt(title) : undefined, tagline: i === 0 ? 'The end was only the beginning.' : undefined,
       unplayedCount: 0,
@@ -339,10 +342,22 @@ export class MockApi implements MediaApi {
     return delay(i >= 0 && i + 1 < ids.length ? copy(this.s.items[ids[i + 1]]) : null)
   }
 
+  /** Library items that are also "available" discover fixtures carry their ids. */
+  private withIds(it: MediaItem): MediaItem {
+    const c = copy(it)
+    const d = MOCK_DISCOVER.filter((x) => x.state === 'available' && x.title === it.title && x.kind === it.kind)[0]
+    if (d) c.providerIds = { tmdb: String(d.tmdbId), tvdb: d.tvdbId != null ? String(d.tvdbId) : '' }
+    return c
+  }
+
   async search(query: string): Promise<MediaItem[]> {
     const q = query.toLowerCase()
     const all = Object.keys(this.s.items).map((k) => this.s.items[k])
-    return delay(all.filter((it) => (it.kind === 'movie' || it.kind === 'series') && it.title.toLowerCase().indexOf(q) >= 0).map(copy))
+    return delay(all.filter((it) => (it.kind === 'movie' || it.kind === 'series') && it.title.toLowerCase().indexOf(q) >= 0).map((it) => this.withIds(it)))
+  }
+
+  async findByProviderIds(kind: 'movie' | 'series', ids: { tmdb?: number | null; tvdb?: number | null }, title: string): Promise<MediaItem | null> {
+    return pickByIds(await this.search(title), kind, ids)
   }
 
   async similar(id: string, limit = 16): Promise<MediaItem[]> {
@@ -425,16 +440,66 @@ const MOCK_SUBS = [
   { index: 4, language: 'spa', label: 'Spanish', codec: 'srt', isText: true, isAss: false, isForced: false, isDefault: false },
 ]
 
+const MOCK_ANIME = ['Signal Fire', 'Paper Town', 'Ember Court', 'Night Ferry', 'Kitsune Line', 'Moonlit Courier']
+
 const MOCK_DISCOVER: DiscoverItem[] = ([
   ['movie', 'Paper Satellites 2', 2026, 'none'], ['movie', 'Glass Harbor', 2025, 'none'], ['movie', 'Northbound', 2024, 'available'],
   ['movie', 'The Last Lighthouse', 2026, 'downloading'], ['movie', 'Salt Road', 2023, 'none'], ['movie', 'Midnight Orchard', 2025, 'none'],
   ['series', 'The Cold Archive', 2025, 'available'], ['series', 'Tidewater Nights', 2026, 'none'], ['series', 'Ember Court', 2024, 'downloading'],
   ['series', 'Signal Fire', 2026, 'none'], ['series', 'Paper Town', 2022, 'none'],
+  ['movie', 'Quiet Frequency', 2026, 'downloading'], ['series', 'Stonebridge', 2025, 'downloading'], ['movie', 'Night Ferry', 2024, 'downloading'],
+  ['series', 'Harbor Watch', 2026, 'downloading'], ['movie', 'Cold Storage', 2025, 'downloading'],
+  ['series', 'Kitsune Line', 2026, 'none'], ['movie', 'Moonlit Courier', 2025, 'none'],
 ] as [string, string, number, string][]).map((r, i) => ({
-  kind: r[0] as 'movie' | 'series', title: r[1], year: r[2], overview: null,
-  posterUrl: i % 4 === 3 ? null : posterArt(r[1], r[1]), tmdbId: 1000 + i, tvdbId: r[0] === 'series' ? 2000 + i : null,
-  state: r[3] as DiscoverItem['state'],
+  kind: r[0] as 'movie' | 'series', title: r[1], year: r[2],
+  overview: 'A quiet harbor town hides a signal that was never meant to be answered. When a local engineer decodes it, the whole coast starts to listen.',
+  posterUrl: i === 3 ? null : posterArt(r[1], r[1]), tmdbId: 1000 + i, tvdbId: r[0] === 'series' ? 2000 + i : null,
+  state: r[3] as DiscoverItem['state'], progress: null, anime: MOCK_ANIME.indexOf(r[1]) >= 0,
 }))
+
+/** Starting progress of the mock downloads, by title (the rest start by searching). */
+const MOCK_START: { [title: string]: Partial<Progress> } = {
+  'The Last Lighthouse': { status: 'downloading', percent: 42 },
+  'Ember Court': { status: 'searching', message: 'Searching for a release' },
+  'Quiet Frequency': { status: 'queued' },
+  'Stonebridge': { status: 'downloading', percent: 18, episodes: 8 },
+  'Night Ferry': { status: 'importing', percent: 100 },
+  'Harbor Watch': { status: 'stalled', percent: 63, message: 'No seeders, waiting' },
+  'Cold Storage': { status: 'waiting', message: 'Waiting for a release to appear' },
+}
+
+function startProgress(title: string, kind: string): Progress {
+  const o = MOCK_START[title] || { status: 'searching' }
+  const p = Object.assign({ status: 'searching', percent: null, etaSeconds: null, sizeBytes: kind === 'movie' ? 4.2e9 : 18e9,
+    leftBytes: null, message: null, episodes: null }, o) as Progress
+  if (p.percent != null) {
+    p.leftBytes = Math.round((p.sizeBytes as number) * (100 - p.percent) / 100)
+    p.etaSeconds = p.status === 'downloading' ? Math.round((100 - p.percent) * 22) : null
+  }
+  return p
+}
+
+/** One poll later: searching, then queued, then the percent climbs until it imports. */
+function advance(p: Progress): Progress {
+  const n = Object.assign({}, p)
+  if (n.status === 'searching') { n.status = 'queued'; n.message = null }
+  else if (n.status === 'queued') { n.status = 'downloading'; n.percent = 3 }
+  else if (n.status === 'downloading') {
+    n.percent = Math.min(100, (n.percent || 0) + 7)
+    if (n.percent >= 100) { n.status = 'importing'; n.etaSeconds = null; n.leftBytes = 0 }
+  }
+  if (n.status === 'downloading' && n.percent != null) {
+    const size = n.sizeBytes || 4.2e9
+    n.leftBytes = Math.round(size * (100 - n.percent) / 100)
+    n.etaSeconds = Math.round((100 - n.percent) * 22)
+  }
+  return n
+}
+
+const MOCK_CAST = [
+  ['Maren Voss', 'Dr. Ilse Hartmann'], ['Teodor Brandt', 'Captain Aldous'], ['Imogen Park', 'Nell'],
+  ['Rafael Okoye', 'Deputy Sol'], ['Liesel Aaltonen', null], ['Jun Matsuda', 'The Keeper'],
+] as [string, string | null][]
 
 /** Companion features, all switched on, kept in memory. Deleting only pretends. */
 export class MockExtras implements Extras {
@@ -511,20 +576,70 @@ export class MockExtras implements Extras {
       { youtubeId: 'ddddddddddd', title: 'Season recap in 5 minutes', channel: 'Another Channel', durationSec: 301 },
     ])
   }
-  private discover: DiscoverItem[] = MOCK_DISCOVER.map((d) => Object.assign({}, d))
+  private discover: DiscoverItem[] = MOCK_DISCOVER.map((d) => Object.assign({}, d, {
+    progress: d.state === 'downloading' ? startProgress(d.title, d.kind) : null,
+  }))
+  private find(item: DiscoverItem): DiscoverItem {
+    const d = this.discover.filter((x) => x.kind === item.kind && x.tmdbId === item.tmdbId)[0]
+    if (!d) throw new CompanionError(404, 'Not found on the Terminal server')
+    return d
+  }
+  private view(d: DiscoverItem): DiscoverItem {
+    return Object.assign({}, d, { progress: d.progress ? Object.assign({}, d.progress) : null })
+  }
+  /** Moves every running download one step (one poll). */
+  private tick(): void {
+    for (const d of this.discover) if (d.state === 'downloading' && d.progress) d.progress = advance(d.progress)
+  }
   async discoverSearch(q: string): Promise<DiscoverItem[]> {
     const n = q.toLowerCase()
-    return delay(this.discover.filter((d) => d.title.toLowerCase().indexOf(n) >= 0).map((d) => Object.assign({}, d)), 250)
+    return delay(this.discover.filter((d) => d.title.toLowerCase().indexOf(n) >= 0).map((d) => this.view(d)), 250)
   }
-  async trending(kind: 'movie' | 'series'): Promise<DiscoverItem[]> {
-    return delay(this.discover.filter((d) => d.kind === kind).map((d) => Object.assign({}, d)), 200)
+  async trending(kind: 'movie' | 'series' | 'anime'): Promise<DiscoverItem[]> {
+    return delay(this.discover.filter((d) => (kind === 'anime' ? d.anime : d.kind === kind)).map((d) => this.view(d)), 200)
   }
   async request(item: DiscoverItem): Promise<RequestResult> {
-    const d = this.discover.filter((x) => x.kind === item.kind && x.tmdbId === item.tmdbId)[0]
-    if (!d) throw new Error('Not found')
+    const d = this.find(item)
     if (d.state !== 'none') throw new CompanionError(409, d.title + ' is already added')
     d.state = 'downloading'
+    d.progress = Object.assign(startProgress(d.title, d.kind), { status: 'searching', percent: null, etaSeconds: null, leftBytes: null, message: 'Searching for a release' } as Partial<Progress>)
     return delay({ title: d.title, state: 'downloading', message: 'Added ' + d.title + ' and searching for a release' } as RequestResult, 500)
+  }
+  async downloads(): Promise<DiscoverItem[]> {
+    this.tick()
+    return delay(this.discover.filter((d) => d.state === 'downloading').reverse().map((d) => this.view(d)), 150)
+  }
+  async discoverDetail(item: DiscoverItem): Promise<DiscoverDetail> {
+    const d = this.find(item)
+    if (d.state === 'downloading') this.tick()
+    const odd = (d.tmdbId || 0) % 2 === 1
+    const detail: DiscoverDetail = Object.assign(this.view(d), {
+      anime: d.anime,
+      backdropUrl: odd ? null : backdropArt(d.title),
+      genres: ['Drama', 'Mystery', 'Sci-Fi'],
+      runtimeMinutes: d.kind === 'movie' ? 118 : 52,
+      rating: 7.4, certification: d.kind === 'movie' ? 'PG-13' : 'TV-14',
+      network: d.kind === 'series' ? 'Northlight' : null, studio: d.kind === 'movie' ? 'Foghorn Pictures' : null,
+      seasonCount: d.kind === 'series' ? 3 : null, status: d.kind === 'series' ? 'Continuing' : 'Released',
+      releaseDate: (d.year || 2025) + '-03-14',
+      cast: MOCK_CAST.map((c) => ({ name: c[0], character: c[1], photoUrl: null })),
+      trailers: [{ name: 'Official Trailer', youtubeId: 'aaaaaaaaaaa' }, { name: 'Teaser', youtubeId: 'bbbbbbbbbbb' }],
+    })
+    return delay(detail, 250)
+  }
+  async discoverRecaps(): Promise<Recap[]> {
+    return this.recaps()
+  }
+  async cancelRequest(item: DiscoverItem): Promise<CancelResult> {
+    const d = this.find(item)
+    // "Has files": cancelling would leave them behind, so the server refuses.
+    if (d.title === 'Stonebridge') {
+      throw new CompanionError(409, 'Stonebridge already has files. Delete it from the library instead.')
+    }
+    if (d.state !== 'downloading') throw new CompanionError(409, d.title + ' is not downloading')
+    d.state = 'none'
+    d.progress = null
+    return delay({ title: d.title, message: 'Cancelled ' + d.title }, 400)
   }
   async requestOptions(): Promise<RequestOptions> {
     return delay({

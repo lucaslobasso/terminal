@@ -62,6 +62,7 @@ export function mapItem(d: Dto): MediaItem {
   if (d.CommunityRating) item.rating = d.CommunityRating
   if (d.OfficialRating) item.officialRating = d.OfficialRating
   if (d.Genres && d.Genres.length) item.genres = d.Genres
+  if (d.ProductionLocations && d.ProductionLocations.length) item.countries = d.ProductionLocations
 
   const parentBackdrop = img(d.ParentBackdropItemId, 'Backdrop', first(d.ParentBackdropImageTags))
   const ownBackdrop = img(d.Id, 'Backdrop', first(d.BackdropImageTags))

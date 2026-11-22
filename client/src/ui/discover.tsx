@@ -1,67 +1,131 @@
-// "Add to library" cards and rows (Search): a poster from TMDB with a state badge. Pressing a
-// card adds it to Radarr/Sonarr at once, with the defaults saved in Settings.
+// "Add to library" cards and rows (Search): a poster from TMDB with a state badge, and the
+// hooks that add, cancel and open them. Pressing a card opens the detail page (the library's
+// own page when it is already there); the long-press menu adds or cancels in one step.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { DiscoverItem, DiscoverState } from '../api/companion'
-import { useApp } from './app'
-import { Row, errorText } from './components'
-import { badgeLabel, discoverKey, onPress, shownState } from './discover-state'
+import type { DiscoverItem, DiscoverState, Progress } from '../api/companion'
+import { useApp, useKeys } from './app'
+import { Button, Row, errorText, useMenuEvent } from './components'
+import { badgeLabel, discoverKey, openTarget, shownState } from './discover-state'
+import { focusEl, focusFirst, popScope, pushScope } from './focus'
+import { Icon } from './transit/src/Icon'
+import type { IconName } from './transit/src/Icon'
 
 function stateClass(state: DiscoverState): string {
   return state === 'available' ? 'badge-success' : state === 'downloading' ? 'badge-accent' : 'badge-scrim'
 }
 
-export function DiscoverCard(props: { item: DiscoverItem; state: DiscoverState; onSelect: (item: DiscoverItem) => void; first?: boolean }) {
-  const { item, state } = props
+function stateIcon(state: DiscoverState): IconName | null {
+  return state === 'available' ? 'check' : state === 'none' ? 'plus' : null
+}
+
+export function DiscoverCard(props: {
+  item: DiscoverItem
+  state: DiscoverState
+  progress: Progress | null
+  onSelect: (item: DiscoverItem) => void
+  onMenu?: (item: DiscoverItem) => void
+  first?: boolean
+}) {
+  const { item, state, progress } = props
   const [bad, setBad] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const onMenu = props.onMenu
+  useMenuEvent(ref, onMenu ? () => onMenu(item) : undefined)
   const src = item.posterUrl && !bad ? item.posterUrl : ''
+  const icon = stateIcon(state)
+  const percent = state === 'downloading' && progress && progress.percent != null ? Math.max(0, Math.min(100, progress.percent)) : null
   return (
-    <div class="card card-poster" data-f="" data-f-first={props.first ? '' : undefined} tabIndex={-1} onClick={() => props.onSelect(item)}>
+    <div
+      ref={ref}
+      class="card card-poster"
+      data-f=""
+      data-f-first={props.first ? '' : undefined}
+      data-menu={onMenu ? '' : undefined}
+      tabIndex={-1}
+      onClick={() => props.onSelect(item)}
+    >
       <div class="card-inner">
         <div class="card-box card-box-poster">
           {src
             ? <img class="card-img" src={src} alt="" onError={() => setBad(true)} />
             : <div class="card-fallback">{item.title}</div>}
-          <div class={'card-badge badge ' + stateClass(state)}>{badgeLabel(state)}</div>
+          {percent != null ? <div class="card-shade" /> : null}
+          <div class={'card-badge badge ' + stateClass(state)}>
+            {icon ? <Icon name={icon} /> : null}
+            {badgeLabel(state, progress)}
+          </div>
+          {percent != null ? <div class="card-progress progress"><div class="progress-fill" style={{ width: percent + '%' }} /></div> : null}
         </div>
         <div class="card-meta">
           <div class="card-title">{item.title}</div>
-          <div class="card-sub">{(item.kind === 'series' ? 'Show' : 'Movie') + (item.year ? ' · ' + item.year : '')}</div>
+          <div class="card-sub">{(item.kind === 'series' ? (item.anime ? 'Anime' : 'Show') : 'Movie') + (item.year ? ' · ' + item.year : '')}</div>
         </div>
       </div>
     </div>
   )
 }
 
-/** Card state with optimistic adds. `resetKey` forgets local changes when the list changes. */
-export function useAdd(resetKey: string) {
+interface Override {
+  state: DiscoverState
+  progress: Progress | null
+}
+
+const SEARCHING: Progress = {
+  status: 'searching', percent: null, etaSeconds: null, sizeBytes: null, leftBytes: null, message: null, episodes: null,
+}
+
+/**
+ * Card state with optimistic adds and cancels. `resetKey` forgets local changes when the list
+ * changes; `live` is the freshest list of running downloads (Search polls it), which wins over
+ * what a card was loaded with.
+ */
+export function useAdd(resetKey: string, live: DiscoverItem[] = []) {
   const { extras, toast } = useApp()
-  const [over, setOver] = useState<{ [key: string]: DiscoverState }>({})
+  const [over, setOver] = useState<{ [key: string]: Override }>({})
   const flight = useRef<{ [key: string]: boolean }>({})
   useEffect(() => { setOver({}) }, [resetKey])
 
-  const set = (key: string, s: DiscoverState | undefined) => setOver((o) => {
-    const n = Object.assign({}, o)
-    if (s === undefined) delete n[key]
-    else n[key] = s
+  const set = (key: string, o: Override | undefined) => setOver((m) => {
+    const n = Object.assign({}, m)
+    if (o === undefined) delete n[key]
+    else n[key] = o
     return n
   })
 
-  const stateOf = (item: DiscoverItem) => shownState(item.state, over[discoverKey(item)])
+  const liveBy: { [key: string]: DiscoverItem } = {}
+  for (const l of live) liveBy[discoverKey(l)] = l
 
-  const press = (item: DiscoverItem) => {
+  const stateOf = (item: DiscoverItem): DiscoverState => {
     const key = discoverKey(item)
-    const out = onPress(stateOf(item), !!flight.current[key])
-    if (out.action === 'toast') toast(out.text)
-    if (out.action !== 'request') return
+    const o = over[key]
+    if (o) return shownState(item.state, o.state)
+    return liveBy[key] ? 'downloading' : item.state
+  }
+
+  const progressOf = (item: DiscoverItem): Progress | null => {
+    const key = discoverKey(item)
+    const o = over[key]
+    if (o && o.state !== 'downloading') return null
+    if (liveBy[key]) return liveBy[key].progress
+    return o ? o.progress : item.progress
+  }
+
+  const add = (item: DiscoverItem, done?: (state: DiscoverState) => void) => {
+    const key = discoverKey(item)
+    if (flight.current[key]) return
+    const state = stateOf(item)
+    if (state === 'available') { toast('Already in your library'); return }
+    if (state === 'downloading') { toast('Already downloading'); return }
     flight.current[key] = true
     const before = over[key]
-    set(key, 'downloading')
+    set(key, { state: 'downloading', progress: SEARCHING })
     extras.request(item).then(
       (r) => {
         flight.current[key] = false
-        set(key, r.state)
+        set(key, { state: r.state, progress: r.state === 'downloading' ? SEARCHING : null })
         toast(r.message || 'Added ' + r.title)
+        if (done) done(r.state)
       },
       (e) => {
         flight.current[key] = false
@@ -70,20 +134,158 @@ export function useAdd(resetKey: string) {
       },
     )
   }
-  return { stateOf, press }
+
+  const cancel = (item: DiscoverItem, done?: () => void) => {
+    const key = discoverKey(item)
+    if (flight.current[key]) return
+    flight.current[key] = true
+    extras.cancelRequest(item).then(
+      (r) => {
+        flight.current[key] = false
+        set(key, { state: 'none', progress: null })
+        toast(r.message || 'Cancelled ' + r.title)
+        if (done) done()
+      },
+      (e) => {
+        flight.current[key] = false
+        toast(errorText(e))
+      },
+    )
+  }
+
+  return { stateOf, progressOf, add, cancel }
+}
+
+/** The item as a card currently shows it, for pages opened from it. */
+export function shown(item: DiscoverItem, state: DiscoverState, progress: Progress | null): DiscoverItem {
+  return Object.assign({}, item, { state, progress: state === 'downloading' ? progress : null })
+}
+
+/**
+ * Opens a card: the library page for a title that is in the library (found by its ids; when
+ * the media server has not scanned it yet, the discover page), else the discover page.
+ */
+export function useOpenDiscover() {
+  const { api, nav } = useApp()
+  return (item: DiscoverItem) => {
+    const page = () => nav.push({ name: 'discover', item })
+    if (openTarget(item.state) !== 'library') { page(); return }
+    api.findByProviderIds(item.kind, { tmdb: item.tmdbId, tvdb: item.tvdbId }, item.title).then(
+      (m) => { if (m) nav.open(m); else page() },
+      page,
+    )
+  }
+}
+
+export interface DiscoverMenuRequest {
+  item: DiscoverItem
+  state: DiscoverState
+  onAdd: () => void
+  onCancel: () => void
+  onOpen: () => void
+}
+
+/** The long-press menu of a card: add or cancel in one step, or open its page. */
+export function DiscoverSheet(props: { req: DiscoverMenuRequest; onClose: () => void }) {
+  const { req } = props
+  const layer = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null)
+  const [confirm, setConfirm] = useState(false)
+
+  useEffect(() => {
+    const el = layer.current
+    if (!el) return
+    pushScope(el)
+    focusFirst()
+    return () => {
+      popScope(el)
+      const o = opener.current
+      if (!(o && document.body.contains(o) && o.offsetWidth > 0 && focusEl(o))) focusFirst()
+    }
+  }, [])
+  useEffect(() => { focusFirst() }, [confirm])
+
+  useKeys((a) => {
+    if (a !== 'back' && a !== 'menu') return false
+    if (confirm) setConfirm(false)
+    else props.onClose()
+    return true
+  }, true)
+
+  const entries: { key: string; icon: IconName; label: string; run: () => void; danger?: boolean }[] = []
+  if (req.state === 'none') entries.push({ key: 'add', icon: 'plus', label: 'Add to library', run: () => { props.onClose(); req.onAdd() } })
+  if (req.state === 'downloading') entries.push({ key: 'cancel', icon: 'close', label: 'Cancel download', danger: true, run: () => setConfirm(true) })
+  entries.push({
+    key: 'open', icon: req.state === 'available' ? 'play' : 'info',
+    label: req.state === 'available' ? 'Open in library' : 'Details', run: () => { props.onClose(); req.onOpen() },
+  })
+
+  if (confirm) {
+    return (
+      <div class="sheet-layer" ref={layer}>
+        <div class="sheet-backdrop dialog-backdrop" />
+        <div class="dialog dialog-danger" role="alertdialog">
+          <h2 class="dialog-title">Cancel “{req.item.title}”?</h2>
+          <p class="dialog-text">The download is removed from Radarr or Sonarr. Files that were already imported stay in the library.</p>
+          <div class="dialog-actions">
+            <Button first onClick={() => setConfirm(false)}>Keep downloading</Button>
+            <Button class="btn-danger" icon="close" onClick={() => { props.onClose(); req.onCancel() }}>Cancel download</Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div class="sheet-layer" ref={layer}>
+      <div class="sheet-backdrop" onClick={props.onClose} />
+      <div class="sheet" role="menu">
+        <div class="sheet-grab" />
+        <div class="sheet-head">
+          <div class="sheet-title">{req.item.title}</div>
+          <div class="sheet-sub">{(req.item.kind === 'series' ? 'Show' : 'Movie') + (req.item.year ? ' · ' + req.item.year : '')}</div>
+        </div>
+        <div class="sheet-body list list-menu">
+          {entries.map((e, i) => (
+            <div
+              key={e.key}
+              class={'list-item' + (e.danger ? ' list-item-danger' : '')}
+              role="menuitem"
+              data-f=""
+              data-f-first={i === 0 ? '' : undefined}
+              tabIndex={-1}
+              onClick={e.run}
+            >
+              <Icon name={e.icon} />
+              <span class="list-main"><span class="list-title">{e.label}</span></span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function DiscoverRow(props: {
   title: string
   items: DiscoverItem[]
   stateOf: (item: DiscoverItem) => DiscoverState
+  progressOf: (item: DiscoverItem) => Progress | null
   onSelect: (item: DiscoverItem) => void
+  onMenu?: (item: DiscoverItem) => void
 }) {
   if (!props.items.length) return null
   return (
     <Row title={props.title}>
       {props.items.map((it) => (
-        <DiscoverCard key={discoverKey(it)} item={it} state={props.stateOf(it)} onSelect={props.onSelect} />
+        <DiscoverCard
+          key={discoverKey(it)}
+          item={it}
+          state={props.stateOf(it)}
+          progress={props.progressOf(it)}
+          onSelect={props.onSelect}
+          onMenu={props.onMenu}
+        />
       ))}
     </Row>
   )

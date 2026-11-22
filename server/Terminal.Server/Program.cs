@@ -230,7 +230,7 @@ authed.MapGet("/discover/search", async (HttpContext http, RequestService reques
 authed.MapGet("/discover/trending", async (HttpContext http, RequestService requests, string? kind) =>
 {
     if (!User(http).IsAdmin) return Forbidden();
-    if (kind is not ("movie" or "series")) return Bad("kind must be movie or series");
+    if (kind is not ("movie" or "series" or "anime")) return Bad("kind must be movie, series or anime");
     if (!opts.CanTrending) return Error(501, "Trending needs TMDB_API_KEY and Radarr or Sonarr");
     if (kind == "movie" ? !requests.HasRadarr : !requests.HasSonarr) return Error(501, $"{(kind == "movie" ? "Radarr" : "Sonarr")} is not configured");
     try
@@ -243,18 +243,95 @@ authed.MapGet("/discover/trending", async (HttpContext http, RequestService requ
     }
 });
 
+// A title by kind and ids: null when valid, else the 400 message.
+static string? CheckTitle(string? kind, int? tmdbId, int? tvdbId)
+{
+    if (kind is not ("movie" or "series")) return "kind must be movie or series";
+    if (tmdbId is <= 0 || tvdbId is <= 0) return "ids must be positive integers";
+    if (kind == "movie" && tmdbId is null) return "a movie needs tmdbId";
+    if (kind == "series" && tmdbId is null && tvdbId is null) return "a series needs tvdbId or tmdbId";
+    return null;
+}
+
+IResult? ArrMissing(RequestService requests, string kind) =>
+    (kind == "movie" ? requests.HasRadarr : requests.HasSonarr) ? null : Error(501, $"{(kind == "movie" ? "Radarr" : "Sonarr")} is not configured");
+
 authed.MapPost("/request", async (HttpContext http, Store store, RequestService requests, RequestBody body) =>
 {
     if (!User(http).IsAdmin) return Forbidden();
-    if (body.Kind is not ("movie" or "series")) return Bad("kind must be movie or series");
-    if (body.TmdbId is <= 0 || body.TvdbId is <= 0) return Bad("ids must be positive integers");
-    if (body.Kind == "movie" && body.TmdbId is null) return Bad("a movie needs tmdbId");
-    if (body.Kind == "series" && body.TmdbId is null && body.TvdbId is null) return Bad("a series needs tvdbId or tmdbId");
-    if (body.Kind == "movie" ? !requests.HasRadarr : !requests.HasSonarr) return Error(501, $"{(body.Kind == "movie" ? "Radarr" : "Sonarr")} is not configured");
+    if (CheckTitle(body.Kind, body.TmdbId, body.TvdbId) is { } why) return Bad(why);
+    if (ArrMissing(requests, body.Kind!) is { } missing) return missing;
     try
     {
-        var outcome = await requests.AddAsync(body.Kind, body.TmdbId, body.TvdbId, store.GetSettings(), http.RequestAborted);
+        var outcome = await requests.AddAsync(body.Kind!, body.TmdbId, body.TvdbId, store.GetSettings(), http.RequestAborted);
         return outcome.Added is { } added ? Results.Json(added, TerminalJson.Default.RequestResponse) : Error(outcome.Status, outcome.Message);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+authed.MapPost("/request/cancel", async (HttpContext http, RequestService requests, RequestBody body) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (CheckTitle(body.Kind, body.TmdbId, body.TvdbId) is { } why) return Bad(why);
+    if (!opts.CanRequest) return Error(501, "Neither Radarr nor Sonarr is configured");
+    if (ArrMissing(requests, body.Kind!) is { } missing) return missing;
+    try
+    {
+        var outcome = await requests.CancelAsync(body.Kind!, body.TmdbId, body.TvdbId, http.RequestAborted);
+        return outcome.Value is { } done ? Results.Json(done, TerminalJson.Default.CancelResponse) : Error(outcome.Status, outcome.Message);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+authed.MapGet("/discover/downloads", async (HttpContext http, RequestService requests) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (!opts.CanRequest) return Error(501, "Neither Radarr nor Sonarr is configured");
+    try
+    {
+        return Results.Json(new DiscoverResponse(await requests.DownloadsAsync(http.RequestAborted)), TerminalJson.Default.DiscoverResponse);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+authed.MapGet("/discover/detail", async (HttpContext http, RequestService requests, string? kind, int? tmdbId, int? tvdbId) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (CheckTitle(kind, tmdbId, tvdbId) is { } why) return Bad(why);
+    if (!opts.CanRequest) return Error(501, "Neither Radarr nor Sonarr is configured");
+    if (ArrMissing(requests, kind!) is { } missing) return missing;
+    try
+    {
+        var outcome = await requests.DetailAsync(kind!, tmdbId, tvdbId, http.RequestAborted);
+        return outcome.Value is { } detail ? Results.Json(detail, TerminalJson.Default.DiscoverDetail) : Error(outcome.Status, outcome.Message);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+authed.MapGet("/discover/recaps", async (HttpContext http, RequestService requests, int? tmdbId, int? tvdbId, int? season) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (CheckTitle("series", tmdbId, tvdbId) is { } why) return Bad(why);
+    if (season is < 0 or > 1000) return Bad("invalid season");
+    if (!opts.CanRequest) return Error(501, "Neither Radarr nor Sonarr is configured");
+    if (ArrMissing(requests, "series") is { } missing) return missing;
+    if (!opts.CanYouTube) return Error(501, "YT_RESOLVER_URL is not configured");
+    try
+    {
+        var outcome = await requests.RecapsAsync(tmdbId, tvdbId, season, http.RequestAborted);
+        return outcome.Value is { } recaps ? Results.Json(recaps, TerminalJson.Default.ListRecapVideo) : Error(outcome.Status, outcome.Message);
     }
     catch (UpstreamException e)
     {

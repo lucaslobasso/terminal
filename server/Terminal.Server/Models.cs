@@ -37,8 +37,27 @@ public sealed record TrailerRef(string Name, string YoutubeId);
 public sealed record TrailersResponse(int Local, List<TrailerRef> Remote);
 public sealed record RecapVideo(string YoutubeId, string Title, string Channel, int DurationSec);
 
-/// <summary>A movie or series on the Search screen. Kind movie|series; State available|downloading|none.</summary>
-public sealed record DiscoverItem(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State);
+/// <summary>
+/// A movie or series on the Search screen. Kind movie|series; State available|downloading|none. Progress is set while
+/// Radarr/Sonarr is working on it (null for none/available, except on the downloads list, see <see cref="ProgressMap.Downloads"/>).
+/// </summary>
+public sealed record DiscoverItem(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
+    DownloadProgress? Progress = null, bool Anime = false);
+
+/// <summary>
+/// Where Radarr/Sonarr is with a title. Status searching|waiting|queued|downloading|importing|stalled|failed;
+/// Percent 0-100 (one decimal); Episodes = series episodes in the queue.
+/// </summary>
+public sealed record DownloadProgress(string Status, double? Percent, long? EtaSeconds, long? SizeBytes, long? LeftBytes, string? Message, int? Episodes);
+
+public sealed record CastMember(string Name, string? Character, string? PhotoUrl);
+
+/// <summary>The detail page of a title that is not (necessarily) in the library: DiscoverItem fields plus metadata.</summary>
+public sealed record DiscoverDetail(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
+    DownloadProgress? Progress, bool Anime, string? BackdropUrl, List<string> Genres, int? RuntimeMinutes, double? Rating, string? Certification,
+    string? Network, string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<CastMember> Cast, List<TrailerRef> Trailers);
+
+public sealed record CancelResponse(string Title, string Message);
 public sealed record DiscoverResponse(List<DiscoverItem> Items);
 public sealed record RequestBody(string? Kind, int? TmdbId, int? TvdbId);
 public sealed record RequestResponse(string Title, string State, string Message);
@@ -70,6 +89,13 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(RequestBody))]
 [JsonSerializable(typeof(RequestResponse))]
 [JsonSerializable(typeof(RequestOptionsResponse))]
+[JsonSerializable(typeof(DownloadProgress))]
+[JsonSerializable(typeof(CastMember))]
+[JsonSerializable(typeof(List<CastMember>))]
+[JsonSerializable(typeof(List<TrailerRef>))]
+[JsonSerializable(typeof(List<DiscoverItem>))]
+[JsonSerializable(typeof(DiscoverDetail))]
+[JsonSerializable(typeof(CancelResponse))]
 internal sealed partial class TerminalJson : JsonSerializerContext;
 
 public static class Iso
@@ -172,6 +198,52 @@ public sealed class ArrMedia
     public string? RemotePoster { get; set; }
     public List<ArrImage>? Images { get; set; }
     public ArrStatistics? Statistics { get; set; }
+    public bool? Monitored { get; set; }
+    public DateTimeOffset? Added { get; set; }
+    /// <summary>Radarr: released enough to grab under its minimum availability.</summary>
+    public bool? IsAvailable { get; set; }
+    public DateTimeOffset? InCinemas { get; set; }
+    public DateTimeOffset? DigitalRelease { get; set; }
+    public DateTimeOffset? PhysicalRelease { get; set; }
+    public List<string>? Genres { get; set; }
+    public ArrLanguage? OriginalLanguage { get; set; }
+    /// <summary>Sonarr: standard, daily or anime.</summary>
+    public string? SeriesType { get; set; }
+}
+
+public sealed class ArrLanguage
+{
+    public string? Name { get; set; }
+}
+
+public sealed class ArrQueuePage
+{
+    public List<ArrQueueRecord> Records { get; set; } = [];
+}
+
+/// <summary>A Radarr/Sonarr /api/v3/queue record. Sonarr has one record per episode, sharing the download's size.</summary>
+public sealed class ArrQueueRecord
+{
+    public int Id { get; set; }
+    public int? MovieId { get; set; }
+    public int? SeriesId { get; set; }
+    public int? EpisodeId { get; set; }
+    public string? Status { get; set; }
+    public string? TrackedDownloadStatus { get; set; }
+    public string? TrackedDownloadState { get; set; }
+    public double? Size { get; set; }
+    public double? Sizeleft { get; set; }
+    public string? Timeleft { get; set; }
+    public string? ErrorMessage { get; set; }
+    public List<ArrStatusMessage>? StatusMessages { get; set; }
+    public string? DownloadId { get; set; }
+    public string? DownloadClient { get; set; }
+}
+
+public sealed class ArrStatusMessage
+{
+    public string? Title { get; set; }
+    public List<string>? Messages { get; set; }
 }
 
 public sealed class ArrImage
@@ -210,6 +282,9 @@ public sealed class TmdbItem
     [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
     [JsonPropertyName("release_date")] public string? ReleaseDate { get; set; }
     [JsonPropertyName("first_air_date")] public string? FirstAirDate { get; set; }
+    [JsonPropertyName("genre_ids")] public List<int>? GenreIds { get; set; }
+    [JsonPropertyName("original_language")] public string? OriginalLanguage { get; set; }
+    [JsonPropertyName("origin_country")] public List<string>? OriginCountry { get; set; }
 }
 
 public sealed class TmdbExternalIds
@@ -240,6 +315,9 @@ public sealed class YtSearchResult
 [JsonSerializable(typeof(EpisodeMonitorBody))]
 [JsonSerializable(typeof(List<YtSearchResult>))]
 [JsonSerializable(typeof(List<ArrMedia>))]
+[JsonSerializable(typeof(ArrMedia))]
+[JsonSerializable(typeof(ArrQueuePage))]
+[JsonSerializable(typeof(List<ArrQueueRecord>))]
 [JsonSerializable(typeof(List<ArrQualityProfile>))]
 [JsonSerializable(typeof(List<ArrRootFolder>))]
 [JsonSerializable(typeof(TmdbPage))]

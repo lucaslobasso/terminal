@@ -5,6 +5,8 @@ import {
   orderSeasons, playbackInfoBody,
 } from './jellyfin-map'
 import { filterHidden } from './hidden'
+import { pickByIds } from './provider-match'
+import type { ProviderIds } from './provider-match'
 import type {
   DeviceCaps, HiddenEntry, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, PlaybackRequest,
   PlaybackState, Segment, SortKey, SubtitleTrack, UserSummary,
@@ -142,6 +144,8 @@ export async function quickConnectPoll(base: string, client: ClientInfo, qc: Qui
 // ---- the adapter -------------------------------------------------------------------
 
 const LIST_FIELDS = 'PrimaryImageAspectRatio'
+/** What Search needs on top: ids to match against requests, and what tells anime. */
+const SEARCH_FIELDS = ',ProviderIds,Genres,ProductionLocations'
 /** Extra data only the detail screen needs. */
 const DETAIL_FIELDS = 'People,ProviderIds,RemoteTrailers,LocalTrailerCount,CanDelete,Studios,Taglines'
 const IMAGES = 'enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1'
@@ -270,9 +274,16 @@ export class JellyfinAdapter implements MediaApi {
 
   async search(query: string): Promise<MediaItem[]> {
     const r = await this.get('/Items?' + this.uid + '&searchTerm=' + encodeURIComponent(query)
-      + '&recursive=true&includeItemTypes=Movie,Series&limit=40&fields=' + LIST_FIELDS
+      + '&recursive=true&includeItemTypes=Movie,Series&limit=40&fields=' + LIST_FIELDS + SEARCH_FIELDS
       + '&enableImageTypes=Primary&imageTypeLimit=1')
     return (r.Items || []).map(mapItem)
+  }
+
+  async findByProviderIds(kind: 'movie' | 'series', ids: ProviderIds, title: string): Promise<MediaItem | null> {
+    const r = await this.get('/Items?' + this.uid + '&searchTerm=' + encodeURIComponent(title)
+      + '&recursive=true&includeItemTypes=' + (kind === 'movie' ? 'Movie' : 'Series') + '&limit=40&fields=' + LIST_FIELDS
+      + SEARCH_FIELDS + '&enableImageTypes=Primary&imageTypeLimit=1')
+    return pickByIds((r.Items || []).map(mapItem), kind, ids)
   }
 
   async similar(id: string, limit = 16): Promise<MediaItem[]> {
