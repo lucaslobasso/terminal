@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { languageCode, pickAudio, pickSubtitle } from './tracks'
+import { isSignsTrack, languageCode, pickAudio, pickSubtitle } from './tracks'
 import type { AudioTrack, SubtitleTrack } from '../api/types'
 
 function audio(index: number, language: string): AudioTrack {
@@ -88,8 +88,26 @@ describe('pickSubtitle', () => {
     expect(pickSubtitle([full], 'eng', 'eng', -1)).toBe(-1)
   })
 
+  it('a remembered full-track choice keeps full subtitles on, even in the audio language', () => {
+    // Agatha All Along: English audio, English [SDH] picked by hand on the previous episode.
+    const sdh = sub(2, 'eng', 'English [SDH] - SUBRIP')
+    expect(pickSubtitle([sdh], 'eng', 'eng', -1)).toBe(-1)
+    expect(pickSubtitle([sdh], 'eng', 'eng', -1, true)).toBe(2)
+    expect(pickSubtitle([signs, full], 'eng', 'eng', -1, true)).toBe(3)
+    // Only signs in that language: still the signs track.
+    expect(pickSubtitle([signs], 'eng', 'eng', -1, true)).toBe(2)
+  })
+
   it('returns -1 when no track matches the preference', () => {
     expect(pickSubtitle([signs, full], 'spa', 'jpn', 3)).toBe(-1)
     expect(pickSubtitle([], 'eng', 'jpn', -1)).toBe(-1)
+  })
+})
+
+describe('isSignsTrack', () => {
+  it('tells signs and forced tracks from dialogue', () => {
+    expect(isSignsTrack(sub(1, 'eng', 'English - Signs & Songs'))).toBe(true)
+    expect(isSignsTrack(sub(1, 'eng', 'English', true))).toBe(true)
+    expect(isSignsTrack(sub(1, 'eng', 'English [SDH] - SUBRIP'))).toBe(false)
   })
 })

@@ -2,6 +2,7 @@
 // directly, and draws the picture on a layer behind the web page, so the page has to be
 // transparent wherever the video should show through.
 
+import { rlog } from '../api/remote-log'
 import type { Player, PlayerEvents, PlayerSource } from './types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -46,7 +47,11 @@ export class AvPlayPlayer implements Player {
           this.events.onTime(ms)
         },
         onstreamcompleted: () => { if (!this.dead) this.events.onState('ended') },
-        onerror: (type: string) => { if (!this.dead) this.events.onState('error', 'The TV could not play the video (' + type + ')') },
+        onerror: (type: string) => {
+          rlog('avplay', 'onerror ' + type, 'error')
+          if (!this.dead) this.events.onState('error', 'The TV could not play the video (' + type + ')')
+        },
+        onevent: (type: string, data: string) => { rlog('avplay', 'event ' + type + ' ' + (data || '')) },
       })
       av.prepareAsync(() => {
         if (this.dead) return
@@ -55,6 +60,7 @@ export class AvPlayPlayer implements Player {
             av.play()
             this.events.onState('playing')
           } catch (e) {
+            rlog('avplay', 'play() threw ' + String(e), 'error')
             this.events.onState('error', 'The TV could not start the video')
           }
         }
@@ -65,9 +71,11 @@ export class AvPlayPlayer implements Player {
           begin()
         }
       }, (e: any) => {
+        rlog('avplay', 'prepareAsync failed ' + (e && e.name ? e.name : String(e)), 'error')
         if (!this.dead) this.events.onState('error', 'The TV could not open the video' + (e && e.name ? ' (' + e.name + ')' : ''))
       })
     } catch (e) {
+      rlog('avplay', 'open failed ' + String(e), 'error')
       this.events.onState('error', 'The TV could not open the video')
     }
   }

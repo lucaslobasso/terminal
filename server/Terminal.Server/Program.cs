@@ -21,6 +21,7 @@ builder.Services.AddSingleton<DeleteService>();
 builder.Services.AddSingleton<RequestService>();
 builder.Services.AddSingleton<AutoRemover>();
 builder.Services.AddSingleton<YtResolver>();
+builder.Services.AddSingleton(_ => new RemoteLog());
 builder.Services.AddHostedService<AutoRemoveService>();
 
 var app = builder.Build();
@@ -137,6 +138,10 @@ authed.MapGet("/capabilities", (HttpContext http) =>
     Results.Json(new CapabilitiesResponse(opts.CanDelete, opts.CanYouTube, opts.CanYouTube, opts.CanAutoRemove, User(http).IsAdmin,
         opts.CanRequest, opts.CanTrending),
         TerminalJson.Default.CapabilitiesResponse));
+
+// ---- Remote log from clients (TV diagnostics; RemoteLog.cs) ----
+
+authed.MapRemoteLog();
 
 // ---- Settings (global; admins write) ----
 

@@ -10,7 +10,11 @@ import './ui/styles.css'
 import { App } from './ui/app'
 import { isTizen } from './platform'
 import { migrateLegacyKeys } from './store'
+import { installRemoteLog } from './api/remote-log'
 import { installKeysMode } from './ui/transit/src/keys-mode'
+
+// Catch errors from the very start; they are sent once the companion is known (TV only).
+installRemoteLog()
 
 // The TV layout (always the rail, wider focus ring, root size by width) is keyed on html.tv,
 // so it has to be there before the first render. classList, so other classes survive.

@@ -6,7 +6,7 @@
 
 import type {
   HiddenEntry, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, Person,
-  Segment, SortKey, UserSummary,
+  Segment, SortKey, SubtitleTrack, UserSummary,
 } from './types'
 import { filterHidden } from './hidden'
 import { pickByIds } from './provider-match'
@@ -421,8 +421,13 @@ export class MockApi implements MediaApi {
     })
   }
 
-  subtitleUrl(): string {
-    return ''
+  /** A data: URL in Jellyfin's Stream.js shape: one numbered line every 4 s, so drawn subtitles can be seen. */
+  subtitleUrl(plan: PlaybackPlan, track: SubtitleTrack): string {
+    const events: { Text: string; StartPositionTicks: number; EndPositionTicks: number }[] = []
+    for (let s = 1; s * 4000 < plan.durationMs; s++) {
+      events.push({ Text: track.label + ' line ' + s + '\nat ' + (s * 4) + ' s', StartPositionTicks: s * 4000 * 10000, EndPositionTicks: (s * 4000 + 3000) * 10000 })
+    }
+    return 'data:application/json,' + encodeURIComponent(JSON.stringify({ TrackEvents: events }))
   }
 
   async reportStart(): Promise<void> { /* nothing to report */ }

@@ -17,8 +17,9 @@ import { startStyledSubs } from '../../player/styled-subs'
 import type { StyledSubs } from '../../player/styled-subs'
 import { cuesAt, parseAssPlain, parseTrackEvents } from '../../player/subtitles'
 import type { Cue } from '../../player/subtitles'
-import { languageCode, languageLabel, NO_PREFS, pickAudio, pickSubtitle } from '../../player/tracks'
-import type { TrackPrefs } from '../../player/tracks'
+import { isSignsTrack, languageCode, languageLabel, NO_PREFS, pickAudio, pickSubtitle } from '../../player/tracks'
+import type { TrackChoice, TrackPrefs } from '../../player/tracks'
+import { flushRemoteLog, rlog } from '../../api/remote-log'
 import type { Player, PlayerState } from '../../player/types'
 import { hasAvPlay, isTizen, setScreenSaver } from '../../platform'
 import type { Action } from '../../platform'
@@ -36,6 +37,8 @@ const REPEAT_GAP_MS = 600
 const PROGRESS_MS = 10000
 const COUNTDOWN_S = 10
 const TOAST_MS = 3000
+/** After this long without the subtitle file, "Loading subtitles…" shows where they will be. */
+const SUBS_SLOW_MS = 1500
 /** Library preferences are nice to have; playback does not wait longer than this for them. */
 const EXTRAS_TIMEOUT_MS = 4000
 /** A credits range ending this close to the end of the file leads straight into the next episode. */
@@ -148,12 +151,20 @@ function sameCues(a: Cue[], b: Cue[]): boolean {
 }
 
 /** Manual choice for the series, over the library's preference, over the server's defaults. */
-function effectivePrefs(saved: Partial<TrackPrefs> | null, lib: TrackPrefs | null): TrackPrefs {
+function effectivePrefs(saved: TrackChoice | null, lib: TrackPrefs | null): TrackChoice {
   const base = lib || NO_PREFS
+  const ownSubs = !!(saved && saved.subtitles)
   return {
     audio: saved && saved.audio ? saved.audio : base.audio,
     subtitles: saved && saved.subtitles ? saved.subtitles : base.subtitles,
+    // Only a hand-picked track says "full"; a library preference keeps the signs-only rule.
+    subtitlesFull: ownSubs && !!(saved && saved.subtitlesFull),
   }
+}
+
+/** Short description of a subtitle track for the remote log (no ids, no URLs). */
+function subDesc(t: SubtitleTrack): string {
+  return '#' + t.index + ' ' + t.language + ' ' + t.codec + (t.isForced ? ' forced' : '') + ' "' + t.label + '"'
 }
 
 function trackLabel(language: string, label: string, fallback: string): string {
@@ -192,6 +203,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
   const [skipData, setSkipData] = useState<SkipData>(m.skipData)
   const [active, setActive] = useState<Active | null>(null)
   const [cues, setCues] = useState<Cue[]>([])
+  /** A subtitle file is on its way and taking a while (Jellyfin extracts embedded tracks first). */
+  const [subsLoading, setSubsLoading] = useState(false)
   const [marking, setMarking] = useState<Marking | null>(null)
   const [next, setNext] = useState<MediaItem | null>(null)
   const [countdown, setCountdown] = useState<number | null>(null)
@@ -347,6 +360,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     m.posAt = Date.now()
     setPlan(p)
     createPlayer()
+    rlog('player', 'load ' + m.kind + ' ' + p.method + (p.hls ? ' hls' : '') + ' at ' + Math.round(startMs / 1000) + 's, audio #'
+      + p.audioIndex + ', ' + p.subtitles.length + ' subtitle tracks')
     if (m.player) m.player.load({ url: p.url, hls: p.hls, startMs })
     updateDuration()
   }
@@ -361,6 +376,10 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
   function onState(s: PlayerState, msg?: string): void {
     if (m.dead) return
+    if (s !== m.state || msg) {
+      rlog('player', m.kind + ' ' + m.state + ' -> ' + s + ' at ' + Math.round(currentPos() / 1000) + 's' + (msg ? ': ' + msg : ''),
+        s === 'error' ? 'error' : 'info')
+    }
     if (s === 'error') {
       // Tizen's <video> also plays MKV and native HLS, so AVPlay gets one fallback before
       // the viewer sees an error, but only if it never got going.
@@ -731,7 +750,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     armHide()
   }
 
-  function rememberChoice(choice: Partial<TrackPrefs>): void {
+  function rememberChoice(choice: TrackChoice): void {
     const key = m.seriesKey
     if (!key) return
     saveTrackChoice(key, Object.assign({}, loadTrackChoice(key) || {}, choice))
@@ -765,7 +784,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     m.wantSub = index
     setSubIdx(index)
     const t = findSub(p, index)
-    rememberChoice({ subtitles: t ? languageCode(t.language) : 'off' })
+    rememberChoice({ subtitles: t ? languageCode(t.language) : 'off', subtitlesFull: !!t && !isSignsTrack(t) })
+    rlog('subs', 'chosen ' + (t ? subDesc(t) : 'off') + ' (menu)')
     // Text tracks are drawn here; only burned-in ones need a different stream.
     const needBurn = !!t && !t.isText
     if (needBurn ? p.burnedSubtitleIndex !== index : p.burnedSubtitleIndex >= 0) reload(m.wantAudio, prev)
@@ -887,9 +907,14 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       if (m.dead) return
 
       const prefs = effectivePrefs(loadTrackChoice(m.seriesKey), lib)
-      const audio = pickAudio(base.audio, prefs.audio, base.audioIndex)
+      const audio = pickAudio(base.audio, prefs.audio || '', base.audioIndex)
       const at = findAudio(base, audio)
-      const sub = pickSubtitle(base.subtitles, prefs.subtitles, at ? at.language : '', base.defaultSubtitleIndex)
+      const sub = pickSubtitle(base.subtitles, prefs.subtitles || '', at ? at.language : '', base.defaultSubtitleIndex,
+        prefs.subtitlesFull)
+      const st0 = findSub(base, sub)
+      rlog('subs', 'start: ' + base.subtitles.length + ' tracks, pref "' + (prefs.subtitles || '') + '"'
+        + (prefs.subtitlesFull ? ' full' : '') + ', audio ' + (at ? at.language : '?') + ', server default '
+        + base.defaultSubtitleIndex + ' -> ' + (st0 ? subDesc(st0) : 'none'))
       m.basePlan = base
       m.wantAudio = audio
       m.wantSub = sub
@@ -939,6 +964,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       window.clearTimeout(m.seekTimer)
       window.clearTimeout(m.toastTimer)
       if (m.plan && m.reported) api.reportStop(m.plan, { positionMs: pos, paused: true })
+      rlog('player', 'closed at ' + Math.round(pos / 1000) + 's')
+      flushRemoteLog()
       destroyPlayer()
     }
   }, [])
@@ -961,24 +988,44 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
   useEffect(() => {
     m.cues = []
     updateCues()
+    setSubsLoading(false)
     const p = m.plan
     const track = p ? findSub(p, subIdx) : undefined
     if (!p || !track || !track.isText) return
     let cancelled = false
     let styled: StyledSubs | null = null
+    let slowTimer = 0
 
     const plain = () => {
       const url = api.subtitleUrl(p, track, track.isAss ? 'ass' : 'json')
+      const began = Date.now()
+      rlog('subs', 'fetch ' + subDesc(track) + ' as ' + (track.isAss ? 'ass' : 'json') + ' (player ' + m.kind + ')')
+      // The first request for an embedded track makes Jellyfin read the whole file to extract
+      // it (seen: 20 s to over 2 min for one film), so say that something is coming.
+      slowTimer = window.setTimeout(() => { if (!cancelled && !m.dead) setSubsLoading(true) }, SUBS_SLOW_MS)
       fetch(url)
         .then((r) => {
+          rlog('subs', 'HTTP ' + r.status + ' after ' + (Date.now() - began) + ' ms' + (cancelled ? ' (track changed meanwhile)' : ''))
           if (!r.ok) throw new Error('HTTP ' + r.status)
           return track.isAss ? r.text().then(parseAssPlain) : r.json().then(parseTrackEvents)
         })
         .then((list) => {
+          window.clearTimeout(slowTimer)
           if (cancelled || m.dead) return
+          setSubsLoading(false)
+          const first = list.length ? Math.round(list[0].startMs / 1000) + 's' : '-'
+          rlog('subs', list.length + ' cues, first at ' + first + ', now at ' + Math.round(currentPos() / 1000) + 's',
+            list.length ? 'info' : 'warn')
           m.cues = list
           updateCues()
-        }, () => { if (!cancelled) showToast('Subtitles could not be loaded') })
+          if (!list.length) showToast('This subtitle track is empty')
+        }, (e) => {
+          window.clearTimeout(slowTimer)
+          rlog('subs', 'failed: ' + (e && e.message ? e.message : String(e)), 'error')
+          if (cancelled || m.dead) return
+          setSubsLoading(false)
+          showToast('Subtitles could not be loaded')
+        })
     }
 
     const video = m.player ? m.player.video : null
@@ -996,6 +1043,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     }
     return () => {
       cancelled = true
+      window.clearTimeout(slowTimer)
       if (styled) styled.destroy()
     }
   }, [plan, subIdx, playerGen])
@@ -1090,9 +1138,10 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
                 {topCues.map((c, i) => <div key={i} class="sub-cue">{c.text}</div>)}
               </div>
             )}
-            {bottomCues.length > 0 && (
+            {(bottomCues.length > 0 || subsLoading) && (
               <div class="subs-bottom">
                 {bottomCues.map((c, i) => <div key={i} class="sub-cue">{c.text}</div>)}
+                {subsLoading && bottomCues.length === 0 && <div class="sub-loading">Loading subtitles…</div>}
               </div>
             )}
           </div>
