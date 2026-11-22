@@ -172,7 +172,7 @@ public sealed class Store
                 "autoRemoveEnabled" => s with { AutoRemoveEnabled = v == "1" },
                 "autoRemoveDays" when int.TryParse(v, out var d) && d is >= 1 and <= 365 => s with { AutoRemoveDays = d },
                 "ownerUserId" => s with { OwnerUserId = v.Length == 0 ? null : v },
-                "trailerQuality" when v is "720" or "low" => s with { TrailerQuality = v },
+                "trailerQuality" when v is "2160" or "1080" or "720" or "low" => s with { TrailerQuality = v },
                 "movieProfileId" => s with { MovieProfileId = PositiveInt(v) },
                 "seriesProfileId" => s with { SeriesProfileId = PositiveInt(v) },
                 "movieRootFolder" => s with { MovieRootFolder = v.Length == 0 ? null : v },

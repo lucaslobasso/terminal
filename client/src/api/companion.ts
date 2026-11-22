@@ -3,7 +3,7 @@
 // this device.
 
 import type { HiddenEntry, SegmentKind } from './types'
-import { ytStreamUrl, type TrailerQuality } from './youtube'
+import { parseTrailerQuality, ytStreamUrl, type TrailerQuality } from './youtube'
 import type { ItemMarks, Range, SeasonTemplate, SkipData } from '../player/skip'
 import type { TrackPrefs } from '../player/tracks'
 import { loadJson, saveJson } from '../store'
@@ -171,7 +171,7 @@ export class UnsupportedError extends Error {
 export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false }
 
 export const DEFAULT_SETTINGS: ExtrasSettings = {
-  autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '720',
+  autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '1080',
   movieProfileId: null, movieRootFolder: null, seriesProfileId: null, seriesRootFolder: null,
 }
 
@@ -397,7 +397,7 @@ export class CompanionExtras implements Extras {
       autoRemoveEnabled: !!r.autoRemoveEnabled,
       autoRemoveDays: r.autoRemoveDays || DEFAULT_SETTINGS.autoRemoveDays,
       ownerUserId: r.ownerUserId || null,
-      trailerQuality: r.trailerQuality === 'low' ? 'low' : '720',
+      trailerQuality: parseTrailerQuality(r.trailerQuality),
       movieProfileId: typeof r.movieProfileId === 'number' ? r.movieProfileId : null,
       movieRootFolder: r.movieRootFolder || null,
       seriesProfileId: typeof r.seriesProfileId === 'number' ? r.seriesProfileId : null,

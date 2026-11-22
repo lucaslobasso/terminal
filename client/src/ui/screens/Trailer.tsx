@@ -1,13 +1,13 @@
 // Trailers and recaps: a deliberately small player (not PlayerScreen) that steps through a
 // list of candidates. Trailers stored with the media stream from the media server like any
 // item; YouTube ones come through the companion's proxy (Extras.ytStreamUrl), retried once at
-// low quality when the 720p stream fails.
+// a lower quality when a stream fails.
 //
 // Keys: Enter / Play / Pause toggle playback, Left / Right skip 10 s (only when the stream can
 // seek), Up / Down or previous / next switch candidates, Back or Stop leave.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { TrailerQuality } from '../../api/youtube'
+import { lowerQuality, type TrailerQuality } from '../../api/youtube'
 import { AvPlayPlayer } from '../../player/avplay'
 import { Html5Player } from '../../player/html5'
 import type { Player, PlayerState } from '../../player/types'
@@ -32,15 +32,15 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
   const container = useRef<HTMLDivElement>(null)
   const player = useRef<Player | null>(null)
   const dead = useRef(false)
-  const preferred = useRef<TrailerQuality>('720')
+  const preferred = useRef<TrailerQuality>('1080')
   const [index, setIndex] = useState(0)
-  const [quality, setQuality] = useState<TrailerQuality>('720')
+  const [quality, setQuality] = useState<TrailerQuality>('1080')
   const [state, setState] = useState<PlayerState>('loading')
   const [error, setError] = useState('')
   const [overlay, setOverlay] = useState(true)
   const overlayTimer = useRef(0)
   // Read by player callbacks, which outlive renders.
-  const cur = useRef({ index: 0, quality: '720' as TrailerQuality, retried: false })
+  const cur = useRef({ index: 0, quality: '1080' as TrailerQuality, retried: false })
 
   const source = props.sources[index]
   const avplay = hasAvPlay()
@@ -99,11 +99,12 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
     const c = cur.current
     const s = props.sources[c.index]
     if (st === 'error') {
-      // The 720p stream is a live remux; the low one is a plain file and fails less often.
-      if (s && s.kind === 'youtube' && c.quality === '720' && !c.retried) {
+      // The HD streams are live remuxes; step down a tier (the low one is a plain file and fails least).
+      const lower = lowerQuality(c.quality)
+      if (s && s.kind === 'youtube' && lower) {
         c.retried = true
-        setQuality('low')
-        load(c.index, 'low')
+        setQuality(lower)
+        load(c.index, lower)
         return
       }
       fail(msg || 'The video could not be played')
@@ -126,7 +127,7 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
     load(i, preferred.current)
   }
 
-  // Start with the quality chosen in Settings (720 when unknown).
+  // Start with the quality chosen in Settings (1080 when unknown).
   useEffect(() => {
     let started = false
     const start = (q: TrailerQuality) => {
@@ -136,8 +137,8 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
       setQuality(q)
       load(0, q)
     }
-    extras.settings().then((s) => start(s.trailerQuality), () => start('720'))
-    const t = window.setTimeout(() => start('720'), 3000)
+    extras.settings().then((s) => start(s.trailerQuality), () => start('1080'))
+    const t = window.setTimeout(() => start('1080'), 3000)
     return () => {
       window.clearTimeout(t)
       dead.current = true
@@ -235,11 +236,11 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
             <Icon name="error" class="player-error-icon" />
             <div class="player-error-title">Can’t play this video</div>
             <div class="player-error-msg">{error}</div>
-            {source && source.kind === 'youtube' && quality === '720'
-              ? <Button first icon="chevron-down" onClick={() => { cur.current.retried = true; setQuality('low'); load(index, 'low') }}>Try lower quality</Button>
+            {source && source.kind === 'youtube' && lowerQuality(quality)
+              ? <Button first icon="chevron-down" onClick={() => { const l = lowerQuality(quality)!; cur.current.retried = true; setQuality(l); load(index, l) }}>Try lower quality</Button>
               : null}
             {index + 1 < props.sources.length ? <Button icon="skip-next" onClick={() => go(index + 1)}>Next video</Button> : null}
-            <Button first={!(source && source.kind === 'youtube' && quality === '720')} icon="chevron-left" onClick={() => nav.back()}>
+            <Button first={!(source && source.kind === 'youtube' && lowerQuality(quality))} icon="chevron-left" onClick={() => nav.back()}>
               Go back
             </Button>
           </div>

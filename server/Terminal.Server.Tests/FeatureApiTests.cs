@@ -32,7 +32,7 @@ public class FeatureApiTests : IDisposable
         Assert.False(s.GetProperty("autoRemoveEnabled").GetBoolean());
         Assert.Equal(7, s.GetProperty("autoRemoveDays").GetInt32());
         Assert.Equal(JsonValueKind.Null, s.GetProperty("ownerUserId").ValueKind);
-        Assert.Equal("720", s.GetProperty("trailerQuality").GetString());
+        Assert.Equal("1080", s.GetProperty("trailerQuality").GetString());
 
         Assert.Equal(HttpStatusCode.Forbidden, (await _app.As("tok-alice").PutAsync("/api/settings", Json("""{"autoRemoveDays":3}"""))).StatusCode);
         var admin = _app.As("tok-admin");
@@ -421,7 +421,7 @@ public class UpstreamFeatureTests : IDisposable
         Up.On(HttpMethod.Get, Yt + "/stream/*", _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
         var got = await _app.As("tok-alice").GetAsync("/api/yt/stream/dQw4w9WgXcQ");
         Assert.Equal(HttpStatusCode.OK, got.StatusCode);
-        Assert.Equal(Yt + "/stream/dQw4w9WgXcQ?kind=video&q=720", Up.Calls.Single().Url);
+        Assert.Equal(Yt + "/stream/dQw4w9WgXcQ?kind=video&q=1080", Up.Calls.Single().Url);
     }
 }
 
