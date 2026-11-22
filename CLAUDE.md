@@ -10,7 +10,7 @@ Terminal is a lightweight, self-hosted alternative to Plex for series, anime and
 
 ## Commands
 
-- Client (in `client/`): `npm run typecheck`, `npm test`, `npm run build` (web), `npm run build:tizen` (TV build plus the compatibility guard), `npm run package:tizen` (signs the .wgt), `npm run transit:verify` (vendored transit-ui unchanged).
+- Client (in `client/`): `npm run typecheck`, `npm test`, `npm run build` (web), `npm run build:tizen` (TV build plus the compatibility guard, also writes the `/tv/` update bundle), `npm run wgt` (unsigned .wgt for Apps2Samsung), `npm run package:tizen` (signs the .wgt with a Tizen Studio certificate), `npm run transit:verify` (vendored transit-ui unchanged).
 - Server (in `server/`): `dotnet test`, `dotnet run --project Terminal.Server` (needs `JELLYFIN_URL`). `server/nuget.config` pins restore to nuget.org.
 - Run typecheck, tests and `build:tizen` after client changes. `build:tizen` is the one that catches Tizen breakage.
 
@@ -42,6 +42,7 @@ Also:
 - The TV bundle is a single classic script (IIFE, `file://`). `hls.js` and `jassub` may only be imported dynamically (`import()`), behind `if (!__TIZEN__)`, so the TV build drops them. A surviving `import(` fails the guard.
 - `npm run build:tizen` runs `shells/tizen/assemble.mjs`, which fails on the forbidden JS and CSS above and only warns on `gap:` (check it is on a grid container). Extend its pattern lists when you add a constraint. It also writes the transit-ui fonts out to `app/fonts/` (the library build inlines them) and checks every `url()` in `app.css`.
 - transit-ui's stricter CSS lint: `node ../transit-ui/tools/lint-css.mjs src` (from `client/`).
+- TV updates: the installed app is a shell (`shells/tizen/index.html` + `boot.js`, plain ES5, its own guard list in assemble) that starts the UI cached in IndexedDB or the bundled one; the UI updates itself from the server's `/tv/` (`dist-tizen/tv/`, `src/shell.ts`, `ui/update.tsx`). Bump `SHELL_VERSION` (boot.js) only when `boot.js`, `index.html` or `config.xml` changes, and `SHELL_MIN` (assemble.mjs) only when the UI needs that newer shell: both force a reinstall with Apps2Samsung. See `shells/tizen/README.md`, "Updates". The UI must call `markReady()` early (App does) or the loader rolls back.
 
 ## Focus and navigation (remote control)
 

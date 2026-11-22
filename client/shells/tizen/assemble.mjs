@@ -1,6 +1,7 @@
 // Run after `vite build --config vite.tizen.config.ts`.
 // Builds a clean dist-tizen/app/ (the folder `tizen package` signs) and checks the bundle
 // for APIs that do not exist in Chromium 63 (Tizen 5.0).
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +11,13 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..', '..') // client/
 const buildDir = join(root, 'dist-tizen', 'build')
 const appDir = join(root, 'dist-tizen', 'app')
+// The UI the Terminal server hands out for in-app updates (served at /tv/, see docker/Dockerfile).
+const tvDir = join(root, 'dist-tizen', 'tv')
+
+// The oldest shell (boot.js SHELL_VERSION) this UI runs on. Raise it to SHELL_VERSION only when
+// the UI starts to need something a new shell brings (a loader API, a config.xml privilege):
+// older installs are then told to reinstall instead of being offered the update.
+const SHELL_MIN = 1
 
 // ---- Pattern lists: extend here ---------------------------------------------------------
 const JS_FORBIDDEN = [
@@ -29,6 +37,8 @@ const JS_FORBIDDEN = [
   'structuredClone',
   'import(', // dynamic import must not survive in the single-file bundle
 ]
+// boot.js is hand-written ES5 that runs before anything else; keep ES2015+ syntax out of it.
+const BOOT_FORBIDDEN = JS_FORBIDDEN.concat(['=>', 'const ', 'let ', '`', 'class ', 'async ', 'await ', '...'])
 const CSS_FORBIDDEN = [
   'aspect-ratio',
   'inset:',
@@ -99,7 +109,7 @@ if (!existsSync(cssSrc)) {
 
 rmSync(appDir, { recursive: true, force: true })
 mkdirSync(appDir, { recursive: true })
-for (const f of ['config.xml', 'index.html', 'icon.png']) {
+for (const f of ['config.xml', 'boot.js', 'icon.png']) {
   const src = join(here, f)
   if (!existsSync(src)) fail(`missing shell file: ${src}`)
   cpSync(src, join(appDir, f))
@@ -115,11 +125,49 @@ try {
 }
 writeFileSync(join(appDir, 'app.css'), fonts.css)
 
+// ---- Version stamp, index.html and the /tv/ update bundle ---------------------------------
+const jsBuf = readFileSync(jsSrc)
+const cssBuf = Buffer.from(fonts.css, 'utf8')
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+// The version is the content hash, so "differs from the running UI" means "has changed".
+const version = sha256(Buffer.concat([jsBuf, Buffer.from([10]), cssBuf])).slice(0, 12)
+const built = process.env.SOURCE_DATE_EPOCH ? Number(process.env.SOURCE_DATE_EPOCH) * 1000 : Date.now()
+const fontNames = readdirSync(join(appDir, 'fonts')).filter((x) => x.endsWith('.woff2')).sort()
+const bootText = readFileSync(join(here, 'boot.js'), 'utf8')
+const shellMatch = /var SHELL_VERSION = (\d+)/.exec(bootText)
+if (!shellMatch) fail('boot.js: "var SHELL_VERSION = <n>" not found')
+const shellVersion = Number(shellMatch[1])
+if (SHELL_MIN > shellVersion) fail(`SHELL_MIN (${SHELL_MIN}) is above boot.js SHELL_VERSION (${shellVersion})`)
+
+const indexSrc = readFileSync(join(here, 'index.html'), 'utf8')
+if (indexSrc.indexOf('<!--BUNDLE-->') < 0) fail('index.html: <!--BUNDLE--> placeholder missing')
+const bundleInfo = { version, built, shellMin: SHELL_MIN, fonts: fontNames }
+writeFileSync(join(appDir, 'index.html'), indexSrc.replace('<!--BUNDLE-->', `<script>window.__terminalBundle = ${JSON.stringify(bundleInfo)}</script>`))
+
+rmSync(tvDir, { recursive: true, force: true })
+mkdirSync(tvDir, { recursive: true })
+writeFileSync(join(tvDir, 'app.js'), jsBuf)
+writeFileSync(join(tvDir, 'app.css'), cssBuf)
+const manifest = {
+  version,
+  built,
+  shellMin: SHELL_MIN,
+  files: [
+    { name: 'app.js', size: jsBuf.length, sha256: sha256(jsBuf) },
+    { name: 'app.css', size: cssBuf.length, sha256: sha256(cssBuf) },
+  ],
+  // The cached UI loads these from the installed app's fonts/; a name the shell lacks means
+  // the update needs a reinstall.
+  fonts: fontNames,
+}
+writeFileSync(join(tvDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
+
 const js = compatGuard('app.js', readFileSync(jsSrc, 'utf8'), JS_FORBIDDEN, null)
 const css = compatGuard('app.css', fonts.css, CSS_FORBIDDEN, CSS_WARN_GAP)
+const boot = compatGuard('boot.js', bootText, BOOT_FORBIDDEN, null)
 
 for (const w of css.warnings) console.warn(`WARNING ${w}`)
-const errors = [...js.errors, ...css.errors]
+const errors = [...js.errors, ...css.errors, ...boot.errors]
 if (errors.length) {
   console.error(`\nCompatibility guard failed (${errors.length} hit${errors.length === 1 ? '' : 's'}); Tizen 5.0 runs Chromium 63:`)
   for (const e of errors) console.error(`  ${e}`)
@@ -135,4 +183,5 @@ for (const f of ['app.js', 'app.css', 'fonts']) {
   const size = statSync(join(appDir, f)).size
   console.log(`${f}: ${size} bytes (${(size / 1024).toFixed(1)} KB)`)
 }
-console.log(`Assembled ${appDir}`)
+console.log(`UI ${version} (shell ${shellVersion}, shellMin ${SHELL_MIN})`)
+console.log(`Assembled ${appDir} and ${tvDir}`)

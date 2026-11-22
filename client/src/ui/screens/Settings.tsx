@@ -11,6 +11,7 @@ import type { TrackPrefs } from '../../player/tracks'
 import { ScreenFrame, VERSION, useApp } from '../app'
 import { Button, Message, Spinner, errorText } from '../components'
 import { ensureFocus } from '../focus'
+import { TvAppPanel } from '../update'
 
 const LANG_CODES = LANGUAGES.map((l) => l.code)
 const AUDIO_OPTIONS = [''].concat(LANG_CODES)
@@ -301,6 +302,8 @@ export function SettingsScreen(props: { active: boolean }) {
               </div>
             ) : null}
           </section> : null}
+
+          <TvAppPanel />
 
           <section class="panel">
             <h2 class="panel-title">Account</h2>

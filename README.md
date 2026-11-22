@@ -9,7 +9,7 @@ A lightweight, self-hosted alternative to Plex for series, anime and movies. Ter
 
 > **Status: early version (v0.1.0).** Unit tests cover the logic. The Tizen app builds and passes an automated Chromium 63 compatibility check, but it has not been run on a real TV yet. The Docker image builds (linux-musl-x64, about 32 MB) and runs next to Jellyfin 12.4.0; the arm64 build is untested. See [Status and limits](#status-and-limits).
 
-**[Features](#features) · [How it works](#how-it-works) · [Requirements](#requirements) · [Quick start](#quick-start) · [TV app](#install-on-a-samsung-tv) · [Using it](#using-it) · [Removing media](#removing-media) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits) · [Roadmap](#roadmap)**
+**[Features](#features) · [How it works](#how-it-works) · [Requirements](#requirements) · [Quick start](#quick-start) · [TV app](#samsung-tv) · [Using it](#using-it) · [Removing media](#removing-media) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits) · [Roadmap](#roadmap)**
 
 ## Features
 
@@ -54,7 +54,7 @@ Music, photos, live TV, plugins, cloud accounts and remote access. For remote ac
 
 - Jellyfin 10.10 or newer, reachable from your devices. Tested end to end only against Jellyfin 12.4.0.
 - Docker with Compose, for the companion. You can also run the companion with the .NET 11 SDK (see [Development](#development)).
-- For the TV app: a Samsung TV with Tizen 5.0 or newer (2019 models and later), Developer Mode, and Tizen Studio on a PC.
+- For the TV app: a Samsung TV with Tizen 5.0 or newer (2019 models and later), Developer Mode, and [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) (or Tizen Studio) on a PC.
 - A modern browser for the web app.
 
 ## Quick start
@@ -103,17 +103,37 @@ docker compose --profile jellyfin up -d --build
 
 Jellyfin then listens on port 8096. Set `JELLYFIN_URL` to `http://<your-host>:8096` and `MEDIA_PATH` to your media folder, then finish Jellyfin's setup wizard and add your libraries.
 
-## Install on a Samsung TV
+## Samsung TV
 
-Terminal is not in the Samsung store. A TV needs Developer Mode and a sideloaded package. The short version:
+Terminal is not in the Samsung store. You sideload it once; after that it updates itself from your Terminal server.
 
-```bash
-cd client
-npm install
-npm run package:tizen -- --profile MyProfile --install 192.168.1.50 --run
-```
+**Install (first time)**
 
-Setup (Tizen Studio, certificate, Developer Mode), options and notes are in [`client/shells/tizen/README.md`](client/shells/tizen/README.md). On first start, enter the address of your companion, for example `192.168.1.10:7335`.
+1. Put the TV in Developer Mode: open **Apps**, type `12345` on the remote, turn **Developer mode** on, enter the IP address of the PC that will run Apps2Samsung as the host PC, then restart the TV.
+2. Build the package:
+
+   ```bash
+   cd client
+   npm install
+   npm run wgt      # builds the TV app and writes dist-tizen/Terminal.wgt (unsigned)
+   ```
+
+3. Open [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), pick the TV, choose a custom `.wgt` and select `client/dist-tizen/Terminal.wgt`. Keep the default certificate and install.
+4. Open Terminal on the TV, enter the address of your Terminal server (for example `192.168.1.10:7335`) and sign in.
+
+"Author certificate not match" means an older Terminal signed with another certificate is installed: uninstall it first, then install again.
+
+**Updates**
+
+The installed app is a small loader plus a copy of the interface. The server image also carries the current TV interface (served at `/tv/`). After you deploy a new server image, the TV shows **Update available** (Update now / Later) a few seconds after launch, or use **Settings → TV app → Check for updates**. Updating downloads the interface, checks it against the server's checksums, stores it on the TV and restarts the app; later launches start it from the TV without waiting for the network.
+
+Reinstall with Apps2Samsung only when the app says **A new TV app is needed** (the loader or the app manifest changed).
+
+**Troubleshooting**
+
+- The TV sends its errors to the server log: `docker logs terminal | grep tvlog`.
+- If an update does not start (no first screen within 10 seconds, or an error before it), the app restarts on the previous version and says so; it does not offer that version again on its own (a manual check still does). **Settings → TV app → Use bundled version** drops downloaded updates.
+- Signing with your own Tizen Studio certificate instead (`npm run package:tizen`), setup and debugging are described in [`client/shells/tizen/README.md`](client/shells/tizen/README.md).
 
 This has not been tried on a real TV yet. Expect rough edges and please report them.
 
