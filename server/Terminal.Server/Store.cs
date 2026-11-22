@@ -173,11 +173,18 @@ public sealed class Store
                 "autoRemoveDays" when int.TryParse(v, out var d) && d is >= 1 and <= 365 => s with { AutoRemoveDays = d },
                 "ownerUserId" => s with { OwnerUserId = v.Length == 0 ? null : v },
                 "trailerQuality" when v is "720" or "low" => s with { TrailerQuality = v },
+                "movieProfileId" => s with { MovieProfileId = PositiveInt(v) },
+                "seriesProfileId" => s with { SeriesProfileId = PositiveInt(v) },
+                "movieRootFolder" => s with { MovieRootFolder = v.Length == 0 ? null : v },
+                "seriesRootFolder" => s with { SeriesRootFolder = v.Length == 0 ? null : v },
                 _ => s,
             };
         }
         return s;
     }
+
+    private static int? PositiveInt(string v) =>
+        int.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
 
     public void SetSettings(TerminalSettings s)
     {
@@ -189,6 +196,10 @@ public sealed class Store
                      ("autoRemoveDays", s.AutoRemoveDays.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                      ("ownerUserId", s.OwnerUserId ?? ""),
                      ("trailerQuality", s.TrailerQuality),
+                     ("movieProfileId", s.MovieProfileId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""),
+                     ("seriesProfileId", s.SeriesProfileId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""),
+                     ("movieRootFolder", s.MovieRootFolder ?? ""),
+                     ("seriesRootFolder", s.SeriesRootFolder ?? ""),
                  })
         {
             using var cmd = c.CreateCommand();

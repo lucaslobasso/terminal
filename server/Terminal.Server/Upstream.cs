@@ -168,6 +168,36 @@ public sealed class ArrApi(HttpClient http, ArrEndpoint ep, string service)
         using var res = await Http.SendAsync(http, req, Service, ct);
         Http.EnsureOk(res, Service);
     }
+
+    /// <summary>POST a JSON body and read the answer. A 4xx carries the app's own error text (e.g. "already been added").</summary>
+    public async Task<TRes> PostAsync<TReq, TRes>(string pathAndQuery, TReq body, JsonTypeInfo<TReq> reqType, JsonTypeInfo<TRes> resType, CancellationToken ct)
+    {
+        using var req = Request(HttpMethod.Post, pathAndQuery);
+        req.Content = new StringContent(JsonSerializer.Serialize(body, reqType), Encoding.UTF8, "application/json");
+        using var res = await Http.SendAsync(http, req, Service, ct);
+        if (!res.IsSuccessStatusCode)
+        {
+            var detail = (int)res.StatusCode is >= 400 and < 500 ? ArrErrorText(await res.Content.ReadAsStringAsync(ct)) : null;
+            throw new UpstreamException($"{Service} answered {(int)res.StatusCode}{(detail is null ? "" : ": " + detail)}");
+        }
+        return await Http.ReadAsync(res, resType, Service, ct);
+    }
+
+    /// <summary>The first errorMessage of a Radarr/Sonarr validation answer ([{"errorMessage":"..."}] or {"message":"..."}).</summary>
+    public static string? ArrErrorText(string body)
+    {
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(body);
+            var first = node is System.Text.Json.Nodes.JsonArray { Count: > 0 } a ? a[0] : node;
+            var text = DiscoverMap.Str(first?["errorMessage"]) ?? DiscoverMap.Str(first?["message"]);
+            return text is null ? null : text.Length > 200 ? text[..200] : text;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary>The yt-resolver sidecar (search and stream YouTube videos).</summary>

@@ -10,8 +10,8 @@ import type {
 } from './types'
 import { filterHidden } from './hidden'
 import {
-  DEFAULT_SETTINGS, type Capabilities, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
-  type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
+  DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
+  CompanionError, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
 } from './companion'
 import type { TrailerQuality } from './youtube'
 import type { ItemMarks, SkipData } from '../player/skip'
@@ -425,6 +425,17 @@ const MOCK_SUBS = [
   { index: 4, language: 'spa', label: 'Spanish', codec: 'srt', isText: true, isAss: false, isForced: false, isDefault: false },
 ]
 
+const MOCK_DISCOVER: DiscoverItem[] = ([
+  ['movie', 'Paper Satellites 2', 2026, 'none'], ['movie', 'Glass Harbor', 2025, 'none'], ['movie', 'Northbound', 2024, 'available'],
+  ['movie', 'The Last Lighthouse', 2026, 'downloading'], ['movie', 'Salt Road', 2023, 'none'], ['movie', 'Midnight Orchard', 2025, 'none'],
+  ['series', 'The Cold Archive', 2025, 'available'], ['series', 'Tidewater Nights', 2026, 'none'], ['series', 'Ember Court', 2024, 'downloading'],
+  ['series', 'Signal Fire', 2026, 'none'], ['series', 'Paper Town', 2022, 'none'],
+] as [string, string, number, string][]).map((r, i) => ({
+  kind: r[0] as 'movie' | 'series', title: r[1], year: r[2], overview: null,
+  posterUrl: i % 4 === 3 ? null : posterArt(r[1], r[1]), tmdbId: 1000 + i, tvdbId: r[0] === 'series' ? 2000 + i : null,
+  state: r[3] as DiscoverItem['state'],
+}))
+
 /** Companion features, all switched on, kept in memory. Deleting only pretends. */
 export class MockExtras implements Extras {
   readonly shared = true
@@ -450,7 +461,7 @@ export class MockExtras implements Extras {
     this.prefs[libraryId] = prefs
   }
   async capabilities(): Promise<Capabilities> {
-    return delay({ delete: true, trailers: true, recaps: true, autoRemove: true, isAdmin: true }, 60)
+    return delay({ delete: true, trailers: true, recaps: true, autoRemove: true, request: true, trending: true, isAdmin: true }, 60)
   }
   async settings(): Promise<ExtrasSettings> {
     return delay(Object.assign({}, this.s))
@@ -500,6 +511,29 @@ export class MockExtras implements Extras {
       { youtubeId: 'ddddddddddd', title: 'Season recap in 5 minutes', channel: 'Another Channel', durationSec: 301 },
     ])
   }
+  private discover: DiscoverItem[] = MOCK_DISCOVER.map((d) => Object.assign({}, d))
+  async discoverSearch(q: string): Promise<DiscoverItem[]> {
+    const n = q.toLowerCase()
+    return delay(this.discover.filter((d) => d.title.toLowerCase().indexOf(n) >= 0).map((d) => Object.assign({}, d)), 250)
+  }
+  async trending(kind: 'movie' | 'series'): Promise<DiscoverItem[]> {
+    return delay(this.discover.filter((d) => d.kind === kind).map((d) => Object.assign({}, d)), 200)
+  }
+  async request(item: DiscoverItem): Promise<RequestResult> {
+    const d = this.discover.filter((x) => x.kind === item.kind && x.tmdbId === item.tmdbId)[0]
+    if (!d) throw new Error('Not found')
+    if (d.state !== 'none') throw new CompanionError(409, d.title + ' is already added')
+    d.state = 'downloading'
+    return delay({ title: d.title, state: 'downloading', message: 'Added ' + d.title + ' and searching for a release' } as RequestResult, 500)
+  }
+  async requestOptions(): Promise<RequestOptions> {
+    return delay({
+      movie: { profiles: [{ id: 1, name: 'HD-1080p' }, { id: 2, name: 'Ultra-HD' }, { id: 3, name: 'Any' }], roots: [{ path: '/data/movies' }, { path: '/data/movies-4k' }] },
+      series: { profiles: [{ id: 1, name: 'HD-1080p' }, { id: 4, name: 'WEB-720p' }], roots: [{ path: '/data/tv' }] },
+      defaults: { movieProfileId: 1, movieRootFolder: '/data/movies', seriesProfileId: 1, seriesRootFolder: '/data/tv' },
+    })
+  }
+
   ytStreamUrl(youtubeId: string, quality: TrailerQuality): string {
     return this.video ? this.video + '#' + youtubeId + '-' + quality : 'mock://yt/' + youtubeId + '?q=' + quality
   }

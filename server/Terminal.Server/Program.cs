@@ -18,6 +18,7 @@ builder.Services.AddSingleton<ITokenValidator>(_ =>
 builder.Services.AddSingleton(_ => UpstreamHttp.CreateDefault());
 builder.Services.AddSingleton<JellyfinApi>();
 builder.Services.AddSingleton<DeleteService>();
+builder.Services.AddSingleton<RequestService>();
 builder.Services.AddSingleton<AutoRemover>();
 builder.Services.AddSingleton<YtResolver>();
 builder.Services.AddHostedService<AutoRemoveService>();
@@ -26,7 +27,8 @@ var app = builder.Build();
 var webFound = Directory.Exists(opts.WebDir);
 Console.WriteLine($"Terminal companion {TerminalOptions.Version}: port {opts.Port}, jellyfin {opts.JellyfinUrl}, data {opts.DataDir}, web {(webFound ? opts.WebDir : "not found")}");
 Console.WriteLine($"Features: delete {(opts.CanDelete ? $"on (radarr {(opts.Radarr is null ? "no" : "yes")}, sonarr {(opts.Sonarr is null ? "no" : "yes")})" : "off")}, " +
-                  $"auto-remove {(opts.CanAutoRemove ? "available" : "off")}, trailers/recaps {(opts.CanYouTube ? "on" : "off")}");
+                  $"auto-remove {(opts.CanAutoRemove ? "available" : "off")}, trailers/recaps {(opts.CanYouTube ? "on" : "off")}, " +
+                  $"add media {(opts.CanRequest ? "on" : "off")}, trending {(opts.CanTrending ? "on" : "off")}");
 
 // X-Reel-Token: the header of clients from before the rename (when the app was called Reel).
 app.UseCors(p => p.AllowAnyOrigin().WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
@@ -132,7 +134,8 @@ authed.MapPut("/prefs/library/{libraryId}", (HttpContext http, Store store, stri
 IResult Forbidden() => Error(403, "admin only");
 
 authed.MapGet("/capabilities", (HttpContext http) =>
-    Results.Json(new CapabilitiesResponse(opts.CanDelete, opts.CanYouTube, opts.CanYouTube, opts.CanAutoRemove, User(http).IsAdmin),
+    Results.Json(new CapabilitiesResponse(opts.CanDelete, opts.CanYouTube, opts.CanYouTube, opts.CanAutoRemove, User(http).IsAdmin,
+        opts.CanRequest, opts.CanTrending),
         TerminalJson.Default.CapabilitiesResponse));
 
 // ---- Settings (global; admins write) ----
@@ -199,6 +202,73 @@ authed.MapPost("/delete/{itemId}", async (HttpContext http, DeleteService delete
         return outcome.Status == 200
             ? Results.Json(new DeleteResponse(outcome.Deleted, outcome.Message), TerminalJson.Default.DeleteResponse)
             : Error(outcome.Status, outcome.Message);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+// ---- Add movies and series through Radarr/Sonarr (admins) ----
+
+authed.MapGet("/discover/search", async (HttpContext http, RequestService requests, string? q) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    q = q?.Trim();
+    if (q is not { Length: >= 2 and <= 100 } || q.Any(char.IsControl)) return Bad("q must be 2-100 characters");
+    if (!opts.CanRequest) return Error(501, "Neither Radarr nor Sonarr is configured");
+    try
+    {
+        return Results.Json(new DiscoverResponse(await requests.SearchAsync(q, http.RequestAborted)), TerminalJson.Default.DiscoverResponse);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+authed.MapGet("/discover/trending", async (HttpContext http, RequestService requests, string? kind) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (kind is not ("movie" or "series")) return Bad("kind must be movie or series");
+    if (!opts.CanTrending) return Error(501, "Trending needs TMDB_API_KEY and Radarr or Sonarr");
+    if (kind == "movie" ? !requests.HasRadarr : !requests.HasSonarr) return Error(501, $"{(kind == "movie" ? "Radarr" : "Sonarr")} is not configured");
+    try
+    {
+        return Results.Json(new DiscoverResponse(await requests.TrendingAsync(kind, http.RequestAborted)), TerminalJson.Default.DiscoverResponse);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+authed.MapPost("/request", async (HttpContext http, Store store, RequestService requests, RequestBody body) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (body.Kind is not ("movie" or "series")) return Bad("kind must be movie or series");
+    if (body.TmdbId is <= 0 || body.TvdbId is <= 0) return Bad("ids must be positive integers");
+    if (body.Kind == "movie" && body.TmdbId is null) return Bad("a movie needs tmdbId");
+    if (body.Kind == "series" && body.TmdbId is null && body.TvdbId is null) return Bad("a series needs tvdbId or tmdbId");
+    if (body.Kind == "movie" ? !requests.HasRadarr : !requests.HasSonarr) return Error(501, $"{(body.Kind == "movie" ? "Radarr" : "Sonarr")} is not configured");
+    try
+    {
+        var outcome = await requests.AddAsync(body.Kind, body.TmdbId, body.TvdbId, store.GetSettings(), http.RequestAborted);
+        return outcome.Added is { } added ? Results.Json(added, TerminalJson.Default.RequestResponse) : Error(outcome.Status, outcome.Message);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+authed.MapGet("/request/options", async (HttpContext http, Store store, RequestService requests) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (!opts.CanRequest) return Error(501, "Neither Radarr nor Sonarr is configured");
+    try
+    {
+        return Results.Json(await requests.OptionsAsync(store.GetSettings(), http.RequestAborted), TerminalJson.Default.RequestOptionsResponse);
     }
     catch (UpstreamException e)
     {

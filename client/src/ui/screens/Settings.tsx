@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { DEFAULT_SETTINGS } from '../../api/companion'
-import type { ExtrasSettings, PendingRemoval, RemovalLogEntry } from '../../api/companion'
+import type { ArrOptionSet, ExtrasSettings, PendingRemoval, RemovalLogEntry, RequestOptions } from '../../api/companion'
 import type { UserSummary } from '../../api/types'
 import { LANGUAGES, NO_PREFS, languageLabel } from '../../player/tracks'
 import type { TrackPrefs } from '../../player/tracks'
@@ -64,6 +64,9 @@ export function SettingsScreen(props: { active: boolean }) {
   const saveTimer = useRef(0)
   const unsaved = useRef<Partial<ExtrasSettings>>({})
   const admin = features.isAdmin
+  const adding = extras.shared && features.request && admin
+  const [options, setOptions] = useState<RequestOptions | null>(null)
+  const [optionsError, setOptionsError] = useState('')
   const cleanup = extras.shared && features.autoRemove && admin
 
   const load = () => {
@@ -88,6 +91,11 @@ export function SettingsScreen(props: { active: boolean }) {
     extras.pendingRemovals().then(setPending, () => setPending([]))
     extras.removalLog().then(setLog, () => setLog([]))
   }, [cleanup])
+
+  useEffect(() => {
+    if (!adding) return
+    extras.requestOptions().then(setOptions, (e) => setOptionsError(errorText(e)))
+  }, [adding])
 
   useEffect(() => {
     if (props.active) ensureFocus()
@@ -126,6 +134,24 @@ export function SettingsScreen(props: { active: boolean }) {
       )
     }, delay || 0)
   }
+
+  const addGroup = (
+    label: string, set: ArrOptionSet | null, profileId: number | null, root: string | null,
+    saveProfile: (id: number) => void, saveRoot: (path: string) => void,
+  ) => set ? (
+    <div>
+      <Setting name={label + ' quality'} hint="Quality profile used when adding.">
+        {set.profiles.map((p) => (
+          <Button key={p.id} class={'btn-sm btn-chip' + (profileId === p.id ? ' is-current' : '')} onClick={() => saveProfile(p.id)}>{p.name}</Button>
+        ))}
+      </Setting>
+      <Setting name={label + ' folder'} hint="Where new titles are stored.">
+        {set.roots.map((r) => (
+          <Button key={r.path} class={'btn-sm btn-chip no-liga' + (root === r.path ? ' is-current' : '')} onClick={() => saveRoot(r.path)}>{r.path}</Button>
+        ))}
+      </Setting>
+    </div>
+  ) : null
 
   const days = settings.autoRemoveDays
   const setDays = (d: number) => change({ autoRemoveDays: Math.max(MIN_DAYS, Math.min(MAX_DAYS, d)) }, SAVE_DELAY_MS)
@@ -254,6 +280,26 @@ export function SettingsScreen(props: { active: boolean }) {
                 </div>
               </div>
             )}
+          </section> : null}
+
+          {status === 'ok' && adding ? <section class="panel">
+            <h2 class="panel-title">Adding</h2>
+            <p class="panel-text">
+              Pressing a title in Search adds it to Radarr or Sonarr straight away, with these choices.
+            </p>
+            {!options && !optionsError ? <Spinner /> : null}
+            {optionsError ? <div class="list-empty">Can't load the options: {optionsError}</div> : null}
+            {options ? (
+              <div>
+                {addGroup('Movie', options.movie, settings.movieProfileId != null ? settings.movieProfileId : options.defaults.movieProfileId,
+                  settings.movieRootFolder || options.defaults.movieRootFolder,
+                  (id) => change({ movieProfileId: id }), (path) => change({ movieRootFolder: path }))}
+                {addGroup('Series', options.series, settings.seriesProfileId != null ? settings.seriesProfileId : options.defaults.seriesProfileId,
+                  settings.seriesRootFolder || options.defaults.seriesRootFolder,
+                  (id) => change({ seriesProfileId: id }), (path) => change({ seriesRootFolder: path }))}
+                {!options.movie && !options.series ? <div class="list-empty">Neither Radarr nor Sonarr is set up.</div> : null}
+              </div>
+            ) : null}
           </section> : null}
 
           <section class="panel">

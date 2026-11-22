@@ -4,7 +4,7 @@ import type { Capabilities } from '../api/companion'
 import type { MediaItem } from '../api/types'
 import { actionIds, deleteChoices, hidePlan, recapSeason } from './actions'
 
-const ALL: Capabilities = { delete: true, trailers: true, recaps: true, autoRemove: true, isAdmin: true }
+const ALL: Capabilities = { delete: true, trailers: true, recaps: true, autoRemove: true, request: true, trending: true, isAdmin: true }
 const movie: MediaItem = { id: 'm', kind: 'movie', title: 'M' }
 const ep = (season: number, episode: number, extra?: Partial<MediaItem>): MediaItem =>
   Object.assign({ id: 'e', kind: 'episode', title: 'E', seriesId: 's', seasonNumber: season, episodeNumber: episode }, extra || {})

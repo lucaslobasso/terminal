@@ -42,6 +42,28 @@ public static class SettingsUpdate
                     if (v.ValueKind != JsonValueKind.String || v.GetString() is not ("720" or "low")) return "trailerQuality must be \"720\" or \"low\"";
                     s = s with { TrailerQuality = v.GetString()! };
                     break;
+                case "movieProfileId" or "seriesProfileId":
+                {
+                    int? id = null;
+                    if (v.ValueKind != JsonValueKind.Null)
+                    {
+                        if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var n) || n < 1) return $"{p.Name} must be a positive integer or null";
+                        id = n;
+                    }
+                    s = p.Name == "movieProfileId" ? s with { MovieProfileId = id } : s with { SeriesProfileId = id };
+                    break;
+                }
+                case "movieRootFolder" or "seriesRootFolder":
+                {
+                    string? path = null;
+                    if (v.ValueKind != JsonValueKind.Null)
+                    {
+                        if (v.ValueKind != JsonValueKind.String || !ValidRootFolder(v.GetString())) return $"{p.Name} must be a folder path (1-300 characters) or null";
+                        path = v.GetString()!.Trim();
+                    }
+                    s = p.Name == "movieRootFolder" ? s with { MovieRootFolder = path } : s with { SeriesRootFolder = path };
+                    break;
+                }
                 default:
                     return $"unknown setting '{p.Name}'";
             }
@@ -49,4 +71,8 @@ public static class SettingsUpdate
         result = s;
         return null;
     }
+
+    /// <summary>A Radarr/Sonarr root folder path: 1-300 characters after trimming, no control characters.</summary>
+    public static bool ValidRootFolder(string? s) =>
+        s?.Trim() is { Length: >= 1 and <= 300 } t && !t.Any(char.IsControl);
 }

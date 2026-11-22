@@ -18,6 +18,10 @@ public sealed record TerminalOptions(int Port, string JellyfinUrl, string Jellyf
     public bool CanDelete => Radarr is not null || Sonarr is not null;
     public bool CanYouTube => YtResolverUrl is not null;
     public bool CanAutoRemove => JellyfinApiKey is not null && CanDelete;
+    /// <summary>TMDB v3 API key (32 hex) or v4 read access token. Optional: the trending row on Search.</summary>
+    public string? TmdbApiKey { get; init; }
+    public bool CanRequest => Radarr is not null || Sonarr is not null;
+    public bool CanTrending => CanRequest && TmdbApiKey is not null;
 
     public static TerminalOptions From(IConfiguration c)
     {
@@ -55,6 +59,7 @@ public sealed record TerminalOptions(int Port, string JellyfinUrl, string Jellyf
             Sonarr = Arr(c, "SONARR"),
             YtResolverUrl = Url(c, "YT_RESOLVER_URL"),
             YtResolverToken = Opt(c, "YT_RESOLVER_TOKEN"),
+            TmdbApiKey = Opt(c, "TMDB_API_KEY"),
         };
     }
 
