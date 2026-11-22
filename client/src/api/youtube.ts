@@ -1,7 +1,17 @@
 // YouTube helpers. Terminal never talks to YouTube from the client: the companion resolves and
 // proxies the stream (see Extras.ytStreamUrl).
 
-export type TrailerQuality = '720' | 'low'
+export type TrailerQuality = '2160' | '1080' | '720' | 'low'
+
+/** The next quality down for a stream that fails to play; null for the lowest. */
+export function lowerQuality(q: TrailerQuality): TrailerQuality | null {
+  return q === '2160' ? '1080' : q === '1080' ? '720' : q === '720' ? 'low' : null
+}
+
+/** Settings values from the server: anything unknown becomes 1080. */
+export function parseTrailerQuality(v: unknown): TrailerQuality {
+  return v === '2160' || v === '1080' || v === '720' || v === 'low' ? v : '1080'
+}
 
 const ID = /^[A-Za-z0-9_-]{11}$/
 

@@ -421,7 +421,7 @@ media.MapGet("/yt/stream/{youtubeId}", async (HttpContext http, Store store, YtR
 {
     if (!YouTube.IsValidId(youtubeId)) return Bad("invalid YouTube id");
     q ??= store.GetSettings().TrailerQuality;
-    if (q is not ("720" or "low")) return Bad("q must be 720 or low");
+    if (q is not ("2160" or "1080" or "720" or "low")) return Bad("q must be 2160, 1080, 720 or low");
     if (!opts.CanYouTube) return Error(501, "YT_RESOLVER_URL is not configured");
     HttpResponseMessage upstream;
     try

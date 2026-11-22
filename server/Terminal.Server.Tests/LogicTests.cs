@@ -186,9 +186,9 @@ public class SettingsUpdateTests
     }
 
     [Fact]
-    public void Defaults_are_off_seven_days_no_owner_720()
+    public void Defaults_are_off_seven_days_no_owner_1080()
     {
-        Assert.Equal(new TerminalSettings(false, 7, null, "720"), TerminalSettings.Default);
+        Assert.Equal(new TerminalSettings(false, 7, null, "1080"), TerminalSettings.Default);
     }
 
     [Fact]
@@ -216,7 +216,7 @@ public class SettingsUpdateTests
     [InlineData("""{"autoRemoveEnabled":"yes"}""")]
     [InlineData("""{"ownerUserId":"bad id"}""")]
     [InlineData("""{"ownerUserId":5}""")]
-    [InlineData("""{"trailerQuality":"1080"}""")]
+    [InlineData("""{"trailerQuality":"1440"}""")]
     [InlineData("""{"surprise":1}""")]
     [InlineData("""[1]""")]
     public void Invalid_values_are_rejected(string json)

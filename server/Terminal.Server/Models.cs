@@ -26,7 +26,7 @@ public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recap
 public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality,
     int? MovieProfileId = null, string? MovieRootFolder = null, int? SeriesProfileId = null, string? SeriesRootFolder = null)
 {
-    public static readonly TerminalSettings Default = new(false, 7, null, "720");
+    public static readonly TerminalSettings Default = new(false, 7, null, "1080");
 }
 
 public sealed record HiddenEntry(string ItemId, string HiddenAt);

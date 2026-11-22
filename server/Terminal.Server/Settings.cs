@@ -39,7 +39,7 @@ public static class SettingsUpdate
                     s = s with { OwnerUserId = v.GetString() };
                     break;
                 case "trailerQuality":
-                    if (v.ValueKind != JsonValueKind.String || v.GetString() is not ("720" or "low")) return "trailerQuality must be \"720\" or \"low\"";
+                    if (v.ValueKind != JsonValueKind.String || v.GetString() is not ("2160" or "1080" or "720" or "low")) return "trailerQuality must be \"2160\", \"1080\", \"720\" or \"low\"";
                     s = s with { TrailerQuality = v.GetString()! };
                     break;
                 case "movieProfileId" or "seriesProfileId":
