@@ -108,7 +108,7 @@ describe('CompanionExtras', () => {
 
   it('shows the server message on a 409', async () => {
     reply(409, { error: 'Already in Radarr' })
-    const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const }
+    const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null }
     const err = await new CompanionExtras('http://x', 't').request(item).catch((e) => e)
     expect(err).toBeInstanceOf(CompanionError)
     expect(err.message).toBe('Already in Radarr')
@@ -118,5 +118,76 @@ describe('CompanionExtras', () => {
     reply(403, { error: 'admin only' })
     const err = await new CompanionExtras('http://x', 't').requestOptions().catch((e) => e)
     expect(err.message).toBe('Only an administrator can do that')
+  })
+  const movie = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 7, tvdbId: null, state: 'none' as const, anime: false, progress: null }
+  const show = Object.assign({}, movie, { kind: 'series' as const, tmdbId: 8, tvdbId: 9 })
+  const spy = (status: number, body: unknown) => {
+    const calls: { url: string; method?: string; body?: string }[] = []
+    g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+      calls.push({ url, method: init && init.method, body: init && init.body })
+      return { ok: status < 400, status, json: async () => body }
+    }
+    return calls
+  }
+
+  it('reads downloads with progress and defaults the missing parts', async () => {
+    reply(200, { items: [{ kind: 'movie', title: 'A', tmdbId: 7, state: 'downloading', anime: true, progress: { status: 'downloading', percent: 40, etaSeconds: 90 } }, { kind: 'movie', title: 'B', state: 'none' }] })
+    const list = await new CompanionExtras('http://x', 't').downloads()
+    expect(list[0].anime).toBe(true)
+    expect(list[0].progress).toEqual({ status: 'downloading', percent: 40, etaSeconds: 90, sizeBytes: null, leftBytes: null, message: null, episodes: null })
+    expect(list[1].progress).toBe(null)
+    expect(list[1].anime).toBe(false)
+  })
+
+  it('builds the detail and recap URLs from the ids that exist', async () => {
+    const calls = spy(200, { backdropUrl: 'https://i/b.jpg', cast: [{ name: 'N', character: null, photoUrl: null }], trailers: [{ name: 'T', youtubeId: 'abc' }] })
+    const x = new CompanionExtras('http://x', 't')
+    const d = await x.discoverDetail(show)
+    expect(calls[0].url).toBe('http://x/api/discover/detail?kind=series&tmdbId=8&tvdbId=9')
+    expect(d.title).toBe('A')
+    expect(d.cast.length).toBe(1)
+    expect(d.trailers[0].youtubeId).toBe('abc')
+    expect(d.genres).toEqual([])
+    await x.discoverDetail(movie)
+    expect(calls[1].url).toBe('http://x/api/discover/detail?kind=movie&tmdbId=7')
+    await x.discoverRecaps(show, 2)
+    expect(calls[2].url).toBe('http://x/api/discover/recaps?tmdbId=8&tvdbId=9&season=2')
+    await x.discoverRecaps(movie)
+    expect(calls[3].url).toBe('http://x/api/discover/recaps?tmdbId=7')
+  })
+
+  it('asks for anime trending with kind=anime', async () => {
+    const calls = spy(200, { items: [] })
+    await new CompanionExtras('http://x', 't').trending('anime')
+    expect(calls[0].url).toBe('http://x/api/discover/trending?kind=anime')
+  })
+
+  it('posts the cancel with the ids', async () => {
+    const calls = spy(200, { title: 'A', message: 'Cancelled A' })
+    const r = await new CompanionExtras('http://x', 't').cancelRequest(show)
+    expect(calls[0].method).toBe('POST')
+    expect(calls[0].url).toBe('http://x/api/request/cancel')
+    expect(JSON.parse(calls[0].body as string)).toEqual({ kind: 'series', tmdbId: 8, tvdbId: 9 })
+    expect(r.message).toBe('Cancelled A')
+  })
+
+  it('shows the server text on a cancel 409 and on a discover 404', async () => {
+    reply(409, { error: 'Already has files, delete it from the library' })
+    const x = new CompanionExtras('http://x', 't')
+    expect((await x.cancelRequest(movie).catch((e) => e)).message).toBe('Already has files, delete it from the library')
+    reply(404, { error: 'No such title' })
+    expect((await x.cancelRequest(movie).catch((e) => e)).message).toBe('No such title')
+    expect((await x.discoverDetail(movie).catch((e) => e)).message).toBe('No such title')
+    expect((await x.downloads().catch((e) => e)).message).toBe('No such title')
+  })
+
+  it('keeps the fixed 404 text elsewhere, and LocalExtras throws for the new calls', async () => {
+    reply(404, { error: 'whatever' })
+    expect((await new CompanionExtras('http://x', 't').requestOptions().catch((e) => e)).message).toBe('Not found on the Terminal server')
+    const l = new LocalExtras()
+    await expect(l.downloads()).rejects.toThrow(/Terminal server/)
+    await expect(l.discoverDetail()).rejects.toThrow(/Terminal server/)
+    await expect(l.discoverRecaps()).rejects.toThrow(/Terminal server/)
+    await expect(l.cancelRequest()).rejects.toThrow(/Terminal server/)
   })
 })

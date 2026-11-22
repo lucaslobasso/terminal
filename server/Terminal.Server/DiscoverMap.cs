@@ -18,10 +18,40 @@ public static class DiscoverMap
     private static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     public static DiscoverItem FromRadarr(ArrMedia m) => new("movie", Text(m.Title) ?? "Untitled", Positive(m.Year), Text(m.Overview),
-        PosterUrl(m.Images, m.RemotePoster), Positive(m.TmdbId), null, State(m.Id > 0, m.HasFile));
+        PosterUrl(m.Images, m.RemotePoster), Positive(m.TmdbId), null, State(m.Id > 0, m.HasFile), null, IsAnime(m));
 
     public static DiscoverItem FromSonarr(ArrMedia s) => new("series", Text(s.Title) ?? "Untitled", Positive(s.Year), Text(s.Overview),
-        PosterUrl(s.Images, s.RemotePoster), Positive(s.TmdbId), Positive(s.TvdbId), State(s.Id > 0, s.Statistics?.EpisodeFileCount > 0));
+        PosterUrl(s.Images, s.RemotePoster), Positive(s.TmdbId), Positive(s.TvdbId), State(s.Id > 0, s.Statistics?.EpisodeFileCount > 0), null, IsAnime(s));
+
+    // ---- Anime detection (Movies / Shows / Anime filter on Search) ----
+
+    public const int TmdbAnimationGenre = 16;
+
+    /// <summary>
+    /// Anime: a genre named "Anime", or "Animation" from Japan (original language Japanese/"ja", or origin country JP),
+    /// or a Sonarr series of type "anime".
+    /// </summary>
+    public static bool IsAnime(IEnumerable<string>? genres, string? originalLanguage, string? seriesType = null, IEnumerable<string>? originCountry = null)
+    {
+        if (string.Equals(seriesType?.Trim(), "anime", StringComparison.OrdinalIgnoreCase)) return true;
+        var g = (genres ?? []).Where(x => x is not null).Select(x => x.Trim()).ToList();
+        if (g.Any(x => x.Equals("Anime", StringComparison.OrdinalIgnoreCase))) return true;
+        if (!g.Any(x => x.Equals("Animation", StringComparison.OrdinalIgnoreCase))) return false;
+        var lang = originalLanguage?.Trim();
+        return string.Equals(lang, "Japanese", StringComparison.OrdinalIgnoreCase) || string.Equals(lang, "ja", StringComparison.OrdinalIgnoreCase)
+               || (originCountry ?? []).Any(c => string.Equals(c?.Trim(), "JP", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static bool IsAnime(ArrMedia m) => IsAnime(m.Genres, m.OriginalLanguage?.Name, m.SeriesType);
+
+    /// <summary>A TMDB list entry: genre id 16 is Animation.</summary>
+    public static bool IsAnime(TmdbItem t) =>
+        IsAnime(t.GenreIds?.Contains(TmdbAnimationGenre) == true ? ["Animation"] : null, t.OriginalLanguage, null, t.OriginCountry);
+
+    /// <summary>A raw Radarr/Sonarr lookup object (genres, originalLanguage.name, seriesType).</summary>
+    public static bool IsAnime(JsonObject lookup) =>
+        IsAnime((lookup["genres"] as JsonArray)?.Select(Str).Where(x => x is not null).Select(x => x!), Str(lookup["originalLanguage"]?["name"]),
+            Str(lookup["seriesType"]));
 
     /// <summary>A TMDB trending entry; its state comes from the Radarr/Sonarr library, matched by TMDB id.</summary>
     public static DiscoverItem FromTmdb(TmdbItem t, string kind, IEnumerable<ArrMedia> library)
@@ -31,7 +61,7 @@ public static class DiscoverMap
         var hasFiles = match is not null && (movie ? match.HasFile : match.Statistics?.EpisodeFileCount > 0);
         return new DiscoverItem(kind, Text(movie ? t.Title : t.Name) ?? Text(t.Title ?? t.Name) ?? "Untitled",
             Year(movie ? t.ReleaseDate : t.FirstAirDate), Text(t.Overview), TmdbPoster(t.PosterPath), Positive(t.Id), null,
-            State(match is not null, hasFiles));
+            State(match is not null, hasFiles), null, IsAnime(t) || (match is not null && IsAnime(match)));
     }
 
     /// <summary>Year from an ISO date ("2021-10-22"), or null.</summary>
@@ -45,22 +75,29 @@ public static class DiscoverMap
     /// The poster as an absolute https URL: the Arr "poster" image (resized to w342 when it is a TMDB image), else
     /// Radarr's remotePoster. Null when neither is a usable https URL.
     /// </summary>
-    public static string? PosterUrl(List<ArrImage>? images, string? remotePoster)
+    public static string? PosterUrl(List<ArrImage>? images, string? remotePoster) => ImageUrl(images, "poster", PosterSize, remotePoster);
+
+    /// <summary>An Arr image of the given cover type as https (TMDB images resized to <paramref name="size"/>), else the fallback.</summary>
+    public static string? ImageUrl(List<ArrImage>? images, string coverType, string size, string? fallback = null)
     {
-        var url = images?.FirstOrDefault(i => string.Equals(i.CoverType, "poster", StringComparison.OrdinalIgnoreCase) && Https(i.RemoteUrl) is not null)?.RemoteUrl
-                  ?? remotePoster;
+        var url = images?.FirstOrDefault(i => string.Equals(i.CoverType, coverType, StringComparison.OrdinalIgnoreCase) && Https(i.RemoteUrl) is not null)?.RemoteUrl
+                  ?? fallback;
         url = Https(url);
         if (url is null) return null;
         if (url.StartsWith(TmdbImageBase, StringComparison.OrdinalIgnoreCase))
         {
             var rest = url[TmdbImageBase.Length..];
             var slash = rest.IndexOf('/');
-            if (slash > 0) return TmdbImageBase + PosterSize + rest[slash..];
+            if (slash > 0) return TmdbImageBase + size + rest[slash..];
         }
         return url;
     }
 
-    private static string? Https(string? url)
+    /// <summary>A TMDB image path ("/x.jpg") at the given size, or null.</summary>
+    public static string? TmdbImage(string? path, string size) =>
+        string.IsNullOrWhiteSpace(path) || !path.StartsWith('/') || path.Contains("..") ? null : TmdbImageBase + size + path.Trim();
+
+    public static string? Https(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return null;
         url = url.Trim();
@@ -129,7 +166,10 @@ public static class DiscoverMap
         return body;
     }
 
-    /// <summary>POST /api/v3/series from a Sonarr lookup result: every season monitored, season folders, search for missing.</summary>
+    /// <summary>
+    /// POST /api/v3/series from a Sonarr lookup result: every season monitored, season folders, search for missing.
+    /// A title detected as anime is added with seriesType "anime" (absolute numbering); otherwise the lookup's type.
+    /// </summary>
     public static JsonObject SeriesBody(JsonObject lookup, int profileId, string rootFolder)
     {
         var body = new JsonObject();
@@ -148,7 +188,7 @@ public static class DiscoverMap
         body["rootFolderPath"] = rootFolder;
         body["monitored"] = true;
         body["seasonFolder"] = true;
-        body["seriesType"] = Text(Str(lookup["seriesType"])) ?? "standard";
+        body["seriesType"] = IsAnime(lookup) ? "anime" : Text(Str(lookup["seriesType"])) ?? "standard";
         body["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
         return body;
     }

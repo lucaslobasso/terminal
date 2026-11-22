@@ -319,7 +319,7 @@ export function CardContent(props: { item: MediaItem; variant: CardVariant; titl
 }
 
 /** Calls `fn` when the element receives MENU_EVENT. */
-function useMenuEvent(ref: { current: HTMLElement | null }, fn: (() => void) | undefined): void {
+export function useMenuEvent(ref: { current: HTMLElement | null }, fn: (() => void) | undefined): void {
   const fnRef = useRef(fn)
   fnRef.current = fn
   const has = !!fn

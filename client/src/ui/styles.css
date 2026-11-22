@@ -249,6 +249,26 @@ h1, h2, h3, p { margin: 0; }
   text-overflow: ellipsis;
 }
 .grid-header .field { max-width: 64rem; }
+/* Search filter chips: padding keeps the focused chip's scale and ring inside the scroller. */
+.filters {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 66rem;
+  padding: 0.9rem 0.9rem 0.4rem;
+  margin: 0 -0.9rem -0.4rem;
+  white-space: nowrap;
+}
+.filters .btn { margin-right: var(--s2); }
+/* State badge on an Add to library card: icon and text side by side. */
+.card-badge .icon { width: 1.1em; height: 1.1em; margin: -0.2rem 0.35rem 0 -0.1rem; }
+/* On artwork the translucent success badge washes out: solid, with the dark on-accent text. */
+.card-badge.badge-success { background: var(--success); color: var(--on-accent); }
+/* Download progress on the discover detail page. */
+.dl-panel { max-width: 46rem; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: rgba(var(--bg-rgb), 0.55); }
+.dl-title { margin-bottom: var(--s2); color: var(--text); font-size: var(--fs-md); font-weight: 600; }
+.dl-sub { margin-top: var(--s2); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.dl-status { margin-top: 0; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: calc(-1 * var(--s2)); }
 /* The phone bar has one "Library" tab, so the library screen lists the libraries itself. On
    the rail every library is its own item and these chips stay hidden. */

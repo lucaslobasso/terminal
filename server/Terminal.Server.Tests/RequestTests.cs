@@ -355,7 +355,7 @@ public class RequestApiTests : IDisposable
         Assert.Equal(209867, item.GetProperty("tmdbId").GetInt32());
         Assert.Equal(JsonValueKind.Null, item.GetProperty("tvdbId").ValueKind);
         Assert.Equal("available", item.GetProperty("state").GetString());
-        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.GetAsync("/api/discover/trending?kind=anime")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.GetAsync("/api/discover/trending?kind=book")).StatusCode);
     }
 
     [Fact]

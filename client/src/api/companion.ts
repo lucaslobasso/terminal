@@ -49,6 +49,56 @@ export interface DiscoverItem {
   tmdbId: number | null
   tvdbId: number | null
   state: DiscoverState
+  /** Japanese animation (the server tells from the metadata). */
+  anime: boolean
+  /** What the download is doing; null unless state is 'downloading'. */
+  progress: Progress | null
+}
+
+export type ProgressStatus = 'searching' | 'waiting' | 'queued' | 'downloading' | 'importing' | 'stalled' | 'failed'
+
+export interface Progress {
+  status: ProgressStatus
+  /** 0..100, null when unknown. */
+  percent: number | null
+  etaSeconds: number | null
+  sizeBytes: number | null
+  leftBytes: number | null
+  message: string | null
+  /** Series: episodes being downloaded. */
+  episodes: number | null
+}
+
+export interface CastMember {
+  name: string
+  character: string | null
+  photoUrl: string | null
+}
+
+export interface TrailerRef {
+  name: string
+  youtubeId: string
+}
+
+/** A DiscoverItem with what the detail page shows. */
+export interface DiscoverDetail extends DiscoverItem {
+  backdropUrl: string | null
+  genres: string[]
+  runtimeMinutes: number | null
+  rating: number | null
+  certification: string | null
+  network: string | null
+  studio: string | null
+  seasonCount: number | null
+  status: string | null
+  releaseDate: string | null
+  cast: CastMember[]
+  trailers: TrailerRef[]
+}
+
+export interface CancelResult {
+  title: string
+  message: string
 }
 
 export interface RequestResult {
@@ -101,7 +151,7 @@ export interface RemovalLogEntry {
 export interface TrailerInfo {
   /** Trailers stored with the media (MediaApi.localTrailers). */
   local: number
-  remote: { name: string; youtubeId: string }[]
+  remote: TrailerRef[]
 }
 
 export interface Recap {
@@ -157,12 +207,20 @@ export interface Extras {
   ytStreamUrl(youtubeId: string, quality: TrailerQuality): string
   /** Admin only; needs capabilities().request. Movies and shows to add, matching a text. */
   discoverSearch(q: string): Promise<DiscoverItem[]>
-  /** Admin only; needs capabilities().trending. */
-  trending(kind: 'movie' | 'series'): Promise<DiscoverItem[]>
+  /** Admin only; needs capabilities().trending. `anime` is popular anime (shows, anime: true). */
+  trending(kind: 'movie' | 'series' | 'anime'): Promise<DiscoverItem[]>
   /** Admin only. Adds the item to Radarr/Sonarr with the saved defaults, in one step. */
   request(item: DiscoverItem): Promise<RequestResult>
   /** Admin only. Quality profiles and root folders to choose the defaults from. */
   requestOptions(): Promise<RequestOptions>
+  /** Admin only. Everything being downloaded for requests, newest first. */
+  downloads(): Promise<DiscoverItem[]>
+  /** Admin only. Synopsis, cast and trailers for a title that may not be in the library. */
+  discoverDetail(item: DiscoverItem): Promise<DiscoverDetail>
+  /** Admin only; needs capabilities().recaps. Recap videos for a show that may not be in the library. */
+  discoverRecaps(item: DiscoverItem, season?: number): Promise<Recap[]>
+  /** Admin only. Stops a download that has no files yet; rejects (409) when it already has files. */
+  cancelRequest(item: DiscoverItem): Promise<CancelResult>
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -208,6 +266,53 @@ export async function probeCompanion(base: string): Promise<string | null> {
   }
 }
 
+/** `kind=movie&tmdbId=1&tvdbId=2`, leaving out missing ids. */
+export function idQuery(item: { kind: string; tmdbId: number | null; tvdbId: number | null }): string {
+  let q = 'kind=' + item.kind
+  if (item.tmdbId != null) q += '&tmdbId=' + item.tmdbId
+  if (item.tvdbId != null) q += '&tvdbId=' + item.tvdbId
+  return q
+}
+
+function numOrNull(v: any): number | null {
+  return typeof v === 'number' && isFinite(v) ? v : null
+}
+
+function strOrNull(v: any): string | null {
+  return typeof v === 'string' && v ? v : null
+}
+
+function progressFromWire(p: any): Progress | null {
+  if (!p || typeof p !== 'object') return null
+  return {
+    status: p.status || 'queued',
+    percent: numOrNull(p.percent), etaSeconds: numOrNull(p.etaSeconds), sizeBytes: numOrNull(p.sizeBytes),
+    leftBytes: numOrNull(p.leftBytes), message: strOrNull(p.message), episodes: numOrNull(p.episodes),
+  }
+}
+
+function discoverFromWire(r: any): DiscoverItem {
+  return Object.assign({}, r, { anime: !!(r && r.anime), progress: progressFromWire(r && r.progress) }) as DiscoverItem
+}
+
+function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {
+  const base = discoverFromWire(Object.assign({}, fallback, r || {}))
+  return Object.assign(base, {
+    backdropUrl: strOrNull(r && r.backdropUrl),
+    genres: (r && r.genres) || [],
+    runtimeMinutes: numOrNull(r && r.runtimeMinutes),
+    rating: numOrNull(r && r.rating),
+    certification: strOrNull(r && r.certification),
+    network: strOrNull(r && r.network),
+    studio: strOrNull(r && r.studio),
+    seasonCount: numOrNull(r && r.seasonCount),
+    status: strOrNull(r && r.status),
+    releaseDate: strOrNull(r && r.releaseDate),
+    cast: (r && r.cast) || [],
+    trailers: (r && r.trailers) || [],
+  })
+}
+
 export class CompanionError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -226,14 +331,15 @@ export class CompanionExtras implements Extras {
     this.token = token
   }
 
-  private async call(method: string, path: string, body?: unknown): Promise<any> {
+  /** `serverText404`: a 404 carries a message meant for the user too (the discover endpoints). */
+  private async call(method: string, path: string, body?: unknown, serverText404 = false): Promise<any> {
     const headers: { [k: string]: string } = { 'X-Terminal-Token': this.token }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const res = await fetch(this.base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
     if (!res.ok) {
       // 409 (already added, no defaults yet) carries a message meant for the user.
       let served = ''
-      if (res.status === 409) {
+      if (res.status === 409 || (serverText404 && res.status === 404)) {
         try {
           const j = await res.json()
           if (j && typeof j.error === 'string') served = j.error
@@ -348,12 +454,12 @@ export class CompanionExtras implements Extras {
 
   async discoverSearch(q: string): Promise<DiscoverItem[]> {
     const r = await this.call('GET', '/api/discover/search?q=' + encodeURIComponent(q))
-    return (r && r.items) || []
+    return ((r && r.items) || []).map(discoverFromWire)
   }
 
-  async trending(kind: 'movie' | 'series'): Promise<DiscoverItem[]> {
+  async trending(kind: 'movie' | 'series' | 'anime'): Promise<DiscoverItem[]> {
     const r = await this.call('GET', '/api/discover/trending?kind=' + kind)
-    return (r && r.items) || []
+    return ((r && r.items) || []).map(discoverFromWire)
   }
 
   async request(item: DiscoverItem): Promise<RequestResult> {
@@ -366,6 +472,30 @@ export class CompanionExtras implements Extras {
       state: r && (r.state === 'available' || r.state === 'none') ? r.state : 'downloading',
       message: (r && r.message) || '',
     }
+  }
+
+  async downloads(): Promise<DiscoverItem[]> {
+    const r = await this.call('GET', '/api/discover/downloads', undefined, true)
+    return ((r && r.items) || []).map(discoverFromWire)
+  }
+
+  async discoverDetail(item: DiscoverItem): Promise<DiscoverDetail> {
+    const r = await this.call('GET', '/api/discover/detail?' + idQuery(item), undefined, true)
+    return detailFromWire(r, item)
+  }
+
+  async discoverRecaps(item: DiscoverItem, season?: number): Promise<Recap[]> {
+    let q = idQuery(item).replace(/^kind=[a-z]+&?/, '')
+    if (season != null) q += (q ? '&' : '') + 'season=' + season
+    return (await this.call('GET', '/api/discover/recaps?' + q, undefined, true)) || []
+  }
+
+  async cancelRequest(item: DiscoverItem): Promise<CancelResult> {
+    const body: { kind: string; tmdbId?: number; tvdbId?: number } = { kind: item.kind }
+    if (item.tmdbId != null) body.tmdbId = item.tmdbId
+    if (item.tvdbId != null) body.tvdbId = item.tvdbId
+    const r = await this.call('POST', '/api/request/cancel', body, true)
+    return { title: (r && r.title) || item.title, message: (r && r.message) || '' }
   }
 
   async requestOptions(): Promise<RequestOptions> {
@@ -507,5 +637,21 @@ export class LocalExtras implements Extras {
 
   async requestOptions(): Promise<RequestOptions> {
     throw new UnsupportedError('Adding to the library')
+  }
+
+  async downloads(): Promise<DiscoverItem[]> {
+    throw new UnsupportedError('Downloads')
+  }
+
+  async discoverDetail(): Promise<DiscoverDetail> {
+    throw new UnsupportedError('Title details')
+  }
+
+  async discoverRecaps(): Promise<Recap[]> {
+    throw new UnsupportedError('Recaps')
+  }
+
+  async cancelRequest(): Promise<CancelResult> {
+    throw new UnsupportedError('Cancelling downloads')
   }
 }

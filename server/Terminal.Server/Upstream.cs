@@ -151,6 +151,16 @@ public sealed class ArrApi(HttpClient http, ArrEndpoint ep, string service)
         return await Http.ReadAsync(res, type, Service, ct);
     }
 
+    /// <summary>GET that answers null on a 404 (an unknown id) instead of throwing.</summary>
+    public async Task<T?> GetOrNullAsync<T>(string pathAndQuery, JsonTypeInfo<T> type, CancellationToken ct) where T : class
+    {
+        using var req = Request(HttpMethod.Get, pathAndQuery);
+        using var res = await Http.SendAsync(http, req, Service, ct);
+        if (res.StatusCode == HttpStatusCode.NotFound) return null;
+        Http.EnsureOk(res, Service);
+        return await Http.ReadAsync(res, type, Service, ct);
+    }
+
     /// <summary>DELETE; a 404 counts as already gone and returns false.</summary>
     public async Task<bool> DeleteAsync(string pathAndQuery, CancellationToken ct)
     {

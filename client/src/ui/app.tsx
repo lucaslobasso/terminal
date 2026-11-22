@@ -5,7 +5,7 @@ import { createContext } from 'preact'
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { CompanionExtras, LocalExtras, NO_CAPABILITIES } from '../api/companion'
-import type { Capabilities, Extras } from '../api/companion'
+import type { Capabilities, DiscoverItem, Extras } from '../api/companion'
 import { JellyfinAdapter } from '../api/jellyfin'
 import { MockApi, MockExtras } from '../api/mock'
 import type { ClientInfo } from '../api/jellyfin'
@@ -27,6 +27,7 @@ import { LongPress } from './longpress'
 import { isSearchShortcut } from './shortcuts'
 import { Connect } from './screens/Connect'
 import { Detail } from './screens/Detail'
+import { DiscoverDetail } from './screens/DiscoverDetail'
 import { Home } from './screens/Home'
 import { LibraryScreen } from './screens/Library'
 import { PlayerScreen } from './screens/PlayerScreen'
@@ -34,6 +35,8 @@ import { Search } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
 import { TrailerScreen } from './screens/Trailer'
 import type { TrailerSource } from './screens/Trailer'
+import { DiscoverSheet } from './discover'
+import type { DiscoverMenuRequest } from './discover'
 import { ActionSheet, ProfileSheet } from './sheet'
 
 export const VERSION = '0.1.0'
@@ -64,6 +67,8 @@ export type Route =
   | { name: 'library'; id: string; title: string }
   | { name: 'search' }
   | { name: 'detail'; id: string }
+  /** A movie or show that may not be in the library yet (from Search's Add to library). */
+  | { name: 'discover'; item: DiscoverItem }
   | { name: 'player'; id: string; restart?: boolean }
   | { name: 'settings' }
   /** Trailers or recaps: a light player that steps through `sources`. */
@@ -116,6 +121,8 @@ export interface AppCtx {
   /** Shows a short message at the bottom of the screen. */
   toast(text: string): void
   openActions(req: ActionsRequest): void
+  /** The long-press menu of an Add to library card. */
+  openDiscoverMenu(req: DiscoverMenuRequest): void
 }
 
 const Ctx = createContext<AppCtx | null>(null)
@@ -526,6 +533,8 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
 
   const [actions, setActions] = useState<{ req: ActionsRequest; n: number } | null>(null)
   const openActions = (req: ActionsRequest) => setActions((a) => ({ req, n: a ? a.n + 1 : 1 }))
+  const [discoverMenu, setDiscoverMenu] = useState<{ req: DiscoverMenuRequest; n: number } | null>(null)
+  const openDiscoverMenu = (req: DiscoverMenuRequest) => setDiscoverMenu((m) => ({ req, n: m ? m.n + 1 : 1 }))
   const [profileOpen, setProfileOpen] = useState(false)
 
   // ---- shell nav ----
@@ -550,7 +559,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   }
 
   const ctx: AppCtx = {
-    api, extras, caps, features, nav, libraries, setLibraries, signOut: props.onSignOut, toast, openActions,
+    api, extras, caps, features, nav, libraries, setLibraries, signOut: props.onSignOut, toast, openActions, openDiscoverMenu,
   }
   const top = stack.length - 1
   const topName = stack[top].route.name
@@ -575,12 +584,14 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
             if (r.name === 'library') return <LibraryScreen key={e.key} active={active} id={r.id} title={r.title} />
             if (r.name === 'search') return <Search key={e.key} active={active} />
             if (r.name === 'detail') return <Detail key={e.key} active={active} id={r.id} />
+            if (r.name === 'discover') return <DiscoverDetail key={e.key} active={active} item={r.item} />
             if (r.name === 'settings') return <SettingsScreen key={e.key} active={active} />
             if (r.name === 'trailer') return <TrailerScreen key={e.key} active={active} title={r.title} sources={r.sources} />
             return <PlayerScreen key={e.key} active={active} id={r.id} restart={!!r.restart} />
           })}
         </div>
         {actions ? <ActionSheet key={actions.n} req={actions.req} onClose={() => setActions(null)} /> : null}
+        {discoverMenu ? <DiscoverSheet key={discoverMenu.n} req={discoverMenu.req} onClose={() => setDiscoverMenu(null)} /> : null}
         {profileOpen ? <ProfileSheet onClose={() => setProfileOpen(false)} /> : null}
         {toastMsg ? <Toast key={toastMsg.n} text={toastMsg.text} /> : null}
       </div>
