@@ -21,7 +21,7 @@ public sealed class FakeValidator : ITokenValidator
     };
 }
 
-public sealed class TerminalApp : WebApplicationFactory<Program>
+public class TerminalApp : WebApplicationFactory<Program>
 {
     public string DataDir { get; } = Directory.CreateTempSubdirectory("terminal-data-").FullName;
     public string? WebDir { get; }

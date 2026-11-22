@@ -2,7 +2,7 @@
 // access is guarded and the app works without it.
 
 import type { Session } from './api/jellyfin'
-import type { TrackPrefs } from './player/tracks'
+import type { TrackChoice } from './player/tracks'
 
 /** Every key this app stores starts with this. */
 const PREFIX = 'terminal.'
@@ -95,11 +95,11 @@ export function deviceId(): string {
 }
 
 /** Track choices made by hand, remembered per series (or per movie). */
-export function loadTrackChoice(key: string): Partial<TrackPrefs> | null {
-  return read<Partial<TrackPrefs>>(PREFIX + 'tracks.' + key)
+export function loadTrackChoice(key: string): TrackChoice | null {
+  return read<TrackChoice>(PREFIX + 'tracks.' + key)
 }
 
-export function saveTrackChoice(key: string, choice: Partial<TrackPrefs>): void {
+export function saveTrackChoice(key: string, choice: TrackChoice): void {
   write(PREFIX + 'tracks.' + key, choice)
 }
 

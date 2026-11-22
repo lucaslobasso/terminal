@@ -29,6 +29,16 @@ export interface TrackPrefs {
 
 export const NO_PREFS: TrackPrefs = { audio: '', subtitles: '' }
 
+/** What the viewer picked by hand for a series (saved on this device). */
+export interface TrackChoice extends Partial<TrackPrefs> {
+  /**
+   * The viewer picked a full (dialogue) track, not a signs/forced one. Without this, a
+   * subtitle language that matches the audio means "signs only", so someone who turned on
+   * English [SDH] for an English show would find them off again on the next episode.
+   */
+  subtitlesFull?: boolean
+}
+
 /** Normalises a language tag from a file ("ja", "JPN", "en-US") to a LANGUAGES code. */
 export function languageCode(tag: string): string {
   const t = (tag || '').toLowerCase().split(/[-_]/)[0]
@@ -51,21 +61,28 @@ export function pickAudio(tracks: AudioTrack[], pref: string, serverDefault: num
 
 const SIGNS_ONLY = /sign|song|forced|karaoke/i
 
+/** A track that only carries signs, songs or forced lines, not the whole dialogue. */
+export function isSignsTrack(t: SubtitleTrack): boolean {
+  return t.isForced || SIGNS_ONLY.test(t.label)
+}
+
 /**
  * Returns the subtitle track index, or -1 for none. When the audio is already in the
  * preferred subtitle language, only a forced/signs track is wanted (foreign dialogue,
- * on-screen text), not full subtitles.
+ * on-screen text), not full subtitles, unless `wantFull` says the viewer picked full ones.
  */
-export function pickSubtitle(tracks: SubtitleTrack[], pref: string, audioLanguage: string, serverDefault: number): number {
+export function pickSubtitle(
+  tracks: SubtitleTrack[], pref: string, audioLanguage: string, serverDefault: number, wantFull?: boolean,
+): number {
   if (pref === 'off') return -1
   if (!pref) {
     for (const t of tracks) if (t.index === serverDefault) return t.index
     return -1
   }
   const sameLang = tracks.filter((t) => languageCode(t.language) === pref)
-  const signs = sameLang.filter((t) => t.isForced || SIGNS_ONLY.test(t.label))
+  const signs = sameLang.filter(isSignsTrack)
   const full = sameLang.filter((t) => signs.indexOf(t) < 0)
-  if (languageCode(audioLanguage) === pref) return signs.length ? signs[0].index : -1
+  if (languageCode(audioLanguage) === pref && !wantFull) return signs.length ? signs[0].index : -1
   if (full.length) return full[0].index
   return signs.length ? signs[0].index : -1
 }

@@ -10,6 +10,7 @@ import { JellyfinAdapter } from '../api/jellyfin'
 import { MockApi, MockExtras } from '../api/mock'
 import type { ClientInfo } from '../api/jellyfin'
 import { browserCaps, tizenCaps } from '../api/profile'
+import { configureRemoteLog } from '../api/remote-log'
 import type { DeviceCaps, Library, MediaApi, MediaItem } from '../api/types'
 import { actionFor, deviceName, exitApp, isTizen, registerRemoteKeys } from '../platform'
 import type { Action } from '../platform'
@@ -398,6 +399,10 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   const extras: Extras = useMemo(() => {
     if (MOCK) return mockParam('nocomp') ? new LocalExtras() : new MockExtras(mockParam('video'))
     return conn.companionUrl ? new CompanionExtras(conn.companionUrl, conn.session.token) : new LocalExtras()
+  }, [conn])
+  // TV diagnostics go to the companion's log (api/remote-log.ts); off without a companion.
+  useEffect(() => {
+    configureRemoteLog(MOCK ? null : conn.companionUrl || null, conn.session.token, deviceName(), isTizen)
   }, [conn])
   const caps = useMemo(() => (isTizen ? tizenCaps() : browserCaps()), [])
   const [libraries, setLibraries] = useLibraries(api)
