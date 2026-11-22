@@ -9,6 +9,8 @@ export type ImageRef = string
 export interface Chapter {
   startMs: number
   name: string
+  /** Still from the chapter, when the server has extracted one; a URL via MediaApi.imageUrl. */
+  image?: ImageRef
 }
 
 export type PersonKind = 'actor' | 'director' | 'writer' | 'other'

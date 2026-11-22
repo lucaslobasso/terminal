@@ -2,7 +2,7 @@
 // so all of it is unit tested against recorded responses.
 
 import type {
-  AudioTrack, DeviceCaps, ImageRef, Library, MediaItem, Person, PlaybackPlan, PlaybackRequest,
+  AudioTrack, Chapter, DeviceCaps, ImageRef, Library, MediaItem, Person, PlaybackPlan, PlaybackRequest,
   Segment, SubtitleTrack,
 } from './types'
 
@@ -124,7 +124,13 @@ export function mapItem(d: Dto): MediaItem {
   }
 
   if (d.Chapters && d.Chapters.length) {
-    item.chapters = d.Chapters.map((c: Dto) => ({ startMs: ticksToMs(c.StartPositionTicks), name: c.Name || '' }))
+    item.chapters = d.Chapters.map((c: Dto, i: number) => {
+      const ch: Chapter = { startMs: ticksToMs(c.StartPositionTicks), name: c.Name || '' }
+      // Jellyfin serves chapter stills at /Items/{id}/Images/Chapter/{index}; imageUrl builds it.
+      const image = img(d.Id, 'Chapter/' + i, c.ImageTag)
+      if (image) ch.image = image
+      return ch
+    })
   }
   return item
 }

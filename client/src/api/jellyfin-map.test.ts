@@ -131,6 +131,15 @@ describe('mapItem', () => {
     ])
   })
 
+  it('maps chapter images to the Chapter/{index} image', () => {
+    const e = mapItem({
+      ...episode,
+      Chapters: [{ StartPositionTicks: 0, Name: 'A' }, { StartPositionTicks: 10_000_000, Name: 'B', ImageTag: 'tg' }],
+    })
+    expect(e.chapters![0].image).toBeUndefined()
+    expect(e.chapters![1].image).toBe(episode.Id + '|Chapter/1|tg')
+  })
+
   it('maps unknown types as other', () => {
     expect(mapItem({ Id: 'x', Type: 'BoxSet', Name: 'Collection' }).kind).toBe('other')
   })

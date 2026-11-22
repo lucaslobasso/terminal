@@ -8,17 +8,19 @@
 // `m`, never state variables, so long-lived callbacks cannot see stale values.
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { AudioTrack, MediaItem, PlaybackPlan, PlaybackRequest, PlaybackState, Segment, SegmentKind, SubtitleTrack } from '../../api/types'
+import type { AudioTrack, Chapter, MediaItem, PlaybackPlan, PlaybackRequest, PlaybackState, Segment, SegmentKind, SubtitleTrack } from '../../api/types'
 import { AvPlayPlayer } from '../../player/avplay'
 import { Html5Player } from '../../player/html5'
 import { activeSkip, creditsTemplate, isUsableMark, resolveSkip } from '../../player/skip'
 import type { Range, ResolvedRange, ResolvedSkip, SkipData } from '../../player/skip'
+import { barSegments, chapterAt, chapterName, nextChapterStart, prevChapterStart, usableChapters } from '../../player/chapters'
+import { clampTarget, SEEK_STEP_MS, SettleGate, stepTarget } from '../../player/seek-queue'
 import { startStyledSubs } from '../../player/styled-subs'
 import type { StyledSubs } from '../../player/styled-subs'
 import { cuesAt, parseAssPlain, parseTrackEvents } from '../../player/subtitles'
 import type { Cue } from '../../player/subtitles'
-import { isSignsTrack, languageCode, languageLabel, NO_PREFS, pickAudio, pickSubtitle } from '../../player/tracks'
-import type { TrackChoice, TrackPrefs } from '../../player/tracks'
+import { effectivePrefs, isSignsTrack, languageCode, languageLabel, pickAudio, pickSubtitle } from '../../player/tracks'
+import type { TrackChoice } from '../../player/tracks'
 import { flushRemoteLog, rlog } from '../../api/remote-log'
 import type { Player, PlayerState } from '../../player/types'
 import { hasAvPlay, isTizen, setScreenSaver } from '../../platform'
@@ -31,8 +33,9 @@ import type { IconName } from '../transit/src/Icon'
 import '../player.css'
 
 const HIDE_MS = 4000
-const SEEK_COMMIT_MS = 400
-/** Presses closer together than this count as holding the key. */
+/** AVPlay: the seek is sent this long after the last ±10 s press (seeking is slow on TVs). */
+const SEEK_COMMIT_MS = 350
+/** Rewind/fast-forward presses closer together than this count as holding the key. */
 const REPEAT_GAP_MS = 600
 const PROGRESS_MS = 10000
 const COUNTDOWN_S = 10
@@ -45,7 +48,9 @@ const EXTRAS_TIMEOUT_MS = 4000
 const CREDITS_TO_END_MS = 5000
 
 type Osd = 'hidden' | 'compact' | 'full'
-type Menu = 'audio' | 'subs' | 'markscope'
+type Menu = 'audio' | 'subs' | 'markscope' | 'chapters'
+/** The chapter name and time stay above the thumb this long after the last seek. */
+const SCRUB_LABEL_MS = 1500
 type Active = { kind: SegmentKind; range: ResolvedRange }
 interface Marking { kind: SegmentKind; startMs: number }
 
@@ -78,6 +83,13 @@ interface Mutable {
   seekCount: number
   seekAt: number
   seekDir: number
+  /** Holds the shown time at a seek's target until the player reports a time near it. */
+  settle: SettleGate
+  /** The full controls came up from the mouse; arrow keys keep seeking until Up/Down/Enter. */
+  osdByMouse: boolean
+  /** When the last seek was asked for (the scrub label shows for a moment after it). */
+  lastSeekAt: number
+  chapters: Chapter[]
   osd: Osd
   hideTimer: number
   menu: Menu | null
@@ -106,7 +118,7 @@ function newMutable(): Mutable {
     kind: hasAvPlay() ? 'avplay' : 'html5', fellBack: false, started: false, reported: false,
     startMs: 0, state: 'loading', error: null, pos: 0, posAt: 0, dur: 0,
     wantAudio: -1, wantSub: -1, inPlaceFailed: false, reloadSeq: 0,
-    pendingSeek: null, seekTimer: 0, seekCount: 0, seekAt: 0, seekDir: 0,
+    pendingSeek: null, seekTimer: 0, seekCount: 0, seekAt: 0, seekDir: 0, settle: new SettleGate(), osdByMouse: false, lastSeekAt: 0, chapters: [],
     osd: 'hidden', hideTimer: 0, menu: null, menuOpener: '',
     cues: [], shownCues: [], skip: {}, skipData: { season: {}, item: {} }, skipKey: '', active: null,
     marking: null, pendingMark: null, endedPending: false,
@@ -148,18 +160,6 @@ function sameCues(a: Cue[], b: Cue[]): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
   return true
-}
-
-/** Manual choice for the series, over the library's preference, over the server's defaults. */
-function effectivePrefs(saved: TrackChoice | null, lib: TrackPrefs | null): TrackChoice {
-  const base = lib || NO_PREFS
-  const ownSubs = !!(saved && saved.subtitles)
-  return {
-    audio: saved && saved.audio ? saved.audio : base.audio,
-    subtitles: saved && saved.subtitles ? saved.subtitles : base.subtitles,
-    // Only a hand-picked track says "full"; a library preference keeps the signs-only rule.
-    subtitlesFull: ownSubs && !!(saved && saved.subtitlesFull),
-  }
 }
 
 /** Short description of a subtitle track for the remote log (no ids, no URLs). */
@@ -214,9 +214,12 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
   const containerRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const seekRef = useRef<HTMLDivElement>(null)
-  const fillRef = useRef<HTMLDivElement>(null)
-  const thumbRef = useRef<HTMLDivElement>(null)
   const elapsedRef = useRef<HTMLSpanElement>(null)
+  const chapterRef = useRef<HTMLSpanElement>(null)
+  const headRef = useRef<HTMLDivElement>(null)
+  const labelRef = useRef<HTMLDivElement>(null)
+  const labelNameRef = useRef<HTMLSpanElement>(null)
+  const labelTimeRef = useRef<HTMLSpanElement>(null)
   const totalRef = useRef<HTMLSpanElement>(null)
 
   const skip = useMemo(() => resolveSkip({
@@ -226,6 +229,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     data: skipData,
   }), [dur, item, segments, skipData])
   m.skip = skip
+  const chapters = useMemo(() => usableChapters(item ? item.chapters : undefined, dur), [item, dur])
+  m.chapters = chapters
 
   const fsSupported = !isTizen && typeof document.documentElement.requestFullscreen === 'function'
 
@@ -280,15 +285,41 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     const pending = m.pendingSeek !== null
     const pos = pending ? (m.pendingSeek as number) : currentPos()
     const f = m.dur > 0 ? Math.max(0, Math.min(1, pos / m.dur)) : 0
-    if (fillRef.current) fillRef.current.style.transform = 'scaleX(' + f + ')'
-    if (thumbRef.current) thumbRef.current.style.left = (f * 100) + '%'
-    const text = fmt(pos) + '|' + fmt(m.dur) + '|' + pending
+    const bar = seekRef.current
+    if (bar) {
+      // One fill per chapter segment (a single one without chapters), each scaled to how much
+      // of its own segment has played.
+      const fills = bar.querySelectorAll('.seek-fill')
+      const segs = m.chapters
+      for (let i = 0; i < fills.length; i++) {
+        let sf = f
+        if (segs.length && m.dur > 0) {
+          const start = segs[i] ? segs[i].startMs : 0
+          const end = segs[i + 1] ? segs[i + 1].startMs : m.dur
+          sf = end > start ? Math.max(0, Math.min(1, (pos - start) / (end - start))) : 0
+        }
+        (fills[i] as HTMLElement).style.transform = 'scaleX(' + sf + ')'
+      }
+    }
+    // The head (thumb + label) spans the bar and slides by its own width; the label inside
+    // slides back by the same fraction, so it stays on screen at both ends.
+    if (headRef.current) headRef.current.style.transform = 'translateX(' + (f * 100) + '%)'
+    if (labelRef.current) labelRef.current.style.transform = 'translateX(' + (-f * 100) + '%)'
+    // While seeking and shortly after (a focused bar shows it too, through CSS).
+    const scrub = pending || Date.now() - m.lastSeekAt < SCRUB_LABEL_MS
+    const ci = chapterAt(m.chapters, pos)
+    const cname = ci >= 0 ? chapterName(m.chapters, ci) : ''
+    const text = fmt(pos) + '|' + fmt(m.dur) + '|' + pending + '|' + scrub + '|' + cname
     if (text === m.barText) return
     m.barText = text
+    if (bar) bar.className = 'seek' + (scrub ? ' is-scrub' : '') + (m.chapters.length ? ' has-chapters' : '')
+    if (labelNameRef.current) labelNameRef.current.textContent = cname
+    if (labelTimeRef.current) labelTimeRef.current.textContent = fmt(pos)
     if (elapsedRef.current) {
       elapsedRef.current.textContent = fmt(pos)
       elapsedRef.current.className = 'osd-time' + (pending ? ' is-pending' : '')
     }
+    if (chapterRef.current) chapterRef.current.textContent = cname
     if (totalRef.current) totalRef.current.textContent = fmt(m.dur)
   }
 
@@ -321,6 +352,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
   function hideOsd(): void {
     window.clearTimeout(m.hideTimer)
+    m.osdByMouse = false
     m.osd = 'hidden'
     setOsd('hidden')
   }
@@ -414,6 +446,11 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
   function onTime(ms: number): void {
     if (m.dead) return
+    if (m.settle.holding()) {
+      const target = m.settle.target as number
+      if (!m.settle.accept(ms, Date.now())) return
+      if (Math.abs(ms - target) > 500) rlog('seek', 'landed at ' + ms + ' ms for ' + target + ' ms (' + (ms - target) + ' ms)')
+    }
     m.pos = ms
     m.posAt = Date.now()
     tick()
@@ -545,43 +582,78 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     else if (m.state !== 'ended') play()
   }
 
+  /** One absolute seek, sent now. Clicks on the bar, skip and chapters land here directly. */
   function seekTo(ms: number): void {
     const p = m.player
     if (!p) return
     window.clearTimeout(m.seekTimer)
     m.pendingSeek = null
-    const max = m.dur > 0 ? m.dur - 1000 : ms
-    const t = Math.max(0, Math.min(max, ms))
+    const t = clampTarget(ms, m.dur)
+    rlog('seek', 'seek to ' + t + ' ms (' + m.kind + ', shown ' + Math.round(currentPos()) + ' ms, state ' + m.state + ')')
     p.seek(t)
     m.pos = t
     m.posAt = Date.now()
+    m.settle.start(t, m.posAt)
+    m.lastSeekAt = m.posAt
+    window.setTimeout(drawBar, SCRUB_LABEL_MS + 50) // takes the label down when paused too
     reportProgress()
     tick()
   }
 
   /**
-   * Repeated presses add up to one target, shown on the bar, and a single seek is made once
-   * the presses stop: seeking is slow on TVs. Holding the key makes the steps bigger.
+   * ±10 s (and rewind/fast-forward). Every press counts and adds to one pending target, from
+   * the position the viewer sees, so five presses are exactly 50 s. The bar and time show the
+   * target at once. On AVPlay a single absolute seek goes out once the presses stop; a <video>
+   * seeks on every press (its currentTime takes the new value at once). Only rewind and
+   * fast-forward grow their step while the key is held.
    */
   function seekBy(dir: number, baseStep: number): void {
     if (!m.player || m.error) return
-    const now = Date.now()
-    m.seekCount = now - m.seekAt < REPEAT_GAP_MS && dir === m.seekDir ? m.seekCount + 1 : 0
-    m.seekAt = now
-    m.seekDir = dir
-    const grown = m.seekCount >= 12 ? 60000 : m.seekCount >= 5 ? 30000 : 10000
-    const step = Math.max(baseStep, grown)
-    const from = m.pendingSeek !== null ? m.pendingSeek : currentPos()
-    const max = m.dur > 0 ? m.dur - 1000 : from + step
-    m.pendingSeek = Math.max(0, Math.min(max, from + dir * step))
+    let step = baseStep
+    if (baseStep > SEEK_STEP_MS) {
+      const now = Date.now()
+      m.seekCount = now - m.seekAt < REPEAT_GAP_MS && dir === m.seekDir ? m.seekCount + 1 : 0
+      m.seekAt = now
+      m.seekDir = dir
+      step = Math.max(baseStep, m.seekCount >= 12 ? 60000 : m.seekCount >= 5 ? 30000 : 0)
+    }
+    const shown = currentPos()
+    const target = stepTarget(m.pendingSeek, shown, dir * step, m.dur)
+    rlog('seek', 'press ' + (dir > 0 ? '+' : '-') + step / 1000 + 's: ' + (m.pendingSeek !== null ? 'pending ' + m.pendingSeek : 'shown ' + Math.round(shown))
+      + ' -> ' + target + ' ms')
     if (m.osd === 'hidden') showOsd('compact', false)
     else armHide()
+    if (m.kind !== 'avplay') {
+      seekTo(target)
+      return
+    }
+    m.pendingSeek = target
+    m.lastSeekAt = Date.now()
     drawBar()
     window.clearTimeout(m.seekTimer)
     m.seekTimer = window.setTimeout(() => {
       if (m.dead || m.pendingSeek === null) return
       seekTo(m.pendingSeek)
     }, SEEK_COMMIT_MS)
+  }
+
+  /** Channel up/down (Page Up/Down): to the next chapter, or the start of this/previous one. */
+  function jumpChapter(dir: number): void {
+    if (!m.player || m.error || !m.chapters.length) return
+    const pos = m.pendingSeek !== null ? m.pendingSeek : currentPos()
+    const t = dir > 0 ? nextChapterStart(m.chapters, pos) : prevChapterStart(m.chapters, pos)
+    rlog('seek', 'chapter ' + (dir > 0 ? 'next' : 'previous') + ' from ' + Math.round(pos) + ' ms -> ' + (t === null ? 'none' : t + ' ms'))
+    if (t === null) return
+    if (m.osd === 'hidden') showOsd('compact', false)
+    seekTo(t)
+  }
+
+  function chooseChapter(index: number): void {
+    const c = m.chapters[index]
+    closeMenu()
+    if (!c) return
+    seekTo(c.startMs)
+    if (m.osd === 'full') focusKey('chapters')
   }
 
   function leave(): void {
@@ -813,6 +885,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       case 'rew': seekBy(-1, 30000); return true
       case 'ff': seekBy(1, 30000); return true
       case 'next': goNext(); return true
+      case 'chup': if (!m.menu && m.chapters.length) { jumpChapter(1); return true } return false
+      case 'chdown': if (!m.menu && m.chapters.length) { jumpChapter(-1); return true } return false
       default: break
     }
     if (a === 'back') {
@@ -831,6 +905,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       return false
     }
     if (m.menu) return false // move inside the menu; enter picks
+    if (a === 'up' || a === 'down' || a === 'enter') m.osdByMouse = false
     if (m.osd !== 'full') {
       if (a === 'left' || a === 'right') {
         seekBy(a === 'left' ? -1 : 1, 10000)
@@ -845,6 +920,12 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
         return true
       }
       return false
+    }
+    // Full controls brought up by the mouse: the arrows keep seeking (as when the controls are
+    // hidden) until Up, Down or Enter says the viewer wants to move between the buttons.
+    if (m.osdByMouse && (a === 'left' || a === 'right')) {
+      seekBy(a === 'left' ? -1 : 1, SEEK_STEP_MS)
+      return true
     }
     // Full controls: the seek bar takes left/right itself when it has focus.
     if (seekRef.current && focused() === seekRef.current) {
@@ -906,14 +987,16 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       const lib = await libPrefs
       if (m.dead) return
 
-      const prefs = effectivePrefs(loadTrackChoice(m.seriesKey), lib)
+      const saved = loadTrackChoice(m.seriesKey)
+      const prefs = effectivePrefs(saved, lib, base.subtitles)
       const audio = pickAudio(base.audio, prefs.audio || '', base.audioIndex)
       const at = findAudio(base, audio)
       const sub = pickSubtitle(base.subtitles, prefs.subtitles || '', at ? at.language : '', base.defaultSubtitleIndex,
         prefs.subtitlesFull)
       const st0 = findSub(base, sub)
       rlog('subs', 'start: ' + base.subtitles.length + ' tracks, pref "' + (prefs.subtitles || '') + '"'
-        + (prefs.subtitlesFull ? ' full' : '') + ', audio ' + (at ? at.language : '?') + ', server default '
+        + (prefs.subtitlesFull ? ' full' : '') + ' (' + (saved && saved.subtitles ? 'saved for ' + (m.item && m.item.seriesId ? 'series' : 'item')
+        + (typeof saved.subtitlesFull === 'boolean' ? '' : ', old save') : lib && lib.subtitles ? 'library' : 'none') + '), audio ' + (at ? at.language : '?') + ', server default '
         + base.defaultSubtitleIndex + ' -> ' + (st0 ? subDesc(st0) : 'none'))
       m.basePlan = base
       m.wantAudio = audio
@@ -1063,8 +1146,9 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
   useEffect(() => {
     checkSkip(currentPos())
+    m.barText = '' // segments may have been re-rendered: write everything again
     drawBar()
-  }, [skip, osd])
+  }, [skip, osd, chapters])
 
   useEffect(() => {
     if (error) focusKey('goback')
@@ -1076,7 +1160,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
   const zones: { kind: SegmentKind; r: ResolvedRange }[] = []
   if (skip.intro) zones.push({ kind: 'intro', r: skip.intro })
   if (skip.credits) zones.push({ kind: 'credits', r: skip.credits })
-  const chapterTicks = dur > 0 && item && item.chapters ? item.chapters.filter((c) => c.startMs > 0 && c.startMs < dur) : []
+  const segs = barSegments(chapters, dur)
 
   const busy = !error && (pstate === 'loading' || pstate === 'buffering')
   const skipNext = !!active && active.kind === 'credits' && !!next && dur > 0 && active.range.endMs >= dur - CREDITS_TO_END_MS
@@ -1087,7 +1171,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
   const topCues = cues.filter((c) => c.top)
   const bottomCues = cues.filter((c) => !c.top)
 
-  const rootClass = 'player osd-' + osd + (busy ? ' is-busy' : '')
+  const rootClass = 'player osd-' + osd + (busy ? ' is-busy' : '') + (menu === 'chapters' ? ' has-chapters' : '')
 
   // Round icon buttons. The label shows as a caption under the focused button (a remote has
   // no hover, so no tooltip), and always while `on` (an open mark waiting for its end).
@@ -1126,7 +1210,11 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     <ScreenFrame active={props.active} class={rootClass}>
       <div
         class="player-root"
-        onMouseMove={() => { if (!m.error) showOsd('full', false) }}
+        onMouseMove={() => {
+          if (m.error) return
+          if (m.osd !== 'full') m.osdByMouse = true
+          showOsd('full', false)
+        }}
       >
         <div class="player-video" ref={containerRef} />
         <div class="player-hit" onClick={() => { togglePlay(); showOsd('full', false) }} />
@@ -1135,12 +1223,12 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           <div class="player-subs">
             {topCues.length > 0 && (
               <div class="subs-top">
-                {topCues.map((c, i) => <div key={i} class="sub-cue">{c.text}</div>)}
+                {topCues.map((c, i) => <div key={i} class="sub-cue no-liga">{c.text}</div>)}
               </div>
             )}
             {(bottomCues.length > 0 || subsLoading) && (
               <div class="subs-bottom">
-                {bottomCues.map((c, i) => <div key={i} class="sub-cue">{c.text}</div>)}
+                {bottomCues.map((c, i) => <div key={i} class="sub-cue no-liga">{c.text}</div>)}
                 {subsLoading && bottomCues.length === 0 && <div class="sub-loading">Loading subtitles…</div>}
               </div>
             )}
@@ -1173,6 +1261,12 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
               }}
             >
               <div class="seek-track">
+                {segs.map((g, i) => (
+                  <div key={i} class={'seek-seg' + (i === 0 ? ' is-first' : '') + (i === segs.length - 1 ? ' is-last' : '')}
+                    style={{ left: g.left + '%', width: g.width + '%' }}>
+                    <div class="seek-fill" />
+                  </div>
+                ))}
                 {zones.map((z) => (
                   <div
                     key={z.kind}
@@ -1180,13 +1274,20 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
                     style={{ left: pct(z.r.startMs) + '%', width: (pct(z.r.endMs) - pct(z.r.startMs)) + '%' }}
                   />
                 ))}
-                <div class="seek-fill" ref={fillRef} />
-                {chapterTicks.map((c, i) => <div key={i} class="seek-tick" style={{ left: pct(c.startMs) + '%' }} />)}
-                <div class="seek-thumb" ref={thumbRef} />
+                <div class="seek-head" ref={headRef}>
+                  <div class="seek-label" ref={labelRef}>
+                    <span class="seek-label-name" ref={labelNameRef} />
+                    <span class="seek-label-time" ref={labelTimeRef}>0:00</span>
+                  </div>
+                  <div class="seek-thumb" />
+                </div>
               </div>
             </div>
             <div class="osd-times">
-              <span class="osd-time" ref={elapsedRef}>0:00</span>
+              <span class="osd-now">
+                <span class="osd-time" ref={elapsedRef}>0:00</span>
+                <span class="osd-chapter" ref={chapterRef} />
+              </span>
               <span class="osd-time" ref={totalRef}>0:00</span>
             </div>
 
@@ -1202,6 +1303,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
               <div class="osd-group osd-group-end">
                 {plan && plan.audio.length > 0 && btn('audio', 'audio-track', 'Audio', () => openMenu('audio', 'audio'))}
                 {plan && plan.subtitles.length > 0 && btn('subs', 'subtitles', 'Subtitles', () => openMenu('subs', 'subs'))}
+                {chapters.length > 0 && btn('chapters', 'chapters', 'Chapters', () => openMenu('chapters', 'chapters'))}
                 {btn('mark-intro', 'flag', markingIntro ? 'Intro ends here' : 'Mark intro', () => pressMark('intro'),
                   { on: markingIntro })}
                 {btn('mark-credits', 'flag-checkered', markingCredits ? 'Credits end here' : 'Mark credits', () => pressMark('credits'),
@@ -1239,7 +1341,25 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           </div>
         )}
 
-        {menu && plan && (
+        {menu === 'chapters' && (
+          <div class="player-chapters" ref={menuRef} role="menu">
+            <div class="player-chapters-head">
+              <Icon name="chapters" />Chapters
+              <span class="player-chapters-count">{chapters.length}</span>
+            </div>
+            <div class="player-chapters-row" data-hscroll>
+              {chapters.map((c, i) => (
+                <ChapterCard key={i} index={i} chapter={c} name={chapterName(chapters, i)}
+                  image={c.image ? api.imageUrl(c.image, 384) : ''}
+                  current={i === chapterAt(chapters, m.pendingSeek !== null ? m.pendingSeek : currentPos())}
+                  onClick={() => chooseChapter(i)} />
+              ))}
+            </div>
+            <div class="player-chapters-hint">Enter plays from there · Back closes</div>
+          </div>
+        )}
+
+        {menu && menu !== 'chapters' && plan && (
           <div class="sheet player-menu" ref={menuRef} role="menu">
             <div class="sheet-grab" />
             <div class="sheet-head player-menu-title">
@@ -1298,6 +1418,29 @@ function MenuItem(props: { label: string; current: boolean; onClick: () => void 
     >
       <span class="list-lead player-menu-check">{props.current ? <Icon name="check" /> : null}</span>
       <span class="list-main"><span class="list-title no-liga">{props.label}</span></span>
+    </div>
+  )
+}
+
+function ChapterCard(props: { index: number; chapter: Chapter; name: string; image: string; current: boolean; onClick: () => void }) {
+  return (
+    <div
+      class={'chapter-card' + (props.current ? ' is-current' : '')}
+      role="menuitem"
+      aria-label={props.name + ', ' + fmt(props.chapter.startMs)}
+      data-f
+      data-current={props.current ? true : undefined}
+      tabIndex={-1}
+      onClick={props.onClick}
+    >
+      <div class="chapter-card-art">
+        {props.image
+          ? <img class="chapter-card-img" src={props.image} alt="" />
+          : <span class="chapter-card-num">{props.index + 1}</span>}
+        <span class="chapter-card-time no-liga">{fmt(props.chapter.startMs)}</span>
+        {props.current && <span class="chapter-card-now">Now</span>}
+      </div>
+      <div class="chapter-card-name">{props.name}</div>
     </div>
   )
 }

@@ -5,7 +5,7 @@
 // builds tree-shake it away. Keep it free of top-level side effects for that reason.
 
 import type {
-  HiddenEntry, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, Person,
+  Chapter, HiddenEntry, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, Person,
   Segment, SortKey, SubtitleTrack, UserSummary,
 } from './types'
 import { filterHidden } from './hidden'
@@ -232,6 +232,19 @@ function build(): Store {
   return s
 }
 
+/** Chapters spread over the runtime, with stills (the last one has none, as on many files). */
+function mockChapters(it: MediaItem): Chapter[] {
+  const names = it.kind === 'episode'
+    ? ['Cold open', 'Opening', 'Part A', 'Part B', 'Ending', 'Preview']
+    : ['Prologue', 'The harbor', 'Signal', 'Night crossing', 'The archive', 'Lighthouse', 'Return', 'Credits']
+  const weights = it.kind === 'episode' ? [0, 0.06, 0.1, 0.48, 0.92, 0.97] : [0, 0.08, 0.2, 0.36, 0.52, 0.7, 0.84, 0.95]
+  return names.map((name, i) => {
+    const c: Chapter = { startMs: Math.round(it.durationMs! * weights[i]), name }
+    if (i < names.length - 1) c.image = thumbArt(it.id + '-ch' + i, name)
+    return c
+  })
+}
+
 function delay<T>(v: T, ms = 120): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(v), ms))
 }
@@ -316,6 +329,7 @@ export class MockApi implements MediaApi {
       out.remoteTrailers = [{ name: it.title + ' — Official Trailer', url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' }]
       out.canDelete = true
     }
+    if ((it.kind === 'movie' || it.kind === 'episode') && it.durationMs) out.chapters = mockChapters(it)
     return delay(out, 80)
   }
 
@@ -425,7 +439,7 @@ export class MockApi implements MediaApi {
   subtitleUrl(plan: PlaybackPlan, track: SubtitleTrack): string {
     const events: { Text: string; StartPositionTicks: number; EndPositionTicks: number }[] = []
     for (let s = 1; s * 4000 < plan.durationMs; s++) {
-      events.push({ Text: track.label + ' line ' + s + '\nat ' + (s * 4) + ' s', StartPositionTicks: s * 4000 * 10000, EndPositionTicks: (s * 4000 + 3000) * 10000 })
+      events.push({ Text: track.label + ' line ' + s + ' -> "a != b"\nat ' + (s * 4) + ' s', StartPositionTicks: s * 4000 * 10000, EndPositionTicks: (s * 4000 + 3000) * 10000 })
     }
     return 'data:application/json,' + encodeURIComponent(JSON.stringify({ TrackEvents: events }))
   }
