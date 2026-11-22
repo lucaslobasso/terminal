@@ -16,6 +16,10 @@ export interface Capabilities {
   /** Recaps (YouTube) can be played. */
   recaps: boolean
   autoRemove: boolean
+  /** Radarr or Sonarr can take requests ("Add to library" in Search). */
+  request: boolean
+  /** Trending rows can be shown (TMDB). */
+  trending: boolean
   /** The signed-in user administers the media server. */
   isAdmin: boolean
 }
@@ -25,6 +29,48 @@ export interface ExtrasSettings {
   autoRemoveDays: number
   ownerUserId: string | null
   trailerQuality: TrailerQuality
+  /** Defaults for one-press adds; null lets the server pick. */
+  movieProfileId: number | null
+  movieRootFolder: string | null
+  seriesProfileId: number | null
+  seriesRootFolder: string | null
+}
+
+export type DiscoverState = 'available' | 'downloading' | 'none'
+
+/** A movie or show from TMDB/TVDB that may or may not be in the library yet. */
+export interface DiscoverItem {
+  kind: 'movie' | 'series'
+  title: string
+  year: number | null
+  overview: string | null
+  /** Absolute https URL, or a data: URI in mock mode. */
+  posterUrl: string | null
+  tmdbId: number | null
+  tvdbId: number | null
+  state: DiscoverState
+}
+
+export interface RequestResult {
+  title: string
+  state: DiscoverState
+  message: string
+}
+
+export interface ArrOptionSet {
+  profiles: { id: number; name: string }[]
+  roots: { path: string }[]
+}
+
+export interface RequestOptions {
+  movie: ArrOptionSet | null
+  series: ArrOptionSet | null
+  defaults: {
+    movieProfileId: number | null
+    movieRootFolder: string | null
+    seriesProfileId: number | null
+    seriesRootFolder: string | null
+  }
 }
 
 export type DeleteScope = 'item' | 'season' | 'series' | 'watched'
@@ -72,10 +118,11 @@ export class UnsupportedError extends Error {
   }
 }
 
-export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, isAdmin: false }
+export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false }
 
 export const DEFAULT_SETTINGS: ExtrasSettings = {
   autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '720',
+  movieProfileId: null, movieRootFolder: null, seriesProfileId: null, seriesRootFolder: null,
 }
 
 export interface Extras {
@@ -108,6 +155,14 @@ export interface Extras {
   recaps(seriesId: string, season?: number): Promise<Recap[]>
   /** URL of the proxied YouTube video, usable as a <video> src (the token rides in the query). */
   ytStreamUrl(youtubeId: string, quality: TrailerQuality): string
+  /** Admin only; needs capabilities().request. Movies and shows to add, matching a text. */
+  discoverSearch(q: string): Promise<DiscoverItem[]>
+  /** Admin only; needs capabilities().trending. */
+  trending(kind: 'movie' | 'series'): Promise<DiscoverItem[]>
+  /** Admin only. Adds the item to Radarr/Sonarr with the saved defaults, in one step. */
+  request(item: DiscoverItem): Promise<RequestResult>
+  /** Admin only. Quality profiles and root folders to choose the defaults from. */
+  requestOptions(): Promise<RequestOptions>
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -176,7 +231,15 @@ export class CompanionExtras implements Extras {
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const res = await fetch(this.base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
     if (!res.ok) {
-      const msg = res.status === 403 ? 'Only an administrator can do that'
+      // 409 (already added, no defaults yet) carries a message meant for the user.
+      let served = ''
+      if (res.status === 409) {
+        try {
+          const j = await res.json()
+          if (j && typeof j.error === 'string') served = j.error
+        } catch (e) { /* no body */ }
+      }
+      const msg = served ? served : res.status === 403 ? 'Only an administrator can do that'
         : res.status === 404 ? 'Not found on the Terminal server'
         : res.status === 501 ? 'Not set up on the Terminal server'
         : 'Terminal server error ' + res.status
@@ -213,7 +276,8 @@ export class CompanionExtras implements Extras {
     try {
       const r = await this.call('GET', '/api/capabilities')
       return {
-        delete: !!r.delete, trailers: !!r.trailers, recaps: !!r.recaps, autoRemove: !!r.autoRemove, isAdmin: !!r.isAdmin,
+        delete: !!r.delete, trailers: !!r.trailers, recaps: !!r.recaps, autoRemove: !!r.autoRemove,
+        request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin,
       }
     } catch (e) {
       // An older server without the endpoint simply has none of these.
@@ -228,6 +292,10 @@ export class CompanionExtras implements Extras {
       autoRemoveDays: r.autoRemoveDays || DEFAULT_SETTINGS.autoRemoveDays,
       ownerUserId: r.ownerUserId || null,
       trailerQuality: r.trailerQuality === 'low' ? 'low' : '720',
+      movieProfileId: typeof r.movieProfileId === 'number' ? r.movieProfileId : null,
+      movieRootFolder: r.movieRootFolder || null,
+      seriesProfileId: typeof r.seriesProfileId === 'number' ? r.seriesProfileId : null,
+      seriesRootFolder: r.seriesRootFolder || null,
     }
   }
 
@@ -276,6 +344,43 @@ export class CompanionExtras implements Extras {
   async recaps(seriesId: string, season?: number): Promise<Recap[]> {
     return (await this.call('GET', '/api/recap/' + encodeURIComponent(seriesId)
       + (season != null ? '?season=' + season : ''))) || []
+  }
+
+  async discoverSearch(q: string): Promise<DiscoverItem[]> {
+    const r = await this.call('GET', '/api/discover/search?q=' + encodeURIComponent(q))
+    return (r && r.items) || []
+  }
+
+  async trending(kind: 'movie' | 'series'): Promise<DiscoverItem[]> {
+    const r = await this.call('GET', '/api/discover/trending?kind=' + kind)
+    return (r && r.items) || []
+  }
+
+  async request(item: DiscoverItem): Promise<RequestResult> {
+    const body: { kind: string; tmdbId?: number; tvdbId?: number } = { kind: item.kind }
+    if (item.tmdbId != null) body.tmdbId = item.tmdbId
+    if (item.tvdbId != null) body.tvdbId = item.tvdbId
+    const r = await this.call('POST', '/api/request', body)
+    return {
+      title: (r && r.title) || item.title,
+      state: r && (r.state === 'available' || r.state === 'none') ? r.state : 'downloading',
+      message: (r && r.message) || '',
+    }
+  }
+
+  async requestOptions(): Promise<RequestOptions> {
+    const r = await this.call('GET', '/api/request/options')
+    const d = (r && r.defaults) || {}
+    return {
+      movie: (r && r.movie) || null,
+      series: (r && r.series) || null,
+      defaults: {
+        movieProfileId: typeof d.movieProfileId === 'number' ? d.movieProfileId : null,
+        movieRootFolder: d.movieRootFolder || null,
+        seriesProfileId: typeof d.seriesProfileId === 'number' ? d.seriesProfileId : null,
+        seriesRootFolder: d.seriesRootFolder || null,
+      },
+    }
   }
 
   ytStreamUrl(youtubeId: string, quality: TrailerQuality): string {
@@ -386,5 +491,21 @@ export class LocalExtras implements Extras {
 
   ytStreamUrl(): string {
     throw new UnsupportedError('Playing YouTube videos')
+  }
+
+  async discoverSearch(): Promise<DiscoverItem[]> {
+    throw new UnsupportedError('Adding to the library')
+  }
+
+  async trending(): Promise<DiscoverItem[]> {
+    throw new UnsupportedError('Trending')
+  }
+
+  async request(): Promise<RequestResult> {
+    throw new UnsupportedError('Adding to the library')
+  }
+
+  async requestOptions(): Promise<RequestOptions> {
+    throw new UnsupportedError('Adding to the library')
   }
 }

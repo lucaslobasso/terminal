@@ -19,6 +19,8 @@ services:
       RADARR_API_KEY: ${RADARR_API_KEY:-}
       SONARR_URL: ${SONARR_URL:-}
       SONARR_API_KEY: ${SONARR_API_KEY:-}
+      # Trending row on Search (adding movies/series needs only Radarr/Sonarr):
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
       # Trailers and recaps through the yt-resolver sidecar:
       YT_RESOLVER_URL: ${YT_RESOLVER_URL:-}
       YT_RESOLVER_TOKEN: ${YT_RESOLVER_TOKEN:-}

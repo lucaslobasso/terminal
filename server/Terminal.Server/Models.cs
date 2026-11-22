@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Terminal.Server;
@@ -19,10 +20,11 @@ public sealed record LibraryPref(string Audio, string Subtitles);
 public sealed record PrefsResponse(Dictionary<string, LibraryPref> Libraries);
 public sealed record PrefBody(string? Audio, string? Subtitles);
 
-public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin);
+public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin, bool Request, bool Trending);
 
 /// <summary>Global settings. Also the GET/PUT /api/settings shape.</summary>
-public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality)
+public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality,
+    int? MovieProfileId = null, string? MovieRootFolder = null, int? SeriesProfileId = null, string? SeriesRootFolder = null)
 {
     public static readonly TerminalSettings Default = new(false, 7, null, "720");
 }
@@ -34,6 +36,17 @@ public sealed record RemovalLogEntry(string ItemId, string Title, string Kind, s
 public sealed record TrailerRef(string Name, string YoutubeId);
 public sealed record TrailersResponse(int Local, List<TrailerRef> Remote);
 public sealed record RecapVideo(string YoutubeId, string Title, string Channel, int DurationSec);
+
+/// <summary>A movie or series on the Search screen. Kind movie|series; State available|downloading|none.</summary>
+public sealed record DiscoverItem(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State);
+public sealed record DiscoverResponse(List<DiscoverItem> Items);
+public sealed record RequestBody(string? Kind, int? TmdbId, int? TvdbId);
+public sealed record RequestResponse(string Title, string State, string Message);
+public sealed record ProfileOption(int Id, string Name);
+public sealed record RootOption(string Path);
+public sealed record ArrOptions(List<ProfileOption> Profiles, List<RootOption> Roots);
+public sealed record RequestDefaults(int? MovieProfileId, string? MovieRootFolder, int? SeriesProfileId, string? SeriesRootFolder);
+public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Series, RequestDefaults Defaults);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ConfigResponse))]
@@ -53,6 +66,10 @@ public sealed record RecapVideo(string YoutubeId, string Title, string Channel, 
 [JsonSerializable(typeof(List<RemovalLogEntry>))]
 [JsonSerializable(typeof(TrailersResponse))]
 [JsonSerializable(typeof(List<RecapVideo>))]
+[JsonSerializable(typeof(DiscoverResponse))]
+[JsonSerializable(typeof(RequestBody))]
+[JsonSerializable(typeof(RequestResponse))]
+[JsonSerializable(typeof(RequestOptionsResponse))]
 internal sealed partial class TerminalJson : JsonSerializerContext;
 
 public static class Iso
@@ -142,6 +159,64 @@ public sealed class SonarrEpisode
     public bool Monitored { get; set; }
 }
 
+/// <summary>A Radarr movie or Sonarr series from a lookup or the library list. Only what Search shows.</summary>
+public sealed class ArrMedia
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+    public int Year { get; set; }
+    public string? Overview { get; set; }
+    public int TmdbId { get; set; }
+    public int TvdbId { get; set; }
+    public bool HasFile { get; set; }
+    public string? RemotePoster { get; set; }
+    public List<ArrImage>? Images { get; set; }
+    public ArrStatistics? Statistics { get; set; }
+}
+
+public sealed class ArrImage
+{
+    public string? CoverType { get; set; }
+    public string? RemoteUrl { get; set; }
+}
+
+public sealed class ArrStatistics
+{
+    public int EpisodeFileCount { get; set; }
+}
+
+public sealed class ArrQualityProfile
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+}
+
+public sealed class ArrRootFolder
+{
+    public string? Path { get; set; }
+}
+
+public sealed class TmdbPage
+{
+    public List<TmdbItem> Results { get; set; } = [];
+}
+
+public sealed class TmdbItem
+{
+    public int Id { get; set; }
+    public string? Title { get; set; }
+    public string? Name { get; set; }
+    public string? Overview { get; set; }
+    [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
+    [JsonPropertyName("release_date")] public string? ReleaseDate { get; set; }
+    [JsonPropertyName("first_air_date")] public string? FirstAirDate { get; set; }
+}
+
+public sealed class TmdbExternalIds
+{
+    [JsonPropertyName("tvdb_id")] public int? TvdbId { get; set; }
+}
+
 public sealed record EpisodeMonitorBody(List<int> EpisodeIds, bool Monitored);
 
 public sealed class YtSearchResult
@@ -164,4 +239,10 @@ public sealed class YtSearchResult
 [JsonSerializable(typeof(List<SonarrEpisode>))]
 [JsonSerializable(typeof(EpisodeMonitorBody))]
 [JsonSerializable(typeof(List<YtSearchResult>))]
+[JsonSerializable(typeof(List<ArrMedia>))]
+[JsonSerializable(typeof(List<ArrQualityProfile>))]
+[JsonSerializable(typeof(List<ArrRootFolder>))]
+[JsonSerializable(typeof(TmdbPage))]
+[JsonSerializable(typeof(TmdbExternalIds))]
+[JsonSerializable(typeof(JsonNode))]
 internal sealed partial class UpstreamJson : JsonSerializerContext;

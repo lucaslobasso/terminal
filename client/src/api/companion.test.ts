@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { LocalExtras, probeCompanion, resolveJellyfinUrl } from './companion'
+import { CompanionError, CompanionExtras, LocalExtras, probeCompanion, resolveJellyfinUrl } from './companion'
 
 describe('resolveJellyfinUrl', () => {
   it('keeps a full address as it is, minus trailing slashes', () => {
@@ -39,7 +39,7 @@ describe('LocalExtras', () => {
 
   it('reports no capabilities', async () => {
     expect(await new LocalExtras().capabilities()).toEqual({
-      delete: false, trailers: false, recaps: false, autoRemove: false, isAdmin: false,
+      delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false,
     })
   })
 
@@ -87,5 +87,36 @@ describe('probeCompanion', () => {
   it('rejects anything else', async () => {
     answer({ version: '10.9', jellyfinUrl: 'http://x' })
     expect(await probeCompanion('http://10.0.0.2:7335')).toBe(null)
+  })
+})
+
+describe('CompanionExtras', () => {
+  const g = globalThis as unknown as { fetch?: unknown }
+  const realFetch = g.fetch
+  afterEach(() => { g.fetch = realFetch })
+  const reply = (status: number, body: unknown) => {
+    g.fetch = async () => ({ ok: status < 400, status, json: async () => body })
+  }
+
+  it('maps the request and trending capabilities', async () => {
+    reply(200, { delete: true, request: true, trending: 1, isAdmin: true })
+    const c = await new CompanionExtras('http://x', 't').capabilities()
+    expect(c.request).toBe(true)
+    expect(c.trending).toBe(true)
+    expect(c.trailers).toBe(false)
+  })
+
+  it('shows the server message on a 409', async () => {
+    reply(409, { error: 'Already in Radarr' })
+    const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const }
+    const err = await new CompanionExtras('http://x', 't').request(item).catch((e) => e)
+    expect(err).toBeInstanceOf(CompanionError)
+    expect(err.message).toBe('Already in Radarr')
+  })
+
+  it('keeps the fixed text for other failures', async () => {
+    reply(403, { error: 'admin only' })
+    const err = await new CompanionExtras('http://x', 't').requestOptions().catch((e) => e)
+    expect(err.message).toBe('Only an administrator can do that')
   })
 })

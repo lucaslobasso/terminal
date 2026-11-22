@@ -21,6 +21,7 @@ A lightweight, self-hosted alternative to Plex for series, anime and movies. Ter
 - **Jellyfin sign-in.** Profile tiles (a user without a password signs in with one press), a Quick Connect code on the TV, or name and password.
 - **Actions on any item.** Mark watched or unwatched, remove from Continue Watching, and (for an administrator, with the companion and Radarr/Sonarr) keep or delete. Open them with the **⋯** button on a detail page, by holding Enter on a card, with the Tools or red key on the remote, or by right-clicking in the browser.
 - **Remove what you watched, safely.** Admins can delete a movie, an episode, a season, a series or just the watched episodes. Terminal asks Radarr and Sonarr to do it, so nothing downloads again. Optional auto-remove (in **Settings**) clears watched media after a set number of days (default 7); it is off until an admin turns it on. See [Removing media](#removing-media).
+- **Add movies/series to Radarr/Sonarr with saved defaults (admin).** Search finds titles through Radarr and Sonarr, and one press adds one with the quality profile and root folder picked in **Settings** and starts the search, so no separate Seerr is needed. With `TMDB_API_KEY` Search also shows what is trending this week.
 - **Keep and hide.** Mark a movie, series or season as kept so auto-remove never touches it. Hide an entry from Continue Watching (per user); it comes back when you play it again.
 - **Trailers and recaps.** Trailers stored with the media play everywhere; YouTube trailers from Jellyfin's metadata and short "previously on" recaps stream through the companion and an optional yt-resolver sidecar, on the TV too.
 - **Works with or without the companion.** Without it the app connects straight to a Jellyfin address. Skip marks and preferences then stay on that device.
@@ -72,8 +73,9 @@ Settings in `docker/.env`:
 | --- | --- | --- |
 | `JELLYFIN_URL` | yes | Jellyfin address **as other devices on your network reach it**, for example `http://192.168.1.10:8096`. It is handed to the TV and web clients, so it must not be `localhost` or `127.0.0.1`. When Jellyfin runs on the same machine as Terminal, set just the port (`:8096`): clients then use whatever address they reached Terminal on, so a changing LAN IP breaks nothing. This form needs `JELLYFIN_INTERNAL_URL`. |
 | `JELLYFIN_INTERNAL_URL` | no | Address Terminal itself uses to reach Jellyfin, for example `http://jellyfin:8096` inside the compose network. Defaults to `JELLYFIN_URL`. |
-| `RADARR_URL`, `RADARR_API_KEY` | no | Radarr address as Terminal reaches it (e.g. `http://radarr:7878`) and its API key. Turns on deleting movies. Set both or neither. |
-| `SONARR_URL`, `SONARR_API_KEY` | no | Same for Sonarr (e.g. `http://sonarr:8989`). Turns on deleting episodes, seasons and series. |
+| `RADARR_URL`, `RADARR_API_KEY` | no | Radarr address as Terminal reaches it (e.g. `http://radarr:7878`) and its API key. Turns on deleting and adding movies. Set both or neither. |
+| `SONARR_URL`, `SONARR_API_KEY` | no | Same for Sonarr (e.g. `http://sonarr:8989`). Turns on deleting episodes, seasons and series, and adding series. |
+| `TMDB_API_KEY` | no | A TMDB v3 API key or v4 read access token (themoviedb.org > Settings > API). Adds a trending row on Search for admins; needs Radarr or Sonarr. |
 | `JELLYFIN_API_KEY` | no | A Jellyfin API key (Dashboard > API Keys). With Radarr or Sonarr it makes auto-remove available; it also refreshes the library after a delete. |
 | `YT_RESOLVER_URL` | no | Address of the yt-resolver sidecar. Turns on trailers and recaps. |
 | `YT_RESOLVER_TOKEN` | no | Shared secret sent to yt-resolver as `X-Resolver-Token`, if it requires one. |

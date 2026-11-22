@@ -1,0 +1,155 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace Terminal.Server;
+
+/// <summary>
+/// Pure mapping for adding media: Radarr/Sonarr lookups and TMDB trending to <see cref="DiscoverItem"/>,
+/// add-default resolution, and the POST bodies sent to Radarr and Sonarr.
+/// </summary>
+public static class DiscoverMap
+{
+    public const string TmdbImageBase = "https://image.tmdb.org/t/p/";
+    public const string PosterSize = "w342";
+
+    public static string State(bool inArr, bool hasFiles) => !inArr ? "none" : hasFiles ? "available" : "downloading";
+
+    private static int? Positive(int v) => v > 0 ? v : null;
+    private static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    public static DiscoverItem FromRadarr(ArrMedia m) => new("movie", Text(m.Title) ?? "Untitled", Positive(m.Year), Text(m.Overview),
+        PosterUrl(m.Images, m.RemotePoster), Positive(m.TmdbId), null, State(m.Id > 0, m.HasFile));
+
+    public static DiscoverItem FromSonarr(ArrMedia s) => new("series", Text(s.Title) ?? "Untitled", Positive(s.Year), Text(s.Overview),
+        PosterUrl(s.Images, s.RemotePoster), Positive(s.TmdbId), Positive(s.TvdbId), State(s.Id > 0, s.Statistics?.EpisodeFileCount > 0));
+
+    /// <summary>A TMDB trending entry; its state comes from the Radarr/Sonarr library, matched by TMDB id.</summary>
+    public static DiscoverItem FromTmdb(TmdbItem t, string kind, IEnumerable<ArrMedia> library)
+    {
+        var movie = kind == "movie";
+        var match = t.Id > 0 ? library.FirstOrDefault(m => m.TmdbId == t.Id) : null;
+        var hasFiles = match is not null && (movie ? match.HasFile : match.Statistics?.EpisodeFileCount > 0);
+        return new DiscoverItem(kind, Text(movie ? t.Title : t.Name) ?? Text(t.Title ?? t.Name) ?? "Untitled",
+            Year(movie ? t.ReleaseDate : t.FirstAirDate), Text(t.Overview), TmdbPoster(t.PosterPath), Positive(t.Id), null,
+            State(match is not null, hasFiles));
+    }
+
+    /// <summary>Year from an ISO date ("2021-10-22"), or null.</summary>
+    public static int? Year(string? date) =>
+        date is { Length: >= 4 } && int.TryParse(date.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y > 1800 ? y : null;
+
+    public static string? TmdbPoster(string? path) =>
+        string.IsNullOrWhiteSpace(path) || !path.StartsWith('/') || path.Contains("..") ? null : TmdbImageBase + PosterSize + path.Trim();
+
+    /// <summary>
+    /// The poster as an absolute https URL: the Arr "poster" image (resized to w342 when it is a TMDB image), else
+    /// Radarr's remotePoster. Null when neither is a usable https URL.
+    /// </summary>
+    public static string? PosterUrl(List<ArrImage>? images, string? remotePoster)
+    {
+        var url = images?.FirstOrDefault(i => string.Equals(i.CoverType, "poster", StringComparison.OrdinalIgnoreCase) && Https(i.RemoteUrl) is not null)?.RemoteUrl
+                  ?? remotePoster;
+        url = Https(url);
+        if (url is null) return null;
+        if (url.StartsWith(TmdbImageBase, StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = url[TmdbImageBase.Length..];
+            var slash = rest.IndexOf('/');
+            if (slash > 0) return TmdbImageBase + PosterSize + rest[slash..];
+        }
+        return url;
+    }
+
+    private static string? Https(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        url = url.Trim();
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[7..];
+        return Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" ? url : null;
+    }
+
+    /// <summary>TMDB v3 API keys are 32 hex characters (sent as ?api_key=); anything else is a v4 read token (Bearer).</summary>
+    public static bool IsTmdbV3Key(string key) => key.Length == 32 && key.All(char.IsAsciiHexDigit);
+
+    // ---- Add defaults ----
+
+    /// <summary>
+    /// The quality profile to add with: the saved one while it still exists, else the only profile, else the one
+    /// named "1080+". Null means an admin has to pick one in Settings.
+    /// </summary>
+    public static int? ResolveProfile(int? saved, IReadOnlyList<ArrQualityProfile> profiles)
+    {
+        if (saved is { } id && profiles.Any(p => p.Id == id)) return id;
+        if (profiles.Count == 1) return profiles[0].Id;
+        return profiles.FirstOrDefault(p => string.Equals(p.Name?.Trim(), "1080+", StringComparison.OrdinalIgnoreCase))?.Id;
+    }
+
+    /// <summary>The root folder to add into: the saved one while it still exists, else the first. Null when there is none.</summary>
+    public static string? ResolveRoot(string? saved, IReadOnlyList<ArrRootFolder> roots)
+    {
+        var paths = roots.Select(r => r.Path).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).ToList();
+        if (saved is not null)
+        {
+            var hit = paths.FirstOrDefault(p => SamePath(p, saved));
+            if (hit is not null) return hit;
+        }
+        return paths.Count > 0 ? paths[0] : null;
+    }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(a.Trim().TrimEnd('/', '\\'), b.Trim().TrimEnd('/', '\\'), StringComparison.Ordinal);
+
+    // ---- POST bodies (JsonObject, so the lookup's fields pass through without a typed model; AOT-safe) ----
+
+    public static int? Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+    public static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    /// <summary>The title of a lookup result, for messages.</summary>
+    public static string TitleOf(JsonNode? lookup) => Text(Str(lookup?["title"])) ?? "This title";
+
+    /// <summary>True when the lookup result is already in the Arr library (it carries a database id).</summary>
+    public static bool InLibrary(JsonNode? lookup) => Int(lookup?["id"]) > 0;
+
+    private static void Copy(JsonObject from, JsonObject to, params string[] keys)
+    {
+        foreach (var k in keys)
+            if (from[k] is { } v) to[k] = v.DeepClone();
+    }
+
+    /// <summary>POST /api/v3/movie from a Radarr lookup result: monitored, available once released, search right away.</summary>
+    public static JsonObject MovieBody(JsonObject lookup, int profileId, string rootFolder)
+    {
+        var body = new JsonObject();
+        Copy(lookup, body, "title", "originalTitle", "tmdbId", "imdbId", "year", "titleSlug", "images");
+        body["qualityProfileId"] = profileId;
+        body["rootFolderPath"] = rootFolder;
+        body["monitored"] = true;
+        body["minimumAvailability"] = "released";
+        body["addOptions"] = new JsonObject { ["searchForMovie"] = true };
+        return body;
+    }
+
+    /// <summary>POST /api/v3/series from a Sonarr lookup result: every season monitored, season folders, search for missing.</summary>
+    public static JsonObject SeriesBody(JsonObject lookup, int profileId, string rootFolder)
+    {
+        var body = new JsonObject();
+        Copy(lookup, body, "title", "tvdbId", "tmdbId", "imdbId", "year", "titleSlug", "images");
+        var seasons = new JsonArray();
+        if (lookup["seasons"] is JsonArray src)
+            foreach (var season in src)
+                if (season is JsonObject so)
+                {
+                    var copy = (JsonObject)so.DeepClone();
+                    copy["monitored"] = true;
+                    seasons.Add((JsonNode)copy);
+                }
+        body["seasons"] = seasons;
+        body["qualityProfileId"] = profileId;
+        body["rootFolderPath"] = rootFolder;
+        body["monitored"] = true;
+        body["seasonFolder"] = true;
+        body["seriesType"] = Text(Str(lookup["seriesType"])) ?? "standard";
+        body["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
+        return body;
+    }
+}
