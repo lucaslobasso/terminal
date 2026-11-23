@@ -303,7 +303,7 @@ export function SettingsScreen(props: { active: boolean }) {
             ) : null}
           </section> : null}
 
-          <TvAppPanel />
+          <TvAppPanel noServerText="Updates come from the Terminal server; you are connected to the media server directly." />
 
           <section class="panel">
             <h2 class="panel-title">Account</h2>

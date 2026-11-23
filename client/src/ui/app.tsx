@@ -10,7 +10,7 @@ import { JellyfinAdapter } from '../api/jellyfin'
 import { MockApi, MockExtras } from '../api/mock'
 import type { ClientInfo } from '../api/jellyfin'
 import { browserCaps, tizenCaps } from '../api/profile'
-import { configureRemoteLog } from '../api/remote-log'
+import { configureRemoteLog } from './transit/src/shell/remote-log'
 import type { DeviceCaps, Library, MediaApi, MediaItem } from '../api/types'
 import { actionFor, deviceName, exitApp, isTizen, registerRemoteKeys } from '../platform'
 import type { Action } from '../platform'
@@ -40,7 +40,7 @@ import { DiscoverSheet } from './discover'
 import type { DiscoverMenuRequest } from './discover'
 import { ActionSheet, ProfileSheet } from './sheet'
 import { UpdateHost } from './update'
-import { markReady } from '../shell'
+import { markReady } from './transit/src/shell/shell'
 
 export const VERSION = '0.1.0'
 
@@ -402,7 +402,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
     if (MOCK) return mockParam('nocomp') ? new LocalExtras() : new MockExtras(mockParam('video'))
     return conn.companionUrl ? new CompanionExtras(conn.companionUrl, conn.session.token) : new LocalExtras()
   }, [conn])
-  // TV diagnostics go to the companion's log (api/remote-log.ts); off without a companion.
+  // TV diagnostics go to the companion's log (transit-ui shell/remote-log.ts); off without a companion.
   useEffect(() => {
     configureRemoteLog(MOCK ? null : conn.companionUrl || null, conn.session.token, deviceName(), isTizen)
   }, [conn])
@@ -600,7 +600,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         {actions ? <ActionSheet key={actions.n} req={actions.req} onClose={() => setActions(null)} /> : null}
         {discoverMenu ? <DiscoverSheet key={discoverMenu.n} req={discoverMenu.req} onClose={() => setDiscoverMenu(null)} /> : null}
         {profileOpen ? <ProfileSheet onClose={() => setProfileOpen(false)} /> : null}
-        <UpdateHost companionUrl={MOCK ? '' : conn.companionUrl} hold={immersive} />
+        <UpdateHost serverUrl={MOCK ? '' : conn.companionUrl} hold={immersive} />
         {toastMsg ? <Toast key={toastMsg.n} text={toastMsg.text} /> : null}
       </div>
     </Ctx.Provider>

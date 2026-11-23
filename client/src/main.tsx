@@ -1,4 +1,6 @@
 import { render } from 'preact'
+// The app config first: the shared TV shell modules read it (window.__transitApp).
+import './app-config'
 // transit-ui first (fonts, tokens, the Terminal accent, shared components, shell nav), then the
 // app's own styles, which build on those tokens.
 import './ui/transit/src/fonts.css'
@@ -10,7 +12,7 @@ import './ui/styles.css'
 import { App } from './ui/app'
 import { isTizen } from './platform'
 import { migrateLegacyKeys } from './store'
-import { installRemoteLog } from './api/remote-log'
+import { installRemoteLog } from './ui/transit/src/shell/remote-log'
 import { installKeysMode } from './ui/transit/src/keys-mode'
 
 // Catch errors from the very start; they are sent once the companion is known (TV only).
