@@ -10,6 +10,8 @@ export const isTizen: boolean = __TIZEN__ || typeof w.tizen !== 'undefined'
 export type Action =
   | 'left' | 'right' | 'up' | 'down' | 'enter' | 'back'
   | 'playpause' | 'play' | 'pause' | 'stop' | 'rew' | 'ff' | 'prev' | 'next'
+  /** Channel up/down on a remote, Page Up/Down on a keyboard: the player's next/previous chapter. */
+  | 'chup' | 'chdown'
   /** Opens the actions of the focused item: Tools or the red key on a Samsung remote. */
   | 'menu'
 
@@ -19,6 +21,7 @@ const KEYS: { [code: number]: Action } = {
   10252: 'playpause', 415: 'play', 19: 'pause', 413: 'stop',
   412: 'rew', 417: 'ff', 10232: 'prev', 10233: 'next',
   10135: 'menu', 403: 'menu',
+  427: 'chup', 428: 'chdown',
 }
 
 /** On-screen keyboard keys of the Samsung IME. */
@@ -32,6 +35,8 @@ export function actionFor(e: KeyboardEvent): Action | null {
     if (e.keyCode === 32) return 'playpause'
     if (e.keyCode === 8) return 'back'
     if (e.keyCode === 93) return 'menu' // the context-menu key of a PC keyboard
+    if (e.keyCode === 33) return 'chup' // Page Up
+    if (e.keyCode === 34) return 'chdown' // Page Down
   }
   return null
 }
@@ -52,6 +57,12 @@ export function registerRemoteKeys(): void {
     w.tizen.tvinputdevice.registerKeyBatch(['Tools', 'ColorF0Red'])
   } catch (e) {
     // The actions sheet stays reachable by long-pressing Enter.
+  }
+  // Channel keys jump between chapters in the player; without them the chapter row still works.
+  try {
+    w.tizen.tvinputdevice.registerKeyBatch(['ChannelUp', 'ChannelDown'])
+  } catch (e) {
+    // not on this model
   }
 }
 

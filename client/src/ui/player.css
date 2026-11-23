@@ -89,10 +89,11 @@ object.video-surface { background: transparent; }
   display: block;
   margin-top: 0.3rem;
   color: var(--sub-text);
-  font-family: var(--font-reading);
-  font-size: 2.9rem;
+  /* The app's font (Fira Code); cues carry .no-liga, so arrows and != stay as typed. */
+  font-family: var(--font-ui);
+  font-size: 2.6rem;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   white-space: pre-line;
   text-shadow:
     0.14rem 0 0 var(--sub-edge),
@@ -181,15 +182,26 @@ object.video-surface { background: transparent; }
 .seek-track {
   position: relative;
   height: 0.5rem;
-  border-radius: var(--r-pill);
-  background: rgba(var(--text-rgb), 0.22);
-  transition: transform var(--dur-1) var(--ease-out);
 }
 
-.seek:focus .seek-track {
-  transform: scaleY(1.6);
-  box-shadow: 0 0 0 0.15rem var(--focus);
+/* One segment per chapter (YouTube's "sections"), or one for the whole file. A transparent
+   right border makes the gap between two chapters; the fill stays inside the padding box. */
+.seek-seg {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0.1rem;
+  background: rgba(var(--text-rgb), 0.22);
+  background-clip: padding-box;
+  transition: transform var(--dur-1) var(--ease-out);
 }
+.seek-seg.is-first { border-top-left-radius: var(--r-pill); border-bottom-left-radius: var(--r-pill); }
+.seek-seg.is-last { border-top-right-radius: var(--r-pill); border-bottom-right-radius: var(--r-pill); }
+.has-chapters .seek-seg { border-right: 0.3rem solid transparent; }
+.has-chapters .seek-seg.is-last { border-right: 0; }
+
+.seek:focus .seek-seg { transform: scaleY(1.6); }
 
 .seek-fill {
   position: absolute;
@@ -197,7 +209,6 @@ object.video-surface { background: transparent; }
   top: 0;
   width: 100%;
   height: 100%;
-  border-radius: var(--r-pill);
   background: var(--accent);
   transform-origin: 0 50%;
   transform: scaleX(0);
@@ -208,37 +219,79 @@ object.video-surface { background: transparent; }
   top: -0.25rem;
   bottom: -0.25rem;
   border-radius: var(--r-sm);
+  pointer-events: none;
 }
 
 .seek-zone-intro { background: var(--zone-intro); }
 .seek-zone-credits { background: var(--zone-credits); }
 
-.seek-tick {
+/* Thumb and label ride on a layer as wide as the bar, slid by translateX(position %), so
+   moving them is a transform, never a layout change. */
+.seek-head {
   position: absolute;
-  top: -0.3rem;
-  bottom: -0.3rem;
-  width: 0.2rem;
-  margin-left: -0.1rem;
-  background: rgba(var(--text-rgb), 0.75);
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
+/* A thin white upright bar, taller than the track; taller still while focused or scrubbing. */
 .seek-thumb {
   position: absolute;
   left: 0;
   top: 50%;
-  width: 1.3rem;
-  height: 1.3rem;
-  margin: -0.65rem 0 0 -0.65rem;
-  border-radius: 50%;
-  background: var(--text);
+  width: 0.25rem;
+  height: 1.8rem;
+  margin: -0.9rem 0 0 -0.125rem;
+  border-radius: var(--r-pill);
+  background: var(--seek-thumb);
   box-shadow: var(--shadow-1);
+  transition: transform var(--dur-1) var(--ease-out);
 }
+.seek:focus .seek-thumb, .seek.is-scrub .seek-thumb { transform: scaleY(1.3); }
+
+/* Chapter name and time above the thumb while seeking (and while the bar has the focus).
+   It slides back by the same fraction as the head, so it never leaves the screen. */
+.seek-label {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 1.6rem;
+  padding: 0.45rem 1rem;
+  border-radius: var(--r-sm);
+  background: rgba(var(--bg-rgb), 0.88);
+  box-shadow: var(--shadow-1);
+  white-space: nowrap;
+  font-size: var(--fs-md);
+  line-height: var(--lh-tight);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.seek:focus .seek-label, .seek.is-scrub .seek-label { opacity: 1; }
+.seek-label-name { margin-right: 0.9rem; font-weight: 600; color: var(--text); }
+.seek-label-name:empty { display: none; }
+.seek-label-time { color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 .osd-times {
   display: flex;
   justify-content: space-between;
   margin-top: 0.4rem;
 }
+
+.osd-now { display: flex; align-items: baseline; min-width: 0; }
+
+/* The chapter playing now, after the elapsed time. */
+.osd-chapter {
+  margin-left: 1.2rem;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-lg);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.osd-chapter:empty { display: none; }
+.osd-chapter:before { content: "\00b7"; margin-right: 1.2rem; color: var(--muted); }
 
 .osd-time {
   font-size: var(--fs-lg);
@@ -467,6 +520,111 @@ object.video-surface { background: transparent; }
 .player-menu-item.is-current .list-title { color: var(--text); font-weight: 700; }
 .player-menu-item.is-current:focus .list-title { color: var(--on-accent); }
 
+/* ---- chapters row --------------------------------------------------------------------- */
+
+/* Takes the place of the controls at the bottom; left/right scroll it (data-hscroll). */
+.has-chapters .osd-bottom, .has-chapters .subs-bottom { opacity: 0; pointer-events: none; }
+
+.player-chapters {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8rem 0 3.4rem;
+  background: linear-gradient(to top, rgba(var(--scrim-rgb), 0.92), rgba(var(--scrim-rgb), 0.6) 60%, rgba(var(--scrim-rgb), 0));
+}
+
+.player-chapters-head {
+  display: flex;
+  align-items: center;
+  padding: 0 4rem;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: var(--ls-tight);
+}
+.player-chapters-head .icon { width: 2.2rem; height: 2.2rem; margin-right: 1rem; color: var(--text-2); }
+.player-chapters-count { margin-left: 1rem; color: var(--muted); font-size: var(--fs-md); font-weight: 600; }
+
+.player-chapters-row {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1.6rem 4rem 1.4rem;
+  white-space: nowrap;
+}
+
+.chapter-card {
+  display: inline-block;
+  width: 22rem;
+  margin-right: 1.6rem;
+  vertical-align: top;
+  white-space: normal;
+  outline: none;
+  cursor: pointer;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.chapter-card:last-child { margin-right: 0; }
+
+.chapter-card-art {
+  position: relative;
+  width: 22rem;
+  height: 12.4rem;
+  overflow: hidden;
+  border: 0.15rem solid var(--glass-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.chapter-card-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.chapter-card-num {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  margin-top: -2rem;
+  color: var(--muted);
+  font-size: 3.2rem;
+  font-weight: 700;
+  line-height: 4rem;
+  text-align: center;
+}
+.chapter-card-time, .chapter-card-now {
+  position: absolute;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+}
+.chapter-card-time {
+  right: 0.6rem;
+  bottom: 0.6rem;
+  background: rgba(var(--scrim-rgb), 0.78);
+  color: var(--sub-text);
+  font-variant-numeric: tabular-nums;
+}
+.chapter-card-now { left: 0.6rem; top: 0.6rem; background: var(--accent); color: var(--on-accent); }
+
+.chapter-card-name {
+  margin-top: 0.8rem;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chapter-card.is-current .chapter-card-name { color: var(--text); }
+
+.chapter-card:focus { box-shadow: none; transform: scale(1.05); }
+.chapter-card:focus .chapter-card-art { border-color: var(--accent); box-shadow: var(--ring); }
+.chapter-card:focus .chapter-card-name { color: var(--text); }
+
+.player-chapters-hint { padding: 0 4rem; color: var(--muted); font-size: var(--fs-sm); }
+
 /* ---- spinner, error ------------------------------------------------------------------- */
 
 .player-spinner {
@@ -577,6 +735,10 @@ object.video-surface { background: transparent; }
   .skip-btn, .next-card { right: 1.6rem; }
   .mark-hint, .player-error { left: 1.6rem; right: 1.6rem; width: auto; margin-left: 0; }
   .subs-top, .subs-bottom { left: 2rem; right: 2rem; }
+  .player-chapters-head, .player-chapters-hint { padding-left: 1.6rem; padding-right: 1.6rem; }
+  .player-chapters-row { padding-left: 1.6rem; padding-right: 1.6rem; }
+  .chapter-card, .chapter-card-art { width: 16rem; }
+  .chapter-card-art { height: 9rem; }
 }
 
 /* Phones and tablets: the transport gets its own centred row above next-episode and the

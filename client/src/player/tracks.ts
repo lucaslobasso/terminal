@@ -86,3 +86,29 @@ export function pickSubtitle(
   if (full.length) return full[0].index
   return signs.length ? signs[0].index : -1
 }
+
+/**
+ * The preferences playback starts from: the viewer's own choice for the series (or movie)
+ * over the library's preference over the server's defaults. `subtitlesFull` is only ever true
+ * for a hand-picked track; a library preference keeps the signs-only rule.
+ *
+ * Choices saved before `subtitlesFull` existed carry only the language. Someone who picked
+ * that language by hand wanted subtitles, so when the file has no signs/forced track in it
+ * (the signs-only rule would then show nothing at all), the full track is meant.
+ */
+export function effectivePrefs(
+  saved: TrackChoice | null, lib: TrackPrefs | null, subtitles: SubtitleTrack[],
+): TrackChoice {
+  const base = lib || NO_PREFS
+  const own = saved && saved.subtitles ? saved.subtitles : ''
+  let full = false
+  if (own && own !== 'off') {
+    if (saved && typeof saved.subtitlesFull === 'boolean') full = saved.subtitlesFull
+    else full = !subtitles.some((t) => languageCode(t.language) === own && isSignsTrack(t))
+  }
+  return {
+    audio: saved && saved.audio ? saved.audio : base.audio,
+    subtitles: own || base.subtitles,
+    subtitlesFull: full,
+  }
+}

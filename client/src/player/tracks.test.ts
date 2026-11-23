@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isSignsTrack, languageCode, pickAudio, pickSubtitle } from './tracks'
+import { effectivePrefs, isSignsTrack, languageCode, pickAudio, pickSubtitle } from './tracks'
+import type { TrackChoice } from './tracks'
 import type { AudioTrack, SubtitleTrack } from '../api/types'
 
 function audio(index: number, language: string): AudioTrack {
@@ -109,5 +110,50 @@ describe('isSignsTrack', () => {
     expect(isSignsTrack(sub(1, 'eng', 'English - Signs & Songs'))).toBe(true)
     expect(isSignsTrack(sub(1, 'eng', 'English', true))).toBe(true)
     expect(isSignsTrack(sub(1, 'eng', 'English [SDH] - SUBRIP'))).toBe(false)
+  })
+})
+
+describe('effectivePrefs + pickSubtitle (start of the next episode)', () => {
+  // Agatha All Along S01E02 as Jellyfin lists it: English audio, English [SDH] and others.
+  const tracks = [sub(2, 'eng', 'English [SDH] - SUBRIP'), sub(3, 'zho', 'Chinese - SUBRIP'), sub(8, 'spa', 'European Spanish - SUBRIP')]
+  /** What chooseSub saves, through the same JSON round trip localStorage does. */
+  const saved = (c: TrackChoice): TrackChoice => JSON.parse(JSON.stringify(c))
+  const start = (choice: TrackChoice | null, lib: { audio: string; subtitles: string } | null = null) => {
+    const prefs = effectivePrefs(choice, lib, tracks)
+    return pickSubtitle(tracks, prefs.subtitles || '', 'eng', -1, prefs.subtitlesFull)
+  }
+
+  it('previously chose eng full subtitles -> the next episode starts with them on', () => {
+    expect(start(saved({ subtitles: 'eng', subtitlesFull: true }))).toBe(2)
+  })
+
+  it('works the same for a movie (choice keyed by the item) and a series (keyed by the series)', () => {
+    // The key only decides where the choice is stored; the same record gives the same start.
+    expect(start(saved({ audio: 'eng', subtitles: 'eng', subtitlesFull: true }))).toBe(2)
+  })
+
+  it('an old save without subtitlesFull still turns them on when there is no signs track', () => {
+    expect(start(saved({ subtitles: 'eng' }))).toBe(2)
+  })
+
+  it('an old save keeps the signs-only rule when a signs track exists', () => {
+    const withSigns = tracks.concat([sub(30, 'eng', 'English - Signs & Songs')])
+    const prefs = effectivePrefs({ subtitles: 'eng' }, null, withSigns)
+    expect(pickSubtitle(withSigns, prefs.subtitles || '', 'eng', -1, prefs.subtitlesFull)).toBe(30)
+  })
+
+  it('a signs track picked by hand (subtitlesFull false) stays signs-only', () => {
+    expect(start(saved({ subtitles: 'eng', subtitlesFull: false }))).toBe(-1)
+  })
+
+  it('"off" stays off, and a library preference alone keeps the signs-only rule', () => {
+    expect(start(saved({ subtitles: 'off' }))).toBe(-1)
+    expect(start(null, { audio: '', subtitles: 'eng' })).toBe(-1)
+    expect(start(null, { audio: '', subtitles: 'spa' })).toBe(8)
+  })
+
+  it('the hand-picked choice wins over the library preference', () => {
+    expect(start(saved({ subtitles: 'spa', subtitlesFull: true }), { audio: '', subtitles: 'off' })).toBe(8)
+    expect(start(saved({ audio: 'eng' }), { audio: '', subtitles: 'spa' })).toBe(8)
   })
 })
