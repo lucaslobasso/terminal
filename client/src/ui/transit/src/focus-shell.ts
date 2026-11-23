@@ -109,7 +109,7 @@ export function beyond(a: Box, b: Box, dir: Dir): boolean {
 /**
  * Whether `scope` is a base screen scope (shell items reachable) rather than an overlay that
  * traps focus. A scope opts in with the `data-f-base` attribute: put it on ScreenFrame's root
- * (Terminal, Line) or on the single app root scope (Station). Sheets and dialogs leave it off.
+ * (Terminal, Line) or on the single app root scope (Tube). Sheets and dialogs leave it off.
  */
 export function isBaseScope(scope: HTMLElement | null): boolean {
   return !!scope && scope.hasAttribute(BASE_ATTR)
@@ -128,7 +128,7 @@ export function inReach(el: HTMLElement, scope: HTMLElement, base: boolean): boo
 /**
  * The visible `[data-f]` elements focus can move to: those in `scopeRoot`, plus, when
  * `isBaseScope` is true, those in every `[data-f-shell]` under `root` (default `document`).
- * A shell inside the scope (Station's single app scope) is not counted twice.
+ * A shell inside the scope (Tube's single app scope) is not counted twice.
  */
 export function shellCandidates(scopeRoot: HTMLElement, isBaseScope: boolean, root?: ParentNode): HTMLElement[] {
   const out = visibleIn(scopeRoot, '[data-f]')

@@ -25,18 +25,18 @@
     "client/src/ui/transit/fonts/OFL.txt": "1d41e10031ab125302780a05ec4c91d218e47db0c7e37cf315cce5e608cdc25c",
     "client/src/ui/transit/mark.svg": "e884bc60e710f232c0f472db2e342496f3bc4e776b3759b8c2cfce6231334dd5",
     "client/src/ui/transit/src/Icon.tsx": "cfe89ce1726da82451ddd55a43edf7cbb110a3d00d66e88ee910c1fb9f5709ee",
-    "client/src/ui/transit/src/Nav.tsx": "5e9aca907aca8d1cc7182b73b5e2a5af25136de548b04de43eeee824afe46f2e",
+    "client/src/ui/transit/src/Nav.tsx": "999db41095411b4f25b275e167f36094d0aee2a16fd3698c58f5ea2b3708575e",
     "client/src/ui/transit/src/accent.css": "fcdc5affdd7cdbc28d0fac036f6217750d777de3b45b8623613ddf44c486232d",
     "client/src/ui/transit/src/base.css": "3c02e03bf6057a49e26f0dfaa19168eb2e2c054ac84ba5a4eb59c87c2bb73c49",
-    "client/src/ui/transit/src/focus-shell.ts": "bc9eb3d4a7fa874d7d19420bd656ad9a3162a1fb9d2865223b178e94c421f1ec",
+    "client/src/ui/transit/src/focus-shell.ts": "ea59ce314a5794e190393c71e8483ebb9f4d20636c0c9036a5ddf34ce1849f3b",
     "client/src/ui/transit/src/fonts.css": "96f2893162f306ee7c9f2363cece57ad407fcad7645357593d9736138bfb5b62",
-    "client/src/ui/transit/src/icons.ts": "dbcff2b151b00aed41d98e416a25fb63440beeedacf5298b8c689a5f59c6f5e9",
-    "client/src/ui/transit/src/keys-mode.ts": "b2e02c9e7b3305b46cf5355275db48dd38ad012426db5078721d48003ebc6880",
+    "client/src/ui/transit/src/icons.ts": "d05f838f1cef98a8613142112206219eb7661bc5c41dbe7631c8aab4214ef2bb",
+    "client/src/ui/transit/src/keys-mode.ts": "24d31d00c7168033eb5b89f21f010723a091aff47dc0259af2c93d9c10c34afe",
     "client/src/ui/transit/src/nav.css": "76931e94b4a3fb230c60e68bb067c8fa38e695b58607b81c7247798872f00a1e",
     "client/src/ui/transit/src/shell/remote-log.ts": "10ca04b582e93e680a8ee7ad81f920266a876259304b262627950408df9cfff4",
     "client/src/ui/transit/src/shell/shell.ts": "1c88f24a8b024a5ee6f5befd6909f64c741303e1480341212ba2e8b031b9e709",
     "client/src/ui/transit/src/shell/update.tsx": "5f2d34c01d6a53e7ac7b2e399aca639d2f503eb8e0d645be8cd7beb356cc7dbe",
-    "client/src/ui/transit/src/tokens.css": "aab141efc00cf208cb192980cff442d08aa7a79cadc2c1b97668e931b5858000",
+    "client/src/ui/transit/src/tokens.css": "9bda06877dc4db4d74c20200392d328f58fa722e6431818d22cb9f1becc5c31d",
     "client/src/ui/transit/verify.mjs": "230bb4306e1243c1b05a06e2651b8ee69705acace69c1faa81d61e6893af4e7c"
   }
 }
