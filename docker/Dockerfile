@@ -7,6 +7,8 @@ WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
+# transit:verify also checks the vendored Windows app icons (windows/Terminal.Windows/).
+COPY windows/Terminal.Windows/*.ico windows/Terminal.Windows/*.png /src/windows/Terminal.Windows/
 # build:tizen also writes dist-tizen/tv/ (manifest.json, app.js, app.css): the update the TV app
 # downloads from /tv/ (client/shells/tizen/README.md, "Updates").
 RUN npm run transit:verify && npm run build && npm run build:tizen

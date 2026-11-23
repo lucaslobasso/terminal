@@ -11,6 +11,7 @@ import type { TrackPrefs } from '../../player/tracks'
 import { ScreenFrame, VERSION, useApp } from '../app'
 import { Button, Message, Spinner, errorText } from '../components'
 import { ensureFocus } from '../focus'
+import { isWindowsApp } from '../../platform'
 import { TvAppPanel } from '../update'
 
 const LANG_CODES = LANGUAGES.map((l) => l.code)
@@ -302,6 +303,16 @@ export function SettingsScreen(props: { active: boolean }) {
               </div>
             ) : null}
           </section> : null}
+
+          {isWindowsApp ? (
+            <section class="panel">
+              <h2 class="panel-title">Windows app</h2>
+              <p class="panel-text">
+                This window only shows the Terminal server at <span class="no-liga">{window.location.origin}</span>; nothing runs on this PC.
+                To point it at another server, set <span class="no-liga">"server"</span> in <span class="no-liga">%LOCALAPPDATA%\Terminal\terminal.json</span> and restart. F11 toggles fullscreen.
+              </p>
+            </section>
+          ) : null}
 
           <TvAppPanel noServerText="Updates come from the Terminal server; you are connected to the media server directly." />
 

@@ -137,6 +137,21 @@ Reinstall with Apps2Samsung only when the app says **A new TV app is needed** (t
 
 This has not been tried on a real TV yet. Expect rough edges and please report them.
 
+## Windows app
+
+A small desktop window for Windows 11 that shows Terminal. It is only a client of the Terminal Docker server (WebView2): it never installs, bundles or starts a server, so the container must be running. It needs the .NET 11 Desktop Runtime and WebView2 (both standard on Windows 11).
+
+```powershell
+pwsh windows/publish.ps1    # builds dist-windows\Terminal and a zip (version from client/package.json)
+pwsh windows/install.ps1    # installs to %LOCALAPPDATA%\Programs\Terminal, Start menu shortcut "Terminal"
+pwsh windows/install.ps1 -Uninstall
+```
+
+- The server address is in `%LOCALAPPDATA%\Terminal	erminal.json` (`{ "server": "http://localhost:7335" }`, written once, never overwritten). Point it at another host if the container runs elsewhere. If the server does not answer, the window says so and offers Retry.
+- F11 (or the player's fullscreen button) makes the window borderless over the whole screen, taskbar included. The keyboard media keys (play/pause, next, previous) control the player.
+- One window at a time (a second launch brings the first forward); the tray icon has Open and Exit. Position and size are remembered.
+- `"devtools": true` in `terminal.json` turns on the context menu and F12 for debugging.
+
 ## Using it
 
 **Remote keys**
@@ -215,6 +230,8 @@ client/                 TypeScript + Preact + Vite
   src/player/           playback, subtitles, track choice, smart skip
   src/ui/               app shell, focus navigation, screens
   shells/tizen/         Samsung TV packaging (own README)
+windows/
+  Terminal.Windows/     WinForms + WebView2 client (no server), install.ps1, publish.ps1
 server/
   Terminal.Server/      the companion (.NET 11 Native AOT, SQLite)
   Terminal.Server.Tests/  API and logic tests (upstreams faked, nothing real is called)

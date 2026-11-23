@@ -37,6 +37,12 @@
     "client/src/ui/transit/src/shell/shell.ts": "1c88f24a8b024a5ee6f5befd6909f64c741303e1480341212ba2e8b031b9e709",
     "client/src/ui/transit/src/shell/update.tsx": "5f2d34c01d6a53e7ac7b2e399aca639d2f503eb8e0d645be8cd7beb356cc7dbe",
     "client/src/ui/transit/src/tokens.css": "aab141efc00cf208cb192980cff442d08aa7a79cadc2c1b97668e931b5858000",
-    "client/src/ui/transit/verify.mjs": "230bb4306e1243c1b05a06e2651b8ee69705acace69c1faa81d61e6893af4e7c"
+    "client/src/ui/transit/verify.mjs": "230bb4306e1243c1b05a06e2651b8ee69705acace69c1faa81d61e6893af4e7c",
+    "windows/Terminal.Windows/terminal.ico": "745cd082e4803084556d6d03c973f96aea90957b4555021a550d1ef74075dfe5",
+    "windows/Terminal.Windows/tray-16.png": "2a9274ae6c550a61302f42c859fb85686f4e48ae98a8c8d00a5dddf3bdf9778d",
+    "windows/Terminal.Windows/tray-20.png": "6a0cf22af36de1b4b3a214d8b142a6828fb1816342578f4334c0c0721bd1b29e",
+    "windows/Terminal.Windows/tray-24.png": "9db46c1246b813b9f8b9b27ee6eb14d970f6c326cc83029d18db6385e3ae8742",
+    "windows/Terminal.Windows/tray-32.png": "cfaf6984fbd7eb87a4c46ec52e33209b897db0595da60b37848833df7608cbba",
+    "windows/Terminal.Windows/tray.ico": "50498c84ab9c22addca6bcc9372fbce5500da009e39f4ccf5ed8230f119a7213"
   }
 }

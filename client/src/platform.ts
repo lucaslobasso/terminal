@@ -7,6 +7,9 @@ const w = window as any
 
 export const isTizen: boolean = __TIZEN__ || typeof w.tizen !== 'undefined'
 
+/** Running inside the Windows WebView2 shell (windows/), which serves the page from the Docker server. */
+export const isWindowsApp: boolean = !isTizen && !!(w.chrome && w.chrome.webview)
+
 export type Action =
   | 'left' | 'right' | 'up' | 'down' | 'enter' | 'back'
   | 'playpause' | 'play' | 'pause' | 'stop' | 'rew' | 'ff' | 'prev' | 'next'
@@ -94,7 +97,66 @@ export function deviceName(): string {
       return 'Samsung TV'
     }
   }
-  return 'Web browser'
+  return isWindowsApp ? 'Windows app' : 'Web browser'
+}
+
+/** Handlers for the OS media controls (media keys, the Windows media overlay). */
+export interface MediaHandlers {
+  play: () => void
+  pause: () => void
+  toggle: () => void
+  next: () => void
+  previous: () => void
+}
+
+let mediaHandlers: MediaHandlers | null = null
+
+// Windows app: the shell forwards WM_APPCOMMAND media keys that WebView2 itself did not consume
+// (it posts 'media:playpause' | 'media:play' | 'media:pause' | 'media:next' | 'media:previous').
+if (isWindowsApp) {
+  w.chrome.webview.addEventListener('message', (e: { data: unknown }) => {
+    const h = mediaHandlers
+    if (!h || typeof e.data !== 'string') return
+    switch (e.data) {
+      case 'media:playpause': h.toggle(); break
+      case 'media:play': h.play(); break
+      case 'media:pause': h.pause(); break
+      case 'media:next': h.next(); break
+      case 'media:previous': h.previous(); break
+      default: break
+    }
+  })
+}
+
+/**
+ * Wires the Media Session API (keyboard media keys and the system overlay in a browser or the
+ * Windows app). `null` clears it. A no-op on Tizen, where registerRemoteKeys delivers the keys.
+ */
+export function setMediaSession(h: MediaHandlers | null): void {
+  if (isTizen) return
+  mediaHandlers = h
+  try {
+    const ms = w.navigator && w.navigator.mediaSession
+    if (!ms) return
+    ms.setActionHandler('play', h ? h.play : null)
+    ms.setActionHandler('pause', h ? h.pause : null)
+    ms.setActionHandler('nexttrack', h ? h.next : null)
+    ms.setActionHandler('previoustrack', h ? h.previous : null)
+    if (!h) ms.metadata = null
+  } catch (e) {
+    // An action this browser does not know: the media keys still drive the <video> element.
+  }
+}
+
+/** Title shown in the system media overlay. */
+export function setMediaTitle(title: string, artist: string): void {
+  if (isTizen) return
+  try {
+    if (!w.navigator.mediaSession || typeof w.MediaMetadata !== 'function') return
+    w.navigator.mediaSession.metadata = new w.MediaMetadata({ title, artist })
+  } catch (e) {
+    // not fatal
+  }
 }
 
 export function hasAvPlay(): boolean {
