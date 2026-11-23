@@ -11,3 +11,4 @@ obj/
 docker/data/
 .claude/worktrees/
 .vs/
+dist-windows/

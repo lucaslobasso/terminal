@@ -6,11 +6,13 @@ Terminal is a lightweight, self-hosted alternative to Plex for series, anime and
 
 - `client/`: Vite app. `src/api` (MediaApi, Jellyfin adapter, companion client), `src/player`, `src/ui` (shell, `focus.ts`, `screens/`), `shells/tizen/` (TV packaging, own README).
 - `server/Terminal.Server/`: companion, .NET 11 Native AOT minimal API + SQLite. `server/Terminal.Server.Tests/` holds its tests.
+- `windows/Terminal.Windows/`: Windows app, a thin WebView2 client of the Docker server (never a server; user rule). `MainForm.cs` (retry page, fullscreen messages, media keys, tray), `Settings.cs` (`%LOCALAPPDATA%\Terminal	erminal.json`: `server`, `devtools`). `windows/install.ps1`, `windows/publish.ps1`. The client detects it with `isWindowsApp` (`platform.ts`, `chrome.webview`); fullscreen goes through `src/fullscreen.ts`, media keys through `setMediaSession`. Icons come from transit-ui (vendored, never edit).
 - `docker/`: `Dockerfile`, `compose.yaml`, `.env.example`.
 
 ## Commands
 
 - Client (in `client/`): `npm run typecheck`, `npm test`, `npm run build` (web), `npm run build:tizen` (TV build plus the compatibility guard, also writes the `/tv/` update bundle), `npm run wgt` (unsigned .wgt for Apps2Samsung), `npm run package:tizen` (signs the .wgt with a Tizen Studio certificate), `npm run transit:verify` (vendored transit-ui unchanged).
+- Windows (repo root): `dotnet build windows/Terminal.Windows -c Release` (0 warnings, warnings are errors), `pwsh windows/publish.ps1` (into `dist-windows/`), `pwsh windows/install.ps1`. The Dockerfile web stage copies `windows/Terminal.Windows/*.ico|*.png` because `transit:verify` checks them.
 - Server (in `server/`): `dotnet test`, `dotnet run --project Terminal.Server` (needs `JELLYFIN_URL`). `server/nuget.config` pins restore to nuget.org.
 - Run typecheck, tests and `build:tizen` after client changes. `build:tizen` is the one that catches Tizen breakage.
 
@@ -110,4 +112,4 @@ The app was called Reel. `rg -i reel` should only find these compatibility paths
 
 ## Do not commit
 
-`.env`, the SQLite data (`docker/data/`, `*.db`, `*-shm`, `*-wal`), `node_modules`, `dist`, `dist-tizen`, `*.wgt`, Tizen certificates. These are in `.gitignore` except `docker/data/` and certificates: keep them out by hand.
+`.env`, the SQLite data (`docker/data/`, `*.db`, `*-shm`, `*-wal`), `node_modules`, `dist`, `dist-tizen`, `dist-windows`, `*.wgt`, Tizen certificates. These are in `.gitignore` except `docker/data/` and certificates: keep them out by hand.

@@ -23,7 +23,8 @@ import { effectivePrefs, isSignsTrack, languageCode, languageLabel, pickAudio, p
 import type { TrackChoice } from '../../player/tracks'
 import { flushRemoteLog, rlog } from '../transit/src/shell/remote-log'
 import type { Player, PlayerState } from '../../player/types'
-import { hasAvPlay, isTizen, setScreenSaver } from '../../platform'
+import * as fs from '../../fullscreen'
+import { hasAvPlay, isTizen, setMediaSession, setMediaTitle, setScreenSaver } from '../../platform'
 import type { Action } from '../../platform'
 import { loadTrackChoice, saveTrackChoice } from '../../store'
 import { ScreenFrame, useApp, useKeys } from '../app'
@@ -232,7 +233,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
   const chapters = useMemo(() => usableChapters(item ? item.chapters : undefined, dur), [item, dur])
   m.chapters = chapters
 
-  const fsSupported = !isTizen && typeof document.documentElement.requestFullscreen === 'function'
+  const fsSupported = fs.fullscreenSupported
 
   // ---- small helpers ---------------------------------------------------------------
 
@@ -864,12 +865,9 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
   }
 
   function toggleFullscreen(): void {
-    try {
-      const r = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
-      if (r && r.then) r.then(undefined, () => undefined)
-    } catch (e) {
-      // not allowed here
-    }
+    // Browser: the Fullscreen API; Windows app: a message to the shell (src/fullscreen.ts).
+    const r = fs.isActive() ? fs.exit() : fs.enter()
+    r.then(undefined, () => undefined) // refused (no user gesture): nothing to do
   }
 
   // ---- keys ------------------------------------------------------------------------
@@ -1029,8 +1027,16 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
     const onVisibility = () => { if (document.hidden) pause() }
     document.addEventListener('visibilitychange', onVisibility)
-    const onFs = () => { if (!m.dead) setFullscreen(!!document.fullscreenElement) }
-    if (fsSupported) document.addEventListener('fullscreenchange', onFs)
+    const onFs = () => { if (!m.dead) setFullscreen(fs.isActive()) }
+    const offFs = fsSupported ? fs.onChange(onFs) : null
+    // Media keys and the system overlay (browser, Windows app).
+    setMediaSession({
+      play: () => play(),
+      pause: () => pause(),
+      toggle: () => togglePlay(),
+      next: () => goNext(),
+      previous: () => { if (m.chapters.length && currentPos() > 5000) jumpChapter(-1); else seekTo(0) },
+    })
     // AVPlay reports the time about twice a second; tick in between for tighter subtitles.
     const ticker = window.setInterval(() => { if (m.state === 'playing') tick() }, 100)
     const progress = window.setInterval(() => { if (m.state === 'playing') reportProgress() }, PROGRESS_MS)
@@ -1039,7 +1045,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       const pos = Math.round(m.pendingSeek !== null ? m.pendingSeek : currentPos())
       m.dead = true
       document.removeEventListener('visibilitychange', onVisibility)
-      if (fsSupported) document.removeEventListener('fullscreenchange', onFs)
+      if (offFs) offFs()
+      setMediaSession(null)
       window.clearInterval(ticker)
       window.clearInterval(progress)
       window.clearInterval(m.countdownTimer)
@@ -1066,6 +1073,12 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       if (!m.dead) pause()
     }
   }, [props.active])
+
+  // Title in the system media overlay.
+  useEffect(() => {
+    if (!item) return
+    setMediaTitle(item.kind === 'episode' ? item.seriesTitle || item.title : item.title, item.kind === 'episode' ? episodeLine(item) : '')
+  }, [item])
 
   // Subtitles: styled (JASSUB) for ASS in the browser, plain text drawn here otherwise.
   useEffect(() => {
