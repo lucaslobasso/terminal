@@ -1223,12 +1223,12 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           <div class="player-subs">
             {topCues.length > 0 && (
               <div class="subs-top">
-                {topCues.map((c, i) => <div key={i} class="sub-cue no-liga">{c.text}</div>)}
+                {topCues.map((c, i) => <div key={i} class="sub-cue">{c.text}</div>)}
               </div>
             )}
             {(bottomCues.length > 0 || subsLoading) && (
               <div class="subs-bottom">
-                {bottomCues.map((c, i) => <div key={i} class="sub-cue no-liga">{c.text}</div>)}
+                {bottomCues.map((c, i) => <div key={i} class="sub-cue">{c.text}</div>)}
                 {subsLoading && bottomCues.length === 0 && <div class="sub-loading">Loading subtitles…</div>}
               </div>
             )}
