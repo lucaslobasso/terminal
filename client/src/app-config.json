@@ -1,0 +1,9 @@
+{
+  "id": "terminal",
+  "name": "Terminal",
+  "storagePrefix": "terminal.",
+  "tokenHeader": "X-Terminal-Token",
+  "dbName": "terminal-ui",
+  "stateKey": "terminal.shell",
+  "wgtName": "Terminal.wgt"
+}

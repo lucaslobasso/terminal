@@ -2,7 +2,7 @@
 // directly, and draws the picture on a layer behind the web page, so the page has to be
 // transparent wherever the video should show through.
 
-import { rlog } from '../api/remote-log'
+import { rlog } from '../ui/transit/src/shell/remote-log'
 import { SeekSender } from './seek-queue'
 import type { Player, PlayerEvents, PlayerSource } from './types'
 
