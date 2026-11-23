@@ -89,8 +89,10 @@ object.video-surface { background: transparent; }
   display: block;
   margin-top: 0.3rem;
   color: var(--sub-text);
-  /* The app's font (Fira Code); cues carry .no-liga, so arrows and != stay as typed. */
+  /* The app's font (Fira Code), ligatures on (-> != =>), same as the rest of the UI. */
   font-family: var(--font-ui);
+  font-variant-ligatures: contextual;
+  font-feature-settings: "calt" 1, "liga" 1;
   font-size: 2.6rem;
   font-weight: 600;
   line-height: 1.35;
