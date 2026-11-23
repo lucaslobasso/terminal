@@ -47,7 +47,9 @@ if (webFound)
             var h = ctx.Context.Response.Headers;
             if (ctx.Context.Request.Path.StartsWithSegments("/assets"))
                 h.CacheControl = "public, max-age=31536000, immutable";
-            else if (ctx.File.Name == "index.html")
+            // /tv/: the TV app's update bundle (manifest.json, app.js, app.css). Not hashed
+            // names, so revalidate every time; the TV fetches it from file:// (CORS above).
+            else if (ctx.File.Name == "index.html" || ctx.Context.Request.Path.StartsWithSegments("/tv"))
                 h.CacheControl = "no-cache";
         },
     });
@@ -444,7 +446,7 @@ app.MapFallback("/api/{**rest}", () => Results.Json(new ErrorResponse("not found
 var index = Path.Combine(opts.WebDir, "index.html");
 app.MapFallback((HttpContext http) =>
 {
-    if (!HttpMethods.IsGet(http.Request.Method) || http.Request.Path.StartsWithSegments("/assets")) return Results.NotFound();
+    if (!HttpMethods.IsGet(http.Request.Method) || http.Request.Path.StartsWithSegments("/assets") || http.Request.Path.StartsWithSegments("/tv")) return Results.NotFound();
     if (!File.Exists(index)) return Results.Text("Terminal companion server is running, but no web client was found (TERMINAL_WEB).\n");
     http.Response.Headers.CacheControl = "no-cache";
     return Results.File(index, "text/html");

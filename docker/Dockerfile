@@ -7,7 +7,9 @@ WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
-RUN npm run transit:verify && npm run build
+# build:tizen also writes dist-tizen/tv/ (manifest.json, app.js, app.css): the update the TV app
+# downloads from /tv/ (client/shells/tizen/README.md, "Updates").
+RUN npm run transit:verify && npm run build && npm run build:tizen
 
 # 2. Companion server, Native AOT
 FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS server
@@ -30,6 +32,7 @@ WORKDIR /app
 # The binary plus the native SQLite library (libe_sqlite3.so) published next to it.
 COPY --from=server /out/ ./
 COPY --from=web /src/client/dist ./wwwroot
+COPY --from=web /src/client/dist-tizen/tv ./wwwroot/tv
 ENV TERMINAL_PORT=7335 TERMINAL_DATA=/data TERMINAL_WEB=/app/wwwroot
 USER terminal
 VOLUME /data

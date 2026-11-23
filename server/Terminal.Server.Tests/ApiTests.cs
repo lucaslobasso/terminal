@@ -40,6 +40,9 @@ public class TerminalApp : WebApplicationFactory<Program>
             File.WriteAllText(Path.Combine(WebDir, "index.html"), "<html>terminal-index</html>");
             Directory.CreateDirectory(Path.Combine(WebDir, "assets"));
             File.WriteAllText(Path.Combine(WebDir, "assets", "app-abc123.js"), "console.log(1)");
+            Directory.CreateDirectory(Path.Combine(WebDir, "tv"));
+            File.WriteAllText(Path.Combine(WebDir, "tv", "manifest.json"), "{\"version\":\"abc\",\"built\":1,\"shellMin\":1,\"files\":[]}");
+            File.WriteAllText(Path.Combine(WebDir, "tv", "app.js"), "console.log(2)");
         }
     }
 
@@ -284,6 +287,32 @@ public class StaticTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal("public, max-age=31536000, immutable", res.Headers.CacheControl?.ToString());
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/assets/missing.js")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Tv_bundle_is_served_revalidated_with_cors_for_file_origin()
+    {
+        var c = _app.As(null);
+        foreach (var path in new[] { "/tv/manifest.json", "/tv/app.js" })
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, path);
+            req.Headers.Add("Origin", "null"); // a Tizen app runs from file://
+            var res = await c.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Assert.Equal("no-cache", res.Headers.CacheControl?.ToString());
+            Assert.Equal("*", res.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        }
+        var manifest = await c.GetAsync("/tv/manifest.json");
+        Assert.Equal("application/json", manifest.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("\"shellMin\"", await manifest.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Missing_tv_files_404_instead_of_index()
+    {
+        var res = await _app.As(null).GetAsync("/tv/missing.json");
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        Assert.DoesNotContain("terminal-index", await res.Content.ReadAsStringAsync());
     }
 
     [Fact]

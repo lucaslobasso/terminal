@@ -39,6 +39,8 @@ import type { TrailerSource } from './screens/Trailer'
 import { DiscoverSheet } from './discover'
 import type { DiscoverMenuRequest } from './discover'
 import { ActionSheet, ProfileSheet } from './sheet'
+import { UpdateHost } from './update'
+import { markReady } from '../shell'
 
 export const VERSION = '0.1.0'
 
@@ -598,6 +600,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         {actions ? <ActionSheet key={actions.n} req={actions.req} onClose={() => setActions(null)} /> : null}
         {discoverMenu ? <DiscoverSheet key={discoverMenu.n} req={discoverMenu.req} onClose={() => setDiscoverMenu(null)} /> : null}
         {profileOpen ? <ProfileSheet onClose={() => setProfileOpen(false)} /> : null}
+        <UpdateHost companionUrl={MOCK ? '' : conn.companionUrl} hold={immersive} />
         {toastMsg ? <Toast key={toastMsg.n} text={toastMsg.text} /> : null}
       </div>
     </Ctx.Provider>
@@ -609,6 +612,8 @@ export function App() {
 
   useEffect(() => {
     registerRemoteKeys()
+    // The TV boot loader counts a freshly installed UI as good once it got this far.
+    markReady()
     document.addEventListener('keydown', onKeyDown)
     document.addEventListener('keyup', onKeyUp)
     document.addEventListener('contextmenu', onContextMenu)

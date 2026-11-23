@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:tizen": "tsc --noEmit && vite build --config vite.tizen.config.ts && node shells/tizen/assemble.mjs",
     "package:tizen": "npm run build:tizen && node shells/tizen/package.mjs",
+    "wgt": "npm run build:tizen && node shells/tizen/wgt.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "transit:verify": "node src/ui/transit/verify.mjs"
