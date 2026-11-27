@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Library } from '../api/types'
-import { currentTab, libraryIcon, resolveTab, routeOfTab, tabOf } from './tabs'
+import { barOrder, libraryIcon, navItems, routeOfTab, tabOf } from './tabs'
 
 const LIBS: Library[] = [
   { id: 'm', title: 'Movies', kind: 'movies' },
@@ -21,33 +21,47 @@ describe('tabOf', () => {
   })
 })
 
-describe('currentTab', () => {
-  it('lights the library itself on the rail and "Library" on the bar', () => {
-    const root = { name: 'library', id: 'm', title: 'Movies' }
-    expect(currentTab(root, false)).toBe('lib:m')
-    expect(currentTab(root, true)).toBe('library')
-    expect(currentTab({ name: 'search' }, true)).toBe('search')
+describe('navItems', () => {
+  it('lists Search first, Home, each library, and Settings in the footer; no Library or profile item', () => {
+    const n = navItems(LIBS)
+    expect(n.items.map((i) => i.id)).toEqual(['search', 'home', 'lib:m', 'lib:s'])
+    expect(n.items.map((i) => i.label)).toEqual(['Search', 'Home', 'Movies', 'Shows'])
+    expect(n.foot.map((i) => i.id)).toEqual(['settings'])
+    expect(n.items.some((i) => i.only)).toBe(false)
+  })
+
+  it('keeps libraries past the bar slots on the rail only', () => {
+    const libs: Library[] = LIBS.concat([
+      { id: 'a', title: 'Anime', kind: 'series' },
+      { id: 'h', title: 'Home videos', kind: 'mixed' },
+    ])
+    const n = navItems(libs)
+    expect(n.items.filter((i) => i.only === 'rail').map((i) => i.id)).toEqual(['lib:h'])
   })
 })
 
-describe('resolveTab', () => {
-  it('opens the library used last from the bar item, else the first', () => {
-    expect(resolveTab('library', LIBS, 's')).toBe('lib:s')
-    expect(resolveTab('library', LIBS, 'gone')).toBe('lib:m')
-    expect(resolveTab('library', [], '')).toBe('')
+describe('barOrder', () => {
+  it('puts Search in the middle of the phone bar', () => {
+    expect(barOrder(navItems(LIBS))).toEqual(['home', 'lib:m', 'search', 'lib:s', 'settings'])
+    expect(barOrder(navItems([]))).toEqual(['home', 'search', 'settings'])
   })
 
-  it('passes other ids through', () => {
-    expect(resolveTab('search', LIBS, '')).toBe('search')
-    expect(resolveTab('lib:s', LIBS, '')).toBe('lib:s')
+  it('leaves rail-only libraries off the bar', () => {
+    const libs: Library[] = LIBS.concat([
+      { id: 'a', title: 'Anime', kind: 'series' },
+      { id: 'h', title: 'Home videos', kind: 'mixed' },
+    ])
+    expect(barOrder(navItems(libs))).toEqual(['home', 'lib:m', 'lib:s', 'search', 'lib:a', 'settings'])
   })
 })
 
 describe('routeOfTab', () => {
   it('builds the root route of a tab', () => {
     expect(routeOfTab('home', LIBS)).toEqual({ name: 'home' })
+    expect(routeOfTab('search', LIBS)).toEqual({ name: 'search' })
     expect(routeOfTab('lib:s', LIBS)).toEqual({ name: 'library', id: 's', title: 'Shows' })
     expect(routeOfTab('lib:nope', LIBS)).toBe(null)
+    expect(routeOfTab('library', LIBS)).toBe(null)
   })
 })
 
@@ -55,6 +69,7 @@ describe('libraryIcon', () => {
   it('picks a glyph by library kind', () => {
     expect(libraryIcon(LIBS[0])).toBe('film')
     expect(libraryIcon(LIBS[1])).toBe('tv')
+    expect(libraryIcon({ id: 'a', title: 'Anime', kind: 'series' })).toBe('star')
     expect(libraryIcon({ id: 'x', title: 'Mixed', kind: 'mixed' })).toBe('library')
   })
 })

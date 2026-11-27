@@ -1,5 +1,6 @@
-// Settings: playback defaults (per-library languages, trailer quality), library cleanup
-// (auto-remove of watched media, done by the Terminal server) and the account.
+// Settings: the profile (who is signed in, switch user / sign out; it left the nav), playback
+// defaults (per-library languages, trailer quality), library cleanup (auto-remove of watched
+// media, done by the Terminal server), adding, and the TV / Windows app panels.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
@@ -9,7 +10,7 @@ import type { UserSummary } from '../../api/types'
 import { LANGUAGES, NO_PREFS, languageLabel } from '../../player/tracks'
 import type { TrackPrefs } from '../../player/tracks'
 import { ScreenFrame, VERSION, useApp } from '../app'
-import { Button, Message, Spinner, errorText } from '../components'
+import { Button, Message, Spinner, errorText, initial } from '../components'
 import { ensureFocus } from '../focus'
 import { isWindowsApp } from '../../platform'
 import { TvAppPanel } from '../update'
@@ -51,8 +52,35 @@ function Setting(props: { name: string; hint?: string; children: ComponentChildr
   )
 }
 
+/** The signed-in Jellyfin user: picture (else the initial), name, and Switch user / sign out. */
+function ProfilePanel() {
+  const { api, extras, signOut } = useApp()
+  const [broken, setBroken] = useState(false)
+  const image = api.userImageUrl
+  return (
+    <section class="panel">
+      <h2 class="panel-title">Profile</h2>
+      <div class="setting setting-profile">
+        <div class="setting-label setting-user">
+          <span class="avatar" aria-hidden="true">
+            {initial(api.userName)}
+            {image && !broken ? <img class="avatar-img" src={image} alt="" onError={() => setBroken(true)} /> : null}
+          </span>
+          <div class="setting-user-text">
+            <div class="setting-name">{api.userName}</div>
+            <div class="setting-hint">{'Terminal ' + VERSION + (extras.shared ? ' · with the Terminal server' : ' · media server only')}</div>
+          </div>
+        </div>
+        <div class="setting-control">
+          <Button class="btn-sm" icon="log-out" first onClick={signOut}>Switch user / sign out</Button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function SettingsScreen(props: { active: boolean }) {
-  const { api, extras, features, libraries, signOut, toast } = useApp()
+  const { api, extras, features, libraries, toast } = useApp()
   const [prefs, setPrefs] = useState<{ [id: string]: TrackPrefs }>({})
   const [settings, setSettings] = useState<ExtrasSettings>(DEFAULT_SETTINGS)
   // Playback and cleanup settings come from the server; until they are in, or when they
@@ -164,6 +192,8 @@ export function SettingsScreen(props: { active: boolean }) {
         <div class="settings">
           <h1 class="page-title">Settings</h1>
 
+          <ProfilePanel />
+
           {status === 'loading' ? <Spinner /> : null}
           {status === 'error' ? (
             <section class="panel">
@@ -176,11 +206,11 @@ export function SettingsScreen(props: { active: boolean }) {
             <p class="panel-text">
               Default audio and subtitle languages for each library. Picking a track in the player still wins for that show.
             </p>
-            {libraries.map((l, i) => {
+            {libraries.map((l) => {
               const p = prefs[l.id] || NO_PREFS
               return (
                 <Setting key={l.id} name={l.title}>
-                  <Button class="btn-sm" first={i === 0} onClick={() => savePrefs(l.id, { audio: nextOf(AUDIO_OPTIONS, p.audio), subtitles: p.subtitles })}>
+                  <Button class="btn-sm" onClick={() => savePrefs(l.id, { audio: nextOf(AUDIO_OPTIONS, p.audio), subtitles: p.subtitles })}>
                     Audio: {optionLabel(p.audio)}
                   </Button>
                   <Button class="btn-sm" onClick={() => savePrefs(l.id, { audio: p.audio, subtitles: nextOf(SUBTITLE_OPTIONS, p.subtitles) })}>
@@ -316,12 +346,6 @@ export function SettingsScreen(props: { active: boolean }) {
 
           <TvAppPanel noServerText="Updates come from the Terminal server; you are connected to the media server directly." />
 
-          <section class="panel">
-            <h2 class="panel-title">Account</h2>
-            <Setting name={api.userName} hint={'Terminal ' + VERSION + (extras.shared ? ' · with the Terminal server' : ' · media server only')}>
-              <Button class="btn-sm" icon="log-out" first={status !== 'ok' || !libraries.length} onClick={signOut}>Switch user / sign out</Button>
-            </Setting>
-          </section>
         </div>
       </div>
     </ScreenFrame>
