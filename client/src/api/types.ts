@@ -194,6 +194,8 @@ export interface DeviceCaps {
 export interface MediaApi {
   readonly userName: string
   readonly userId: string
+  /** The signed-in user's picture (the nav avatar); a missing picture falls back to initials. */
+  readonly userImageUrl?: string
   imageUrl(ref: ImageRef, width: number): string
   /**
    * `hidden` is the user's hidden Continue Watching list (from Extras.hidden()); entries it

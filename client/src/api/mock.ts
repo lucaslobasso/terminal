@@ -164,9 +164,8 @@ function build(): Store {
     libraries: [
       { id: 'lib-movies', title: 'Movies', kind: 'movies' },
       { id: 'lib-shows', title: 'Shows', kind: 'series' },
-      { id: 'lib-anime', title: 'Anime', kind: 'series' },
     ],
-    items: {}, byLibrary: { 'lib-movies': [], 'lib-shows': [], 'lib-anime': [] }, seasons: {}, episodes: {}, added: {},
+    items: {}, byLibrary: { 'lib-movies': [], 'lib-shows': [] }, seasons: {}, episodes: {}, added: {},
   }
   MOVIE_TITLES.forEach((title, i) => {
     const id = 'm' + i
@@ -190,10 +189,11 @@ function build(): Store {
   SERIES_TITLES.forEach((title, i) => {
     const id = 's' + i
     const h = hash(title)
-    const lib = i >= 6 ? 'lib-anime' : 'lib-shows'
+    const lib = 'lib-shows'
+    const anime = i >= 6
     const series: MediaItem = {
       id, kind: 'series', title, year: 2005 + (h % 20), overview: OVERVIEW, rating: 6 + (h % 35) / 10,
-      officialRating: 'TV-14', genres: lib === 'lib-anime' ? ['Animation', 'Anime'] : [GENRES[h % GENRES.length], 'Drama'],
+      officialRating: 'TV-14', genres: anime ? ['Animation', 'Anime'] : [GENRES[h % GENRES.length], 'Drama'],
       poster: posterArt(title, title), backdrop: backdropArt(title), thumb: backdropArt(title + 't'),
       logo: i % 2 === 0 ? logoArt(title) : undefined, tagline: i === 0 ? 'The end was only the beginning.' : undefined,
       unplayedCount: 0,
@@ -376,7 +376,7 @@ export class MockApi implements MediaApi {
 
   async similar(id: string, limit = 16): Promise<MediaItem[]> {
     const it = this.s.items[id]
-    const pool = it && it.kind === 'series' ? this.s.byLibrary['lib-shows'].concat(this.s.byLibrary['lib-anime']) : this.s.byLibrary['lib-movies']
+    const pool = it && it.kind === 'series' ? this.s.byLibrary['lib-shows'] : this.s.byLibrary['lib-movies']
     return delay(this.list(pool.filter((x) => x !== id).slice(0, limit)))
   }
 

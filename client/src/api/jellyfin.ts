@@ -175,6 +175,11 @@ export class JellyfinAdapter implements MediaApi {
     return this.s.userId
   }
 
+  /** Jellyfin answers 404 when the user has no picture; the nav then shows the initials. */
+  get userImageUrl(): string {
+    return this.s.serverUrl + '/Users/' + encodeURIComponent(this.s.userId) + '/Images/Primary?height=96&quality=90'
+  }
+
   private async call(method: string, path: string, body?: unknown): Promise<Dto> {
     try {
       return await request(this.s.serverUrl, this.c, this.s.token, method, path, body)
@@ -232,7 +237,7 @@ export class JellyfinAdapter implements MediaApi {
     const r = await this.get('/Items?' + this.uid + '&parentId=' + libraryId
       + '&recursive=true&includeItemTypes=Movie,Series&' + SORT[sort]
       + '&startIndex=' + start + '&limit=' + limit
-      + '&fields=' + LIST_FIELDS + '&enableImageTypes=Primary&imageTypeLimit=1')
+      + '&fields=' + LIST_FIELDS + SEARCH_FIELDS + '&enableImageTypes=Primary&imageTypeLimit=1')
     return { items: (r.Items || []).map(mapItem), total: r.TotalRecordCount || 0 }
   }
 

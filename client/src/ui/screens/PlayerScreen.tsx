@@ -1212,7 +1212,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           <Icon name={icon} />
           {o.text ? <span class="pbtn-text">{o.text}</span> : null}
         </span>
-        {o.text ? null : <span class="pbtn-cap"><span class="pbtn-cap-text">{label}</span></span>}
+        {o.text ? null : <span class="pbtn-cap"><span class="pbtn-cap-text glass-pill">{label}</span></span>}
       </div>
     )
   }
@@ -1260,6 +1260,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           </div>
 
           <div class="osd-bottom">
+            {/* The acrylic panel behind the seek bar and buttons (transit-ui glass). */}
+            <div class="osd-panel glass glass-glow" aria-hidden="true" />
             <div
               class="seek"
               ref={seekRef}
@@ -1288,7 +1290,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
                   />
                 ))}
                 <div class="seek-head" ref={headRef}>
-                  <div class="seek-label" ref={labelRef}>
+                  <div class="seek-label glass-pill" ref={labelRef}>
                     <span class="seek-label-name" ref={labelNameRef} />
                     <span class="seek-label-time" ref={labelTimeRef}>0:00</span>
                   </div>
@@ -1329,14 +1331,14 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
         </div>
 
         {showSkip && (
-          <div class="skip-btn" role="button" data-f data-fk="skip" tabIndex={-1} onClick={doSkip}>
+          <div class="skip-btn glass-pill" role="button" data-f data-fk="skip" tabIndex={-1} onClick={doSkip}>
             <Icon name={skipNext ? 'skip-next' : 'chevrons-right'} />
             <span class="skip-btn-text">{skipLabel}</span>
           </div>
         )}
 
         {countdown !== null && next && (
-          <div class="next-card">
+          <div class="next-card glass glass-glow">
             <div class="next-card-title">Next episode in {countdown}</div>
             <div class="next-card-name">{episodeLine(next)}</div>
             <div class="pbtn pbtn-pill next-card-btn" role="button" data-f data-fk="next-now" tabIndex={-1} onClick={goNext}>
@@ -1347,7 +1349,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
         )}
 
         {marking && (
-          <div class="mark-hint">
+          <div class="mark-hint glass">
             <Icon name={marking.kind === 'intro' ? 'flag' : 'flag-checkered'} class="mark-hint-icon" />
             Marking {marking.kind === 'intro' ? 'the intro' : 'the credits'} from {fmt(marking.startMs)}.
             Press “{marking.kind === 'intro' ? 'Intro ends here' : 'Credits end here'}” where it ends. Back cancels.

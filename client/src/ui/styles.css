@@ -53,6 +53,9 @@ h1, h2, h3, p { margin: 0; }
 
 /* The shell (app.tsx) holds the nav and the .app-stage; each screen fills the stage. */
 .app-shell { height: 100%; }
+/* The palette's ambient light (Cerulean, Brown Red, a breath of Tea Green; transit --bg-ambient)
+   behind every page. Not under the player: AVPlay needs a see-through page (html.tv-video). */
+html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), var(--bg); }
 .screen {
   position: absolute;
   left: 0;
@@ -108,7 +111,8 @@ h1, h2, h3, p { margin: 0; }
 .card-person { width: 9.5rem; }
 .card-meta { height: var(--card-meta-h); }
 .card-fallback { font-size: var(--fs-md); }
-.card-tick { width: 2rem; padding: 0.35rem; color: var(--accent); }
+/* Watched: Tea Green, the progress / success colour. */
+.card-tick { width: 2rem; padding: 0.35rem; color: var(--success); }
 .card-tick .icon { display: block; width: 100%; height: 100%; }
 
 .card-person .card-box { border-radius: 50%; padding-top: 100%; }
@@ -189,8 +193,12 @@ h1, h2, h3, p { margin: 0; }
   width: 100%;
   height: 100%;
 }
+/* The left wash carries the palette: Cerulean from the top, Brown Red pooling at the bottom. */
 .scrim-left {
-  background: linear-gradient(to right, rgba(var(--bg-rgb), 0.95) 0%, rgba(var(--bg-rgb), 0.72) 32%, rgba(var(--bg-rgb), 0.15) 65%, rgba(var(--bg-rgb), 0) 100%);
+  background:
+    radial-gradient(ellipse 55% 70% at 0% 100%, rgba(var(--warm-rgb), 0.42), rgba(var(--warm-rgb), 0) 70%),
+    radial-gradient(ellipse 50% 60% at 15% 0%, rgba(var(--accent-identity-rgb), 0.34), rgba(var(--accent-identity-rgb), 0) 70%),
+    linear-gradient(to right, rgba(var(--bg-rgb), 0.95) 0%, rgba(var(--bg-rgb), 0.72) 32%, rgba(var(--bg-rgb), 0.15) 65%, rgba(var(--bg-rgb), 0) 100%);
 }
 .scrim-bottom {
   background: linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb), 0.6) 22%, rgba(var(--bg-rgb), 0) 50%);
@@ -411,11 +419,13 @@ html.tv .detail-back { display: none; }
 }
 .quick-connect .connect-hint { margin-bottom: 0; }
 
-/* ---- profile sheet (nav footer) -------------------------------------------------------- */
+/* ---- Settings: profile (the signed-in user; it left the nav in 0.3.2) ------------------- */
 
-.sheet-head-user { display: flex; align-items: center; }
-.avatar { flex: none; width: 3.6rem; height: 3.6rem; margin-right: var(--s3); font-size: var(--fs-lg); line-height: 3.6rem; }
-.sheet-head-user .sheet-text { min-width: 0; flex: 1 1 auto; }
+.setting-user { display: flex; align-items: center; }
+.avatar { position: relative; flex: none; width: 4.8rem; height: 4.8rem; margin-right: var(--s3); overflow: hidden; font-size: var(--fs-xl); line-height: 4.8rem; }
+.avatar-img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.setting-user-text { min-width: 0; flex: 1 1 auto; }
+.setting-profile .setting-control { justify-content: flex-start; }
 .sheet-note { padding: var(--s2) var(--s5) 0; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---- small screens --------------------------------------------------------------------- */

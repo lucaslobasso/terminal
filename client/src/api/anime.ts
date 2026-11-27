@@ -36,3 +36,17 @@ export function filterLibrary(items: MediaItem[], filter: KindFilter): MediaItem
 export function isKindFilter(v: unknown): v is KindFilter {
   return v === 'all' || v === 'movies' || v === 'shows' || v === 'anime'
 }
+
+/** The chips on a series library (Shows): everything, series that are not anime, anime. */
+export const SERIES_FILTERS: { id: KindFilter; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'shows', label: 'Shows' }, { id: 'anime', label: 'Anime' },
+]
+
+export function isSeriesFilter(v: unknown): v is KindFilter {
+  return v === 'all' || v === 'shows' || v === 'anime'
+}
+
+/** One page of an in-memory list, in the shape the grid asks for. */
+export function pageOf(items: MediaItem[], start: number, limit: number): { items: MediaItem[]; total: number } {
+  return { items: items.slice(start, start + limit), total: items.length }
+}

@@ -20,8 +20,8 @@ import { Toast, MENU_EVENT } from './components'
 import { currentScope, ensureFocus, focusEl, focused, move, popScope, pushScope } from './focus'
 import { inReach, inShell, isBaseScope, rememberMainFocus } from './transit/src/focus-shell'
 import { Nav as ShellNav } from './transit/src/Nav'
-import type { NavItem } from './transit/src/Nav'
-import { currentTab, libraryIcon, resolveTab, routeOfTab, tabOf } from './tabs'
+import type { NavStatus } from './transit/src/Nav'
+import { barOrder, navItems, routeOfTab, tabOf } from './tabs'
 // The brand mark (transit-ui app icon glyph), inlined as markup for the rail.
 import markSvg from './transit/mark.svg?raw'
 import { LongPress } from './longpress'
@@ -38,7 +38,7 @@ import { TrailerScreen } from './screens/Trailer'
 import type { TrailerSource } from './screens/Trailer'
 import { DiscoverSheet } from './discover'
 import type { DiscoverMenuRequest } from './discover'
-import { ActionSheet, ProfileSheet } from './sheet'
+import { ActionSheet } from './sheet'
 import { UpdateHost } from './update'
 import { markReady } from './transit/src/shell/shell'
 
@@ -351,35 +351,28 @@ function sendEvent(el: Element, name: string): void {
   el.dispatchEvent(ev)
 }
 
-const BAR_QUERY = '(max-width: 899.98px)'
-
-/** True while the nav is the phone's bottom bar (nav.css: below 900px, never on the TV). */
-function useIsBar(): boolean {
-  const get = () =>
-    !document.documentElement.classList.contains('tv') && !!window.matchMedia && window.matchMedia(BAR_QUERY).matches
-  const [bar, setBar] = useState(get)
-  useEffect(() => {
-    if (!window.matchMedia) return
-    const mq = window.matchMedia(BAR_QUERY)
-    const on = () => setBar(get())
-    // addListener: MediaQueryList.addEventListener is too new for Chromium 63.
-    mq.addListener(on)
-    return () => mq.removeListener(on)
-  }, [])
-  return bar
-}
-
-/** Libraries for the nav, loaded once by the shell; retried with a growing delay on failure. */
-function useLibraries(api: MediaApi): [Library[], (l: Library[]) => void] {
+/**
+ * Libraries for the nav, loaded once by the shell; retried with a growing delay on failure.
+ * The third value is the media server's state as the nav shows it: true once the libraries
+ * loaded, false while a load fails (and is retried), null before the first answer.
+ */
+function useLibraries(api: MediaApi): [Library[], (l: Library[]) => void, boolean | null] {
   const [libraries, setLibraries] = useState<Library[]>([])
   const [attempt, setAttempt] = useState(0)
+  const [online, setOnline] = useState<boolean | null>(null)
   useEffect(() => {
     let live = true
     let timer = 0
     api.libraries().then(
-      (l) => { if (live) setLibraries(l) },
+      (l) => {
+        if (!live) return
+        setLibraries(l)
+        setOnline(true)
+      },
       () => {
-        if (live) timer = window.setTimeout(() => setAttempt((n) => n + 1), Math.min(30000, 2000 * (attempt + 1)))
+        if (!live) return
+        setOnline(false)
+        timer = window.setTimeout(() => setAttempt((n) => n + 1), Math.min(30000, 2000 * (attempt + 1)))
       },
     )
     return () => {
@@ -387,7 +380,7 @@ function useLibraries(api: MediaApi): [Library[], (l: Library[]) => void] {
       window.clearTimeout(timer)
     }
   }, [api, attempt])
-  return [libraries, setLibraries]
+  return [libraries, setLibraries, online]
 }
 
 function Main(props: { conn: Connection; onSignOut: () => void }) {
@@ -407,11 +400,9 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
     configureRemoteLog(MOCK ? null : conn.companionUrl || null, conn.session.token, deviceName(), isTizen)
   }, [conn])
   const caps = useMemo(() => (isTizen ? tizenCaps() : browserCaps()), [])
-  const [libraries, setLibraries] = useLibraries(api)
+  const [libraries, setLibraries, online] = useLibraries(api)
   const librariesRef = useRef(libraries)
   librariesRef.current = libraries
-  const lastLibrary = useRef('')
-  const isBar = useIsBar()
   const [stack, setStack] = useState<Entry[]>([{ key: 0, route: { name: 'home' } }])
   const stackRef = useRef(stack)
   const nextKey = useRef(1)
@@ -446,7 +437,6 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
       },
       tab(route) {
         const s = stackRef.current
-        if (route.name === 'library') lastLibrary.current = route.id
         if (tabOf(route) === tabOf(s[0].route)) {
           // The section at the root: back to it (same screen, same key) and to its top.
           if (s.length > 1) {
@@ -542,26 +532,15 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   const openActions = (req: ActionsRequest) => setActions((a) => ({ req, n: a ? a.n + 1 : 1 }))
   const [discoverMenu, setDiscoverMenu] = useState<{ req: DiscoverMenuRequest; n: number } | null>(null)
   const openDiscoverMenu = (req: DiscoverMenuRequest) => setDiscoverMenu((m) => ({ req, n: m ? m.n + 1 : 1 }))
-  const [profileOpen, setProfileOpen] = useState(false)
 
-  // ---- shell nav ----
-  const navItems: NavItem[] = [{ id: 'home', label: 'Home', icon: 'home' }]
-  for (const l of libraries) navItems.push({ id: 'lib:' + l.id, label: l.title, icon: libraryIcon(l), only: 'rail' })
-  navItems.push(
-    { id: 'library', label: 'Library', icon: 'library', only: 'bar', hidden: !libraries.length },
-    { id: 'search', label: 'Search', icon: 'search' },
-  )
-  const footItems: NavItem[] = [
-    { id: 'settings', label: 'Settings', icon: 'settings' },
-    { id: 'profile', label: api.userName || 'Profile', icon: 'user' },
-  ]
+  // ---- shell nav: Search, Home, the libraries, Settings (the profile lives in Settings) ----
+  const navTabs = navItems(libraries)
+  const status: NavStatus = {
+    online,
+    text: online === true ? 'Jellyfin online' : online === false ? 'Jellyfin offline' : 'Connecting…',
+  }
   const onTab = (id: string) => {
-    if (id === 'profile') {
-      setProfileOpen(true)
-      return
-    }
-    const tab = resolveTab(id, librariesRef.current, lastLibrary.current)
-    const route = tab ? (routeOfTab(tab, librariesRef.current) as Route | null) : null
+    const route = routeOfTab(id, librariesRef.current) as Route | null
     if (route) nav.tab(route)
   }
 
@@ -578,9 +557,11 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         <ShellNav
           brand={{ name: 'Terminal', markSvg }}
           variant="cinematic"
-          items={navItems}
-          footerItems={footItems}
-          current={currentTab(stack[0].route, isBar)}
+          items={navTabs.items}
+          footerItems={navTabs.foot}
+          barOrder={barOrder(navTabs)}
+          status={status}
+          current={tabOf(stack[0].route)}
           onSelect={onTab}
         />
         <div class="app-stage">
@@ -599,7 +580,6 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         </div>
         {actions ? <ActionSheet key={actions.n} req={actions.req} onClose={() => setActions(null)} /> : null}
         {discoverMenu ? <DiscoverSheet key={discoverMenu.n} req={discoverMenu.req} onClose={() => setDiscoverMenu(null)} /> : null}
-        {profileOpen ? <ProfileSheet onClose={() => setProfileOpen(false)} /> : null}
         <UpdateHost serverUrl={MOCK ? '' : conn.companionUrl} hold={immersive} />
         {toastMsg ? <Toast key={toastMsg.n} text={toastMsg.text} /> : null}
       </div>

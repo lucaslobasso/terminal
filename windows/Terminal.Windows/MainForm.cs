@@ -14,7 +14,7 @@ public sealed class MainForm : Form
     public const string WindowTitle = "Terminal";
 
     // transit-ui tokens: --bg, --text, --muted, Terminal's --accent / --on-accent.
-    static readonly Color Bg = Color.FromArgb(0x0e, 0x10, 0x15);
+    static readonly Color Bg = Color.FromArgb(0x12, 0x0e, 0x0e);
 
     // WM_APPCOMMAND and its media commands (winuser.h).
     const int WM_APPCOMMAND = 0x0319;
@@ -228,9 +228,9 @@ public sealed class MainForm : Form
             ? ""
             : $"<pre>{WebUtility.HtmlEncode(detail)}</pre><button onclick=\"chrome.webview.postMessage('retry')\">Retry</button>";
         return "<!doctype html><html><head><meta charset=utf-8><title>Terminal</title><style>"
-            + "body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0e1015;color:#ecebe8;font:15px 'Segoe UI',sans-serif}"
-            + "div{max-width:640px;padding:24px}h1{font-size:22px;margin:0 0 12px}pre{white-space:pre-wrap;color:#8b919d;font:13px Consolas,monospace;max-height:50vh;overflow:auto}"
-            + "button{margin-top:12px;padding:8px 20px;border:0;border-radius:18px;background:#e9a53f;color:#16120a;font:600 14px 'Segoe UI';cursor:pointer}"
+            + "body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#120e0e;color:#ede8e3;font:15px 'Segoe UI',sans-serif}"
+            + "div{max-width:640px;padding:24px}h1{font-size:22px;margin:0 0 12px}pre{white-space:pre-wrap;color:#958a85;font:13px Consolas,monospace;max-height:50vh;overflow:auto}"
+            + "button{margin-top:12px;padding:8px 20px;border:0;border-radius:18px;background:#4182ab;color:#060b0e;font:600 14px 'Segoe UI';cursor:pointer}"
             + $"</style></head><body><div><h1>{WebUtility.HtmlEncode(title)}</h1>{body}</div></body></html>";
     }
 }
