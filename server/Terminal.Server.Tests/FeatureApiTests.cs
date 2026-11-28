@@ -198,7 +198,7 @@ public class UpstreamFeatureTests : IDisposable
         Up.Get(Radarr + "/api/v3/movie", """[{"id":3,"title":"Other","tmdbId":1,"imdbId":"tt1"}]""");
         var res = await _app.As("tok-admin").PostAsync("/api/delete/mov1?scope=item", null);
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
-        Assert.Equal("Not managed by Radarr", (await Body(res)).GetProperty("error").GetString());
+        Assert.Equal("Not in Radarr, so Terminal cannot delete it",(await Body(res)).GetProperty("error").GetString());
         Assert.Single(Up.CallsTo(HttpMethod.Get, Radarr), c => c.Url == Radarr + "/api/v3/movie");
         Assert.Empty(Up.CallsTo(HttpMethod.Delete, Radarr));
         Assert.Empty(Up.CallsTo(HttpMethod.Post, Jf + "/Library/Refresh"));
@@ -291,7 +291,8 @@ public class UpstreamFeatureTests : IDisposable
         Up.Get(Jf + "/UserItems/Resume?userId=owner1&includeItemTypes=Movie,Episode&limit=1000&enableImages=false", """{"Items":[]}""");
         // Somebody else is rewatching episode 1: it must survive.
         Up.Get(Jf + "/UserItems/Resume?userId=guest&includeItemTypes=Movie,Episode&limit=1000&enableImages=false", """{"Items":[{"Id":"ep1"}]}""");
-        Up.Get(Jf + "/Items/ser1?fields=ProviderIds", """{"Id":"ser1","Name":"Frieren","Type":"Series","ProviderIds":{"Tvdb":"424536"}}""");
+        // Jellyfin 400s GET /Items/{id} with the API key unless a userId is given: read as the owner.
+        Up.Get(Jf + "/Items/ser1?userId=owner1&fields=ProviderIds","""{"Id":"ser1","Name":"Frieren","Type":"Series","ProviderIds":{"Tvdb":"424536"}}""");
         Up.Get(Radarr + "/api/v3/movie?tmdbId=949", """[{"id":12,"title":"Heat","tmdbId":949}]""");
         Up.Status(HttpMethod.Delete, Radarr + "/api/v3/movie/12?deleteFiles=true&addImportExclusion=true", HttpStatusCode.OK);
     }

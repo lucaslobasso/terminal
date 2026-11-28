@@ -181,6 +181,12 @@ describe('CompanionExtras', () => {
     expect((await x.downloads().catch((e) => e)).message).toBe('No such title')
   })
 
+  it('shows the server text when a delete is refused with 404', async () => {
+    reply(404, { error: 'Not in Sonarr, so Terminal cannot delete it' })
+    const err = await new CompanionExtras('http://x', 't').deleteItem('ep1', 'item').catch((e) => e)
+    expect(err.message).toBe('Not in Sonarr, so Terminal cannot delete it')
+  })
+
   it('keeps the fixed 404 text elsewhere, and LocalExtras throws for the new calls', async () => {
     reply(404, { error: 'whatever' })
     expect((await new CompanionExtras('http://x', 't').requestOptions().catch((e) => e)).message).toBe('Not found on the Terminal server')

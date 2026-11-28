@@ -430,7 +430,8 @@ export class CompanionExtras implements Extras {
   }
 
   async deleteItem(itemId: string, scope: DeleteScope): Promise<DeleteResult> {
-    const r = await this.call('POST', '/api/delete/' + encodeURIComponent(itemId) + '?scope=' + scope)
+    // A 404 says why (not in Radarr/Sonarr, gone from Jellyfin): show the server's text.
+    const r = await this.call('POST', '/api/delete/' + encodeURIComponent(itemId) + '?scope=' + scope, undefined, true)
     return { deleted: (r && r.deleted) || 0, message: (r && r.message) || '' }
   }
 

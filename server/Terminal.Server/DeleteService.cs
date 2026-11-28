@@ -35,7 +35,7 @@ public sealed class DeleteService
     public bool HasSonarr => _sonarr is not null;
 
     private static DeleteOutcome NotConfigured(string app) => DeleteOutcome.Fail(501, $"{app} is not configured");
-    private static DeleteOutcome NotManaged(string app) => DeleteOutcome.Fail(404, $"Not managed by {app}");
+    private static DeleteOutcome NotManaged(string app) => DeleteOutcome.Fail(404, $"Not in {app}, so Terminal cannot delete it");
 
     /// <summary>POST /api/delete/{itemId}?scope=. The caller is an admin; their token reads Jellyfin.</summary>
     public async Task<DeleteOutcome> DeleteAsync(string itemId, string scope, JellyfinUser caller, string token, CancellationToken ct)
@@ -75,7 +75,8 @@ public sealed class DeleteService
         {
             "Movie" => await DeleteMovieAsync(item, ct),
             // Shared multi-episode files are kept unless every episode in them is due.
-            "Episode" => await DeleteEpisodesAsync(item.SeriesId, apiKey, null, all => ArrMatch.EpisodesFor(all, item), true, ct),
+            // With the API key Jellyfin answers GET /Items/{id} with 400 unless a userId is given.
+            "Episode" => await DeleteEpisodesAsync(item.SeriesId, apiKey, ownerId, all => ArrMatch.EpisodesFor(all, item), true, ct),
             _ => DeleteOutcome.Fail(400, "only movies and episodes are auto-removed"),
         };
         if (outcome.Status == 200 && outcome.Deleted > 0)
