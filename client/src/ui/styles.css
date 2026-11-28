@@ -127,7 +127,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
 .row { position: relative; margin-bottom: var(--s4); }
 .row-title {
   padding: 0 var(--pad) 0 var(--content-left);
-  color: var(--text);
+  color: var(--paper);
   font-size: var(--fs-lg);
   font-weight: 700;
   letter-spacing: var(--ls-tight);
@@ -212,7 +212,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
 }
 .eyebrow {
   margin-bottom: var(--s2);
-  color: var(--accent);
+  color: var(--paper);
   font-size: var(--fs-sm);
   font-weight: 700;
   letter-spacing: var(--ls-wide);

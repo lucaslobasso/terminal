@@ -306,7 +306,7 @@ export function CardContent(props: { item: MediaItem; variant: CardVariant; titl
           ? <img class="card-img" src={src} alt="" onError={() => setBadSrc(src)} />
           : <div class="card-fallback">{title}</div>}
         {variant === 'thumb' && progress ? <div class="card-shade" /> : null}
-        {unplayed ? <div class="card-badge badge badge-accent">{unplayed > 99 ? '99+' : unplayed}</div> : null}
+        {unplayed ? <div class="card-badge badge badge-secondary">{unplayed > 99 ? '99+' : unplayed}</div> : null}
         {item.played && !unplayed ? <div class="card-badge card-tick badge badge-scrim"><Icon name="check" /></div> : null}
         {progress ? <div class="card-progress progress"><div class="progress-fill" style={{ width: progress + '%' }} /></div> : null}
       </div>
@@ -394,10 +394,11 @@ function PlaceholderContent(props: { variant: CardVariant }) {
   )
 }
 
-export function Row(props: { title: string; children: ComponentChildren }) {
+/** A row of cards. `lead`: the first row of a page, its title on a paper pill (transit .title-paper). */
+export function Row(props: { title: string; lead?: boolean; children: ComponentChildren }) {
   return (
     <section class="row">
-      <h2 class="row-title">{props.title}</h2>
+      <h2 class="row-title">{props.lead ? <span class="title-paper">{props.title}</span> : props.title}</h2>
       <div class="row-scroll" data-hscroll="">
         <div class="row-track">{props.children}</div>
       </div>
