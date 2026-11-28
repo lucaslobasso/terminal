@@ -5,12 +5,11 @@
    and steps around it; text stays a warm neutral; Tea Green #c4d6b0 is the secondary role
    (secondary buttons, selected chips, count badges), --success ("In library", watched) and the
    progress fill (resume bars, watched marks); --paper is a light Tea Green tint #e2ecd7 (row
-   titles, eyebrows, the lead row's paper pill); Coffee Bean is the solid nav surface (0.3.3);
-   Brown Red #a3333d is --warm (tints only since 0.4.0) and, lightened at its hue, --danger.
-   --nav-current (0.4.0) is Cerulean lightened a step further (#5191ba), since the accent is only
-   3.82 on the nav surface: the current nav icon, label and edge bar keep 4.5:1.
+   titles, eyebrows, the lead row's paper pill); Brown Red #a3333d is the nav (0.4.0: rail, drawer
+   and phone bar are a solid block of it, light text on it), --warm (tints only) and, lightened
+   at its hue, --danger.
    WCAG contrast on --bg #130e0e: text 15.73, text-2 10.70, muted 6.32 (5.29 on surface-2),
-   accent 4.56 (3.29 on surface-3), nav-current 4.67 on the nav, focus 8.11,
+   accent 4.56 (3.29 on surface-3), focus 8.11,
    success/secondary/paper 12.39, danger 5.78, warning 11.13; on-accent/accent 4.71,
    on-secondary/secondary 11.46, on-paper/paper 11.46, on-danger/danger 5.71. */
 :root {
@@ -36,7 +35,6 @@
   --accent-rgb: 65, 130, 171;
   --on-accent: #060b0e;
   --focus: #7dafce;
-  --nav-current: #5191ba;
 
   --secondary: #c4d6b0;
   --secondary-rgb: 196, 214, 176;
@@ -58,9 +56,22 @@
   /* 0.4.0: no page wash, no nav gradient (flat --bg, solid nav). */
   --bg-ambient: none;
   --nav-tint: none;
-  /* The nav: Coffee Bean itself. */
-  --nav-surface: #291f1e;
-  --nav-surface-rgb: 41, 31, 30;
+  /* The nav on colour: Brown Red exactly, light on it (DESIGN.md "Navigation"). On #a3333d:
+     text #ede8e3 5.57, label #e4d2cf (88% mix) 4.65, muted icons #d7b2b1 (70%) 3.52, Tea Green
+     online dot 4.39, the paper badge 5.56 (Coffee Bean on it 14.51). No edge: the colour
+     block separates. */
+  --nav-surface: #a3333d;
+  --nav-surface-rgb: 163, 51, 61;
+  --nav-edge: transparent;
+  --nav-text: #ede8e3;
+  --nav-text-rgb: 237, 232, 227;
+  --nav-label: #e4d2cf;
+  --nav-muted: #d7b2b1;
+  --nav-current: #ede8e3;
+  --nav-focus: #ede8e3;
+  --nav-badge: #e2ecd7;
+  --on-nav-badge: #1d1716;
+  --nav-online: #c4d6b0;
 
   --palette-1: #477998;
   --palette-2: #c4d6b0;

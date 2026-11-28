@@ -67,7 +67,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg); }
   --content-left: var(--pad);
 }
 .screen-hidden { visibility: hidden; pointer-events: none; }
-/* Home and Detail run under the translucent rail (cinematic nav): artwork fills the window,
+/* Home and Detail run under the rail (solid Brown Red since transit-ui 0.4.0): artwork fills the window,
    text and rows start clear of the rail, and rows scrolled left slide under it. */
 .screen-bleed {
   left: calc(-1 * var(--nav-offset-left));

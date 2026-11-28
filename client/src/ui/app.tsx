@@ -282,7 +282,7 @@ function onMouseMove(e: MouseEvent): void {
 /**
  * One layer of the screen stack. Screens below the top one stay mounted but invisible,
  * so going back is instant and lands on the same card. `bleed`: the screen runs under the
- * translucent rail (Home, Detail; styles.css .screen-bleed).
+ * rail (Home, Detail; styles.css .screen-bleed).
  */
 export function ScreenFrame(props: { active: boolean; class?: string; bleed?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
