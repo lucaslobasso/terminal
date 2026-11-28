@@ -53,9 +53,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* The shell (app.tsx) holds the nav and the .app-stage; each screen fills the stage. */
 .app-shell { height: 100%; }
-/* The palette's ambient light (Cerulean, Brown Red, a breath of Tea Green; transit --bg-ambient)
-   behind every page. Not under the player: AVPlay needs a see-through page (html.tv-video). */
-html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), var(--bg); }
+/* Flat page colour behind every page. Not under the player: AVPlay needs a see-through page (html.tv-video). */
+html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg); }
 .screen {
   position: absolute;
   left: 0;
@@ -195,12 +194,9 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
   width: 100%;
   height: 100%;
 }
-/* The left wash carries the palette: Cerulean from the top, Brown Red pooling at the bottom. */
+/* The left wash is a plain fade into the page colour, for text legibility. */
 .scrim-left {
-  background:
-    radial-gradient(ellipse 55% 70% at 0% 100%, rgba(var(--warm-rgb), 0.42), rgba(var(--warm-rgb), 0) 70%),
-    radial-gradient(ellipse 50% 60% at 15% 0%, rgba(var(--accent-identity-rgb), 0.34), rgba(var(--accent-identity-rgb), 0) 70%),
-    linear-gradient(to right, rgba(var(--bg-rgb), 0.95) 0%, rgba(var(--bg-rgb), 0.72) 32%, rgba(var(--bg-rgb), 0.15) 65%, rgba(var(--bg-rgb), 0) 100%);
+  background: linear-gradient(to right, rgba(var(--bg-rgb), 0.95) 0%, rgba(var(--bg-rgb), 0.72) 32%, rgba(var(--bg-rgb), 0.15) 65%, rgba(var(--bg-rgb), 0) 100%);
 }
 .scrim-bottom {
   background: linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb), 0.6) 22%, rgba(var(--bg-rgb), 0) 50%);
@@ -277,7 +273,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
 /* On artwork the translucent success badge washes out: solid, with the dark on-accent text. */
 .card-badge.badge-success { background: var(--success); color: var(--on-accent); }
 /* Download progress on the discover detail page. */
-.dl-panel { max-width: 46rem; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: rgba(var(--bg-rgb), 0.55); }
+.dl-panel { max-width: 46rem; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 0.1rem solid var(--line); border-radius: var(--r-lg); background: var(--surface-1); }
 .dl-title { margin-bottom: var(--s2); color: var(--text); font-size: var(--fs-md); font-weight: 600; }
 .dl-sub { margin-top: var(--s2); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .dl-status { margin-top: 0; }
@@ -316,7 +312,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
 .detail-rows { padding-top: var(--s4); }
 .detail-head { position: relative; }
 /* Back for touch and mouse, above the title; a remote has its Back key, so not on the TV. */
-.detail-back { position: absolute; left: var(--content-left); top: var(--s5); z-index: 2; background: rgba(var(--bg-rgb), 0.55); }
+.detail-back { position: absolute; left: var(--content-left); top: var(--s5); z-index: 2; background: var(--surface-1); border: 0.1rem solid var(--line); }
 html.tv .detail-back { display: none; }
 
 /* ---- settings -------------------------------------------------------------------------- */

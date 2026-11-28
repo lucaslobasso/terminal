@@ -1260,8 +1260,8 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           </div>
 
           <div class="osd-bottom">
-            {/* The acrylic panel behind the seek bar and buttons (transit-ui glass). */}
-            <div class="osd-panel glass glass-glow" aria-hidden="true" />
+            {/* The bottom scrim behind the seek bar and buttons. */}
+            <div class="osd-panel" aria-hidden="true" />
             <div
               class="seek"
               ref={seekRef}
@@ -1338,7 +1338,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
         )}
 
         {countdown !== null && next && (
-          <div class="next-card glass glass-glow">
+          <div class="next-card glass">
             <div class="next-card-title">Next episode in {countdown}</div>
             <div class="next-card-name">{episodeLine(next)}</div>
             <div class="pbtn pbtn-pill next-card-btn" role="button" data-f data-fk="next-now" tabIndex={-1} onClick={goNext}>

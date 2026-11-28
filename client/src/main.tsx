@@ -15,12 +15,6 @@ import { migrateLegacyKeys } from './store'
 import { installRemoteLog } from './ui/transit/src/shell/remote-log'
 import { installKeysMode } from './ui/transit/src/keys-mode'
 
-declare const __TIZEN__: boolean
-// Acrylic glass blur (transit-ui glass.web.css): web builds only. It uses backdrop-filter, which
-// Chromium 63 lacks and the Tizen guard rejects, so the TV build drops this import; the TV keeps
-// the no-blur glass from base.css.
-if (!__TIZEN__) void import('./ui/transit/src/glass.web.css')
-
 // Catch errors from the very start; they are sent once the companion is known (TV only).
 installRemoteLog()
 
