@@ -12,7 +12,7 @@ import type { ClientInfo } from '../api/jellyfin'
 import { browserCaps, tizenCaps } from '../api/profile'
 import { configureRemoteLog } from './transit/src/shell/remote-log'
 import type { DeviceCaps, Library, MediaApi, MediaItem } from '../api/types'
-import { actionFor, deviceName, exitApp, isTizen, registerRemoteKeys } from '../platform'
+import { actionFor, deviceName, exitApp, isTizen, registerRemoteKeys, webviewBridge } from '../platform'
 import type { Action } from '../platform'
 import { deviceId, loadConnection, saveConnection } from '../store'
 import type { Connection } from '../store'
@@ -41,6 +41,8 @@ import type { DiscoverMenuRequest } from './discover'
 import { ActionSheet } from './sheet'
 import { UpdateHost } from './update'
 import { markReady } from './transit/src/shell/shell'
+import { WindowControls } from './transit/src/WindowControls'
+import * as fullscreen from '../fullscreen'
 
 export const VERSION = '0.1.0'
 
@@ -537,7 +539,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   const navTabs = navItems(libraries)
   const status: NavStatus = {
     online,
-    text: online === true ? 'Jellyfin online' : online === false ? 'Jellyfin offline' : 'Connecting…',
+    text: online === true ? 'Server online' : online === false ? 'Server offline' : 'Connecting…',
   }
   const onTab = (id: string) => {
     const route = routeOfTab(id, librariesRef.current) as Route | null
@@ -606,22 +608,33 @@ export function App() {
     }
   }, [])
 
+  // Windows app: the frameless window's caption (transit WindowControls), hidden in fullscreen.
+  const [fs, setFs] = useState(fullscreen.isActive())
+  useEffect(() => fullscreen.onChange(() => setFs(fullscreen.isActive())), [])
+  const caption = <WindowControls webview={webviewBridge} hidden={fs} />
+
   if (!conn) {
     return (
-      <Connect onDone={(c) => {
-        saveConnection(c)
-        setConn(c)
-      }} />
+      <>
+        <Connect onDone={(c) => {
+          saveConnection(c)
+          setConn(c)
+        }} />
+        {caption}
+      </>
     )
   }
   return (
-    <Main
-      key={conn.session.token}
-      conn={conn}
-      onSignOut={() => {
-        saveConnection(null)
-        setConn(null)
-      }}
-    />
+    <>
+      <Main
+        key={conn.session.token}
+        conn={conn}
+        onSignOut={() => {
+          saveConnection(null)
+          setConn(null)
+        }}
+      />
+      {caption}
+    </>
   )
 }

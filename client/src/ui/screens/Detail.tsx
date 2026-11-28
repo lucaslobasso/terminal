@@ -230,7 +230,7 @@ export function Detail(props: { active: boolean; id: string }) {
   }
   const hasTrailer = !!item.localTrailerCount || (features.trailers && !!item.remoteTrailers && item.remoteTrailers.length > 0)
   if (hasTrailer) {
-    buttons.push(<Button key="trailer" icon="film" onClick={openTrailer} disabled={busy === 'trailer'}>Trailer</Button>)
+    buttons.push(<Button key="trailer" class="btn-secondary" icon="film" onClick={openTrailer} disabled={busy === 'trailer'}>Trailer</Button>)
   }
   if (recapNum != null) {
     buttons.push(<Button key="recap" icon="history" onClick={openRecap} disabled={busy === 'recap'}>Recap S{recapNum}</Button>)

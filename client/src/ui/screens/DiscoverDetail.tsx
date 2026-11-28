@@ -187,7 +187,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
     buttons.push(<Button key="open" primary first icon="play" onClick={openLibrary} disabled={busy === 'open'}>Open in library</Button>)
   }
   if (features.trailers && trailers.length) {
-    buttons.push(<Button key="trailer" icon="film" onClick={openTrailer}>Trailer</Button>)
+    buttons.push(<Button key="trailer" class="btn-secondary" icon="film" onClick={openTrailer}>Trailer</Button>)
   }
   if (isSeries && features.recaps) {
     buttons.push(<Button key="recaps" icon="history" onClick={openRecaps} disabled={busy === 'recaps'}>Recaps</Button>)

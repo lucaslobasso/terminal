@@ -27,11 +27,13 @@ public sealed class MainForm : Form
     readonly Settings settings;
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Bg };
     readonly NotifyIcon tray;
+    readonly WindowChrome chrome;
     static readonly HttpClient Probe = new() { Timeout = TimeSpan.FromSeconds(5) };
 
     public MainForm(Settings settings)
     {
         this.settings = settings;
+        chrome = new WindowChrome(this, () => web.CoreWebView2);
         Text = WindowTitle; // constant, so a second launch can find this window
         BackColor = Bg;
         MinimumSize = new Size(640, 480);
@@ -70,6 +72,7 @@ public sealed class MainForm : Form
         var options = new CoreWebView2EnvironmentOptions("--enable-features=HardwareMediaKeyHandling");
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.DataDir, "WebView2"), options);
         await web.EnsureCoreWebView2Async(env);
+        chrome.BringOverlayToTop();
         var core = web.CoreWebView2;
         // Release: no devtools, no context menu, no browser shortcuts (F5, Ctrl+P, ...). "devtools": true in terminal.json brings them back.
         var dev = settings.Devtools;
@@ -82,6 +85,8 @@ public sealed class MainForm : Form
         // The web Fullscreen API (the player's own fullscreen button, element.requestFullscreen) goes through the same window toggle.
         core.ContainsFullScreenElementChanged += (_, _) => SetFullscreen(core.ContainsFullScreenElement);
         core.NewWindowRequested += (_, e) => e.Handled = true;
+        // A new page reports its own caption rects; the old ones are stale.
+        core.NavigationStarting += (_, _) => chrome.Reset();
         await Connect();
     }
 
@@ -108,6 +113,7 @@ public sealed class MainForm : Form
     {
         string json;
         try { json = e.WebMessageAsJson; } catch { return; }
+        if (chrome.OnWebMessage(json)) return; // window:min|max|close|hello, {type:'chrome'}
         if (json == "\"retry\"") _ = Connect();
         else if (json == "\"fullscreen:1\"") SetFullscreen(true);
         else if (json == "\"fullscreen:0\"") SetFullscreen(false);
@@ -154,6 +160,7 @@ public sealed class MainForm : Form
                 if (prevState == FormWindowState.Maximized) WindowState = FormWindowState.Maximized;
             }
             fullscreen = on;
+            chrome.Fullscreen = on;
         }
         try { web.CoreWebView2?.PostWebMessageAsString("fullscreen-changed:" + (fullscreen ? "1" : "0")); } catch { }
     }
@@ -162,8 +169,15 @@ public sealed class MainForm : Form
     /// Media keys. WebView2 normally gives them to the page's Media Session; one that still reaches
     /// this window as WM_APPCOMMAND was not taken, so it goes to the page as a message instead.
     /// </summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        chrome.HandleCreated(); // frameless: see WindowChrome.cs
+    }
+
     protected override void WndProc(ref Message m)
     {
+        if (chrome.WndProc(ref m, base.WndProc)) return;
         if (m.Msg == WM_APPCOMMAND)
         {
             var cmd = (int)(((long)m.LParam >> 16) & 0xFFF);
@@ -231,6 +245,6 @@ public sealed class MainForm : Form
             + "body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#120e0e;color:#ede8e3;font:15px 'Segoe UI',sans-serif}"
             + "div{max-width:640px;padding:24px}h1{font-size:22px;margin:0 0 12px}pre{white-space:pre-wrap;color:#958a85;font:13px Consolas,monospace;max-height:50vh;overflow:auto}"
             + "button{margin-top:12px;padding:8px 20px;border:0;border-radius:18px;background:#4182ab;color:#060b0e;font:600 14px 'Segoe UI';cursor:pointer}"
-            + $"</style></head><body><div><h1>{WebUtility.HtmlEncode(title)}</h1>{body}</div></body></html>";
+            + "</style></head><body>" + WindowChrome.PageCaption(WindowTitle, "#ede8e3", "#958a85", "#a3333d") + $"<div><h1>{WebUtility.HtmlEncode(title)}</h1>{body}</div></body></html>";
     }
 }

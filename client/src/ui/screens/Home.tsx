@@ -109,7 +109,7 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
         {overview ? <p class="overview">{overview}</p> : <div class="overview-gap" />}
         <div class="actions">
           <Button primary first icon="play" onClick={play}>{it.positionMs ? 'Resume' : 'Play'}</Button>
-          <Button onClick={() => nav.push({ name: 'detail', id })}>More info</Button>
+          <Button class="btn-secondary" onClick={() => nav.push({ name: 'detail', id })}>More info</Button>
           {props.picks.length > 1 ? (
             <div class="hero-dots" aria-hidden="true">
               {props.picks.map((p, i) => <span key={baseId(p.item)} class={'hero-dot' + (i === index % props.picks.length ? ' is-current' : '')} />)}
@@ -169,7 +169,7 @@ export function Home(props: { active: boolean }) {
       <div>
         {picks.length ? <Hero picks={picks} active={props.active} /> : <div class="hero-none" />}
         {data.continueWatching.length ? (
-          <Row title="Continue watching">
+          <Row title="Continue watching" lead>
             {data.continueWatching.map((it) => (
               <Card key={it.id} item={it} variant="thumb" first={!picks.length} onSelect={nav.open} onMenu={menu(true)} />
             ))}
