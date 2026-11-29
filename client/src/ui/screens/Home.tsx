@@ -44,6 +44,10 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
   const [index, setIndex] = useState(0)
   const [details, setDetails] = useState<{ [id: string]: MediaItem }>({})
   const root = useRef<HTMLDivElement>(null)
+  // Mouse over the billboard pauses the rotation; a manual change restarts its timer (`turn`).
+  const [hover, setHover] = useState(false)
+  const [turn, setTurn] = useState(0)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
   const pick = props.picks[index % props.picks.length]
   const id = baseId(pick.item)
   const full = details[id]
@@ -58,14 +62,18 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
 
   // Cycles while the viewer is elsewhere on the page (never under their focus).
   useEffect(() => {
-    if (props.picks.length < 2 || !props.active) return
+    if (props.picks.length < 2 || !props.active || hover) return
     const t = window.setInterval(() => {
       const f = focused()
       if (f && root.current && root.current.contains(f)) return
       setIndex((i) => (i + 1) % props.picks.length)
     }, ROTATE_MS)
     return () => window.clearInterval(t)
-  }, [props.picks.length, props.active])
+  }, [props.picks.length, props.active, hover, turn])
+
+  const n = props.picks.length
+  const goTo = (i: number) => { setIndex(((i % n) + n) % n); setTurn((t) => t + 1) }
+  const cur = index % n
 
   const it = pick.item
   const info = full || (it.kind === 'episode' ? null : it)
@@ -93,8 +101,35 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
     }
   }
 
+  // The billboard itself is clickable (opens the title, as More info); buttons and dots keep
+  // their own clicks. Touch: a horizontal swipe changes the slide.
+  const openInfo = (e: MouseEvent) => {
+    const t = e.target as HTMLElement
+    if (t.closest('button, a, .hero-dot')) return
+    nav.push({ name: 'detail', id })
+  }
+  const onTouchStart = (e: TouchEvent) => {
+    const p = e.touches[0]
+    swipe.current = p ? { x: p.clientX, y: p.clientY } : null
+  }
+  const onTouchEnd = (e: TouchEvent) => {
+    const s = swipe.current
+    const p = e.changedTouches[0]
+    swipe.current = null
+    if (!s || !p || n < 2) return
+    const dx = p.clientX - s.x
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(p.clientY - s.y) * 1.5) {
+      e.preventDefault() // no click after a swipe
+      goTo(cur + (dx < 0 ? 1 : -1))
+    }
+  }
+
   return (
-    <section class="hero" ref={root}>
+    <section
+      class="hero is-clickable" ref={root} onClick={openInfo}
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
+    >
       <div class="hero-art">
         {backdrop ? <img key={id} class="fade-in" src={api.imageUrl(backdrop, IMAGE_WIDTH.backdrop)} alt="" /> : null}
         <div class="scrim-left" />
@@ -111,8 +146,16 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
           <Button primary first icon="play" onClick={play}>{it.positionMs ? 'Resume' : 'Play'}</Button>
           <Button class="btn-secondary" onClick={() => nav.push({ name: 'detail', id })}>More info</Button>
           {props.picks.length > 1 ? (
-            <div class="hero-dots" aria-hidden="true">
-              {props.picks.map((p, i) => <span key={baseId(p.item)} class={'hero-dot' + (i === index % props.picks.length ? ' is-current' : '')} />)}
+            <div class="hero-dots">
+              {props.picks.map((p, i) => (
+                <button
+                  key={baseId(p.item)} type="button" tabIndex={-1}
+                  class={'hero-dot' + (i === cur ? ' is-current' : '')}
+                  aria-label={'Show ' + (p.item.kind === 'episode' ? p.item.seriesTitle || p.item.title : p.item.title)}
+                  aria-current={i === cur ? 'true' : undefined}
+                  onClick={(e) => { e.stopPropagation(); goTo(i) }}
+                />
+              ))}
             </div>
           ) : null}
         </div>
