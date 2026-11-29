@@ -4,7 +4,8 @@
    lightened for the dark UI. The page background is Coffee Bean itself (--bg #291f1e exactly)
    and the surfaces step up from it; text stays a warm neutral; Tea Green #c4d6b0 is the secondary role
    (secondary buttons, selected chips, count badges), --success ("In library", watched) and the
-   progress fill (resume bars, watched marks); --paper is a light Tea Green tint #e2ecd7 (row
+   progress fill (resume bars, watched marks); --paper is Tea Green itself (0.4.1; was the tint #e2ecd7, which read as a
+   second green next to the selected chips) (row
    titles, eyebrows, the lead row's paper pill); Brown Red #a3333d is the nav (0.4.0: rail, drawer
    and phone bar are a solid block of it, light text on it), --warm (tints only) and, lightened
    at its hue, --danger.
@@ -48,8 +49,8 @@
   --danger-rgb: 229, 99, 109;
   --on-danger: #200a0c;
 
-  --paper: #e2ecd7;
-  --paper-rgb: 226, 236, 215;
+  --paper: #c4d6b0;
+  --paper-rgb: 196, 214, 176;
   --on-paper: #1d1716;
   --on-paper-rgb: 29, 23, 22;
   --warm: #a3333d;

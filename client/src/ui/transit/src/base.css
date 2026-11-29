@@ -66,6 +66,8 @@
   /* One --pill-h in every app; a full-height line box centres Fira Code's caps (measured). */
   height: var(--pill-h);
   padding: 0 var(--s3);
+  /* 0.4.1: its own size, not the row title's (Terminal/Line titles are larger and overflowed the pill). */
+  font-size: var(--fs-md);
   line-height: var(--pill-h);
   border-radius: var(--r-pill);
   background: var(--paper);
