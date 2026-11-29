@@ -326,7 +326,7 @@ object.video-surface { background: transparent; }
   color: var(--muted);
 }
 
-.osd-time.is-pending { color: var(--accent); font-weight: 700; }
+.osd-time.is-pending { color: var(--accent-text); font-weight: 700; }
 
 /* ---- buttons -------------------------------------------------------------------------- */
 
@@ -402,7 +402,7 @@ object.video-surface { background: transparent; }
    not the focus holder (base.css rings every [data-f]:focus). */
 .pbtn:focus, .skip-btn:focus, .seek:focus { box-shadow: none; }
 .pbtn:focus .pbtn-face {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   background: var(--accent);
   color: var(--on-accent);
   box-shadow: var(--ring);
@@ -412,9 +412,9 @@ object.video-surface { background: transparent; }
 
 /* An open mark waits for its end: accent outline and icon, a slow pulse, caption kept up. */
 .pbtn.is-on .pbtn-face {
-  border: 0.2rem solid var(--accent);
+  border: 0.2rem solid var(--accent-text);
   background: rgba(var(--accent-rgb), 0.2);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .pbtn.is-on:focus .pbtn-face { background: var(--accent); color: var(--on-accent); }
 .pbtn.is-on .pbtn-face:after {
@@ -424,7 +424,7 @@ object.video-surface { background: transparent; }
   top: -0.2rem;
   right: -0.2rem;
   bottom: -0.2rem;
-  border: 0.2rem solid var(--accent);
+  border: 0.2rem solid var(--accent-text);
   border-radius: 50%;
   animation: mark-pulse 1.6s var(--ease-out) infinite;
   pointer-events: none;
@@ -525,7 +525,7 @@ object.video-surface { background: transparent; }
   line-height: var(--lh);
   text-align: center;
 }
-.mark-hint-icon { width: 1.8rem; height: 1.8rem; margin: -0.2rem 0.8rem 0 0; color: var(--accent); }
+.mark-hint-icon { width: 1.8rem; height: 1.8rem; margin: -0.2rem 0.8rem 0 0; color: var(--accent-text); }
 /* base.css .toast, moved to the top: the controls own the bottom of the screen. */
 .player-toast { top: var(--s6); bottom: auto; }
 
@@ -533,7 +533,7 @@ object.video-surface { background: transparent; }
 
 .player-menu .sheet-title .icon { width: 1.8rem; height: 1.8rem; margin: -0.2rem 0.8rem 0 0; color: var(--text-2); }
 .player-menu-list { max-height: 36rem; }
-.player-menu-check { width: 1.8rem; height: 1.8rem; color: var(--accent); }
+.player-menu-check { width: 1.8rem; height: 1.8rem; color: var(--accent-text); }
 .player-menu-check .icon { display: block; width: 100%; height: 100%; }
 .player-menu-item.is-current .list-title { color: var(--text); font-weight: 700; }
 .player-menu-item.is-current:focus .list-title { color: var(--on-accent); }
@@ -638,7 +638,7 @@ object.video-surface { background: transparent; }
 .chapter-card.is-current .chapter-card-name { color: var(--text); }
 
 .chapter-card:focus { box-shadow: none; transform: scale(1.05); }
-.chapter-card:focus .chapter-card-art { border-color: var(--accent); box-shadow: var(--ring); }
+.chapter-card:focus .chapter-card-art { border-color: var(--accent-text); box-shadow: var(--ring); }
 .chapter-card:focus .chapter-card-name { color: var(--text); }
 
 .player-chapters-hint { padding: 0 4rem; color: var(--muted); font-size: var(--fs-sm); }
@@ -653,7 +653,7 @@ object.video-surface { background: transparent; }
   height: 5rem;
   margin: -2.5rem 0 0 -2.5rem;
   border: 0.45rem solid var(--line);
-  border-top-color: var(--accent);
+  border-top-color: var(--accent-text);
   border-radius: 50%;
   animation: t-spin 0.9s linear infinite;
   pointer-events: none;
