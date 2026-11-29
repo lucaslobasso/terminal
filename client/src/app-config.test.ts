@@ -14,11 +14,11 @@ describe('app-config', () => {
     expect(config.tokenHeader).toBe('X-Terminal-Token')
     expect(config.wgtName).toBe('Terminal.wgt')
   })
-  it('the vendored loader is shell 1 and takes these names', () => {
+  it('the vendored loader is shell 2 (transit 0.5.0) and takes these names', () => {
     const mod: { exports: { SHELL_VERSION: number; appConfig(c: unknown): unknown } | null } = { exports: null }
     new Function('module', text)(mod)
     const core = mod.exports!
-    expect(core.SHELL_VERSION).toBe(1)
+    expect(core.SHELL_VERSION).toBe(2)
     expect(core.appConfig(config)).toEqual({ id: 'terminal', dbName: 'terminal-ui', stateKey: 'terminal.shell' })
   })
 })

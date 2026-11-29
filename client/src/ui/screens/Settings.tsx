@@ -2,7 +2,7 @@
 // defaults (per-library languages, trailer quality), library cleanup (auto-remove of watched
 // media, done by the Terminal server), adding, and the TV / Windows app panels.
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { DEFAULT_SETTINGS } from '../../api/companion'
 import type { ArrOptionSet, ExtrasSettings, PendingRemoval, RemovalLogEntry, RequestOptions } from '../../api/companion'
@@ -12,8 +12,11 @@ import type { TrackPrefs } from '../../player/tracks'
 import { ScreenFrame, VERSION, useApp } from '../app'
 import { Button, Message, Spinner, errorText, initial } from '../components'
 import { ensureFocus } from '../focus'
-import { isWindowsApp } from '../../platform'
+import { isTizen, isWindowsApp } from '../../platform'
 import { TvAppPanel } from '../update'
+import { AccountPanel, UsersPanel } from '../auth-ui'
+import { createAuthClient } from '../transit/src/auth/auth'
+import { transitDeviceKey } from '../../auth'
 
 const LANG_CODES = LANGUAGES.map((l) => l.code)
 const AUDIO_OPTIONS = [''].concat(LANG_CODES)
@@ -80,7 +83,9 @@ function ProfilePanel() {
 }
 
 export function SettingsScreen(props: { active: boolean }) {
-  const { api, extras, features, libraries, toast } = useApp()
+  const { api, extras, features, libraries, toast, companionUrl } = useApp()
+  // The PIN gate's account and users panels talk to the companion (the page's origin on the web).
+  const auth = useMemo(() => (extras.shared ? createAuthClient(companionUrl, transitDeviceKey()) : null), [extras, companionUrl])
   const [prefs, setPrefs] = useState<{ [id: string]: TrackPrefs }>({})
   const [settings, setSettings] = useState<ExtrasSettings>(DEFAULT_SETTINGS)
   // Playback and cleanup settings come from the server; until they are in, or when they
@@ -193,6 +198,8 @@ export function SettingsScreen(props: { active: boolean }) {
           <h1 class="page-title">Settings</h1>
 
           <ProfilePanel />
+          {auth ? <AccountPanel client={auth} /> : null}
+          {auth && !isTizen ? <UsersPanel client={auth} jellyfin /> : null}
 
           {status === 'loading' ? <Spinner /> : null}
           {status === 'error' ? (

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { probeCompanion } from '../../api/companion'
+import { autoProfileAllowed, saveGateUser, sameProfile, setSkipAutoProfile, transitProfile } from '../../api/gate-map'
 import { login, publicUsers, quickConnectPoll, quickConnectStart, serverName, WrongPasswordError } from '../../api/jellyfin'
 import type { PublicUser, QuickConnect, Session } from '../../api/jellyfin'
 import { isTizen } from '../../platform'
@@ -83,10 +84,14 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // The Jellyfin profile the signed-in PIN user maps to (web, gate on); picked once, see api/gate-map.ts.
+  const [mapped, setMapped] = useState<string | null>(null)
+  const triedMapped = useRef(false)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
 
   const finish = (session: Session) => {
+    setSkipAutoProfile(false)
     if (alive.current && server) props.onDone({ session, companionUrl: server.companionUrl })
   }
 
@@ -101,6 +106,15 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
       () => { if (alive.current) setUsers([]) },
     )
     quickConnectStart(s.url, clientInfo()).then((q) => { if (alive.current) setQc(q) })
+    // The PIN gate's cookie only belongs to the page's own server.
+    setMapped(null)
+    if (s.companionUrl && s.companionUrl === window.location.origin) {
+      transitProfile('').then((p) => {
+        if (!p) return
+        saveGateUser(p.name)
+        if (alive.current && p.jellyfinUser) setMapped(p.jellyfinUser)
+      })
+    }
   }
 
   // On the web the app is usually served by the Terminal companion itself.
@@ -167,6 +181,16 @@ export function Connect(props: { onDone: (c: Connection) => void }) {
       }
     }
   }
+
+  // The mapped profile is signed in like a profile press: straight in without a password, else the
+  // password step for that profile. Not after "Switch user" (the person is choosing).
+  useEffect(() => {
+    if (step !== 'users' || !users || !mapped || triedMapped.current) return
+    triedMapped.current = true
+    if (!autoProfileAllowed()) return
+    const u = users.find((x) => sameProfile(x.name, mapped))
+    if (u) pickProfile(u.name)
+  }, [step, users, mapped])
 
   // Quick Connect: wait for the code to be approved on another device.
   useEffect(() => {
