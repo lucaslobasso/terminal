@@ -12,3 +12,6 @@ docker/data/
 .claude/worktrees/
 .vs/
 dist-windows/
+
+# PIN gate users (hashed PINs)
+docker/transit/
