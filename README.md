@@ -103,6 +103,20 @@ docker compose --profile jellyfin up -d --build
 
 Jellyfin then listens on port 8096. Set `JELLYFIN_URL` to `http://<your-host>:8096` and `MEDIA_PATH` to your media folder, then finish Jellyfin's setup wizard and add your libraries.
 
+## PIN gate (optional)
+
+With `TRANSIT_SECRET` set (any long random string), the web app asks for a per-user PIN (4 to 8 digits) before it shows anything. The users are shared with the other transit apps (Tube, Line, Route) through one `users.json` in the `/transit` volume (`docker/transit/` here), and the sign-in is remembered per browser. Without the secret nothing changes. It sits on top of Jellyfin's own sign-in: the PIN gets you into Terminal, then Terminal signs you in to Jellyfin as before.
+
+```bash
+# the first user (the PIN is read from stdin); --jellyfin-user maps them to a Jellyfin profile
+printf '1234
+' | docker exec -i terminal /app/terminal-server --transit-set-pin kai --jellyfin-user kaiman
+```
+
+- **Jellyfin profile.** A PIN user with a Jellyfin user is signed in to that profile when the browser has no Jellyfin session yet (the profile's password is still asked for if it has one). When a different PIN user signs in on a browser that still holds another profile's session, that session is dropped. "Switch user" stays free to pick any profile.
+- **TV and Windows app.** They skip the PIN with a device key, `TRANSIT_DEVICE_KEY` on the server. Build the TV package with the same key (`TRANSIT_DEVICE_KEY=<key> npm run wgt`, reinstall once with Apps2Samsung); `windows/install.ps1 -DeviceKey <key>` (or the key in `personal-arr/.env`) writes `deviceKey` to `terminal.json`.
+- Users and PINs are managed in Settings (Account, Users) or with the CLI above (`--transit-delete-user`, `--transit-list-users`).
+
 ## Samsung TV
 
 Terminal is not in the Samsung store. You sideload it once; after that it updates itself from your Terminal server.
@@ -150,6 +164,7 @@ pwsh windows/install.ps1 -Uninstall
 - The server address is in `%LOCALAPPDATA%\Terminal	erminal.json` (`{ "server": "http://localhost:7335" }`, written once, never overwritten). Point it at another host if the container runs elsewhere. If the server does not answer, the window says so and offers Retry.
 - F11 (or the player's fullscreen button) makes the window borderless over the whole screen, taskbar included. The keyboard media keys (play/pause, next, previous) control the player.
 - One window at a time (a second launch brings the first forward); the tray icon has Open and Exit. Position and size are remembered.
+- `"deviceKey"` in `terminal.json` (written by `install.ps1`) lets the app skip the [PIN gate](#pin-gate-optional).
 - `"devtools": true` in `terminal.json` turns on the context menu and F12 for debugging.
 
 ## Using it

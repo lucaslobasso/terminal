@@ -87,6 +87,16 @@ Also:
 - Long lists use the virtualised grid in `ui/components.tsx`. Do not render hundreds of cards.
 - Size in `rem`. The root font-size is tied to viewport width (`tokens.css`: `100vw / 120` at 1280px and up and on TV), so one layout fits any TV resolution. Avoid raw `px` for layout.
 
+## PIN gate (transit-ui 0.5.0)
+
+The shared transit sign-in (transit-ui `docs/integration.md` section 12). Off until the server has `TRANSIT_SECRET`; not required while there is no user.
+
+- Server: `server/Terminal.Server/Transit/TransitAuth.cs` (vendored, never edit). `Program.cs`: `TransitAuth.RunCli(args)` first, `AddTransitAuth` (AppName "Terminal", `/api/health` added to OpenPaths for the Docker healthcheck; `/tv` and `/api/log` are open by default), `UseTransitAuth()` right after CORS (`WithTransitHeaders("X-Terminal-Token", "X-Reel-Token")`), `MapTransitAuth()`. The Jellyfin-token filter (`Auth`) still runs underneath: the gate decides who may call `/api`, the Jellyfin token decides which Jellyfin user. `?tt=` (media token) passes the gate on any GET under `/api`; `/api/yt/stream` still needs `?token=`. Tests: `GateTests.cs` (`GatedApp` swaps in a `TransitAuth` with a secret and device key). Dockerfile: `/transit` writable by the `terminal` user and a volume; the web stage COPYs `server/Terminal.Server/Transit/` (transit:verify checks it).
+- Client: `main.tsx` wraps `<App/>` in `AuthGate` (base `''`, appName "Terminal") except on Tizen, which only learns the server at Connect and always sends the device key. `src/auth.ts` (device header, `'omit'` credentials with a key else `'same-origin'`, media token for the installed TV: `startMediaToken` in `Main`, `companionMediaUrl` on `ytStreamUrl`, the only media URL Terminal serves; Jellyfin images, subtitles and video go to Jellyfin directly and are not gated). `CompanionExtras.call` and `probeCompanion` send the headers; a 401 calls `notifyUnauthorized()`. Settings: `AccountPanel` and `UsersPanel` (`ui/auth-ui.tsx`, with the Jellyfin user field; Users hidden on the TV).
+- Jellyfin mapping (`api/gate-map.ts`): `transitProfile` reads the signed-in PIN user's `jellyfinUser` (state + admin users list); `Connect` signs that profile in once (same path as a profile press, so a password is still asked for) unless the user chose "Switch user" (`setSkipAutoProfile`); `App` drops a saved session of another profile when a different PIN user (`terminal.gateUser`) signed in (`shouldResetSession`). Web only, never for devices.
+- TV: `SHELL_VERSION` 2 (`app-config.test.ts`). `SHELL_MIN` stays 1; raise it to 2 once every TV has the new `.wgt` (`TRANSIT_DEVICE_KEY=<key> npm run wgt`). An old install has no key and gets 401s until reinstalled.
+- Windows host: `terminal.json` `deviceKey` becomes `X-Transit-Device` on every request to the server origin only (`MainForm.Start`, all resource contexts and source kinds); `install.ps1 -DeviceKey` or `TRANSIT_DEVICE_KEY` from `personal-arr/.env`, merged into the existing json, never printed.
+
 ## Server notes
 
 - Native AOT: JSON is source-generated (`TerminalJson`). No reflection, no runtime-generated serializers. Add new request and response types to the JSON context.
