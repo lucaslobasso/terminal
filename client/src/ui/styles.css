@@ -16,8 +16,8 @@
   --card-row-gap: 1.8rem;
   --card-meta-h: 3.6rem;
 
-  /* Where page content starts below the top edge (there is no top bar any more). */
-  --page-top: var(--s6);
+  /* --page-top (where page content starts) comes from transit-ui since 0.4.0: the title row
+     centres on the rail brand's line. */
 
   /* Intro and credits ranges on the player's seek bar. */
   --zone-intro: rgba(var(--success-rgb), 0.5);
@@ -32,7 +32,7 @@
   --scrim-rgb: 0, 0, 0;
 }
 @media (max-width: 899.98px) {
-  :root { --poster-w: 10rem; --thumb-w: 18rem; --card-gap: 1.2rem; --page-top: var(--s5); }
+  :root { --poster-w: 10rem; --thumb-w: 18rem; --card-gap: 1.2rem; }
 }
 @media (max-width: 599.98px) {
   :root { --poster-w: 9rem; --thumb-w: 16rem; --card-gap: 1rem; }
@@ -130,7 +130,8 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg); }
   padding: 0 var(--pad) 0 var(--content-left);
   color: var(--paper);
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: 600;
+  line-height: var(--lh-tight);
   letter-spacing: var(--ls-tight);
   white-space: nowrap;
   overflow: hidden;
@@ -246,12 +247,15 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg); }
 .vg-with-footer .vg-body { padding-bottom: var(--s3); }
 
 .grid-header { padding: var(--page-top) var(--pad) var(--s4) var(--content-left); }
+/* The page title (same in the three apps): fs-xl, 600, one --title-lh line, caps centred on it. */
 .page-title {
+  position: relative;
+  top: 0.062em;
   margin-bottom: var(--s3);
   font-size: var(--fs-xl);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: var(--ls-tight);
-  line-height: var(--lh-tight);
+  line-height: var(--title-lh);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
