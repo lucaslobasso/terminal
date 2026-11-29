@@ -9,6 +9,8 @@ RUN npm ci
 COPY client/ ./
 # transit:verify also checks the vendored Windows app icons (windows/Terminal.Windows/).
 COPY windows/Terminal.Windows/*.ico windows/Terminal.Windows/*.png /src/windows/Terminal.Windows/
+# ... and the vendored PIN gate server file (server/Terminal.Server/Transit/TransitAuth.cs).
+COPY server/Terminal.Server/Transit/ /src/server/Terminal.Server/Transit/
 # build:tizen also writes dist-tizen/tv/ (manifest.json, app.js, app.css): the update the TV app
 # downloads from /tv/ (client/shells/tizen/README.md, "Updates").
 RUN npm run transit:verify && npm run build && npm run build:tizen
@@ -29,7 +31,7 @@ RUN case "$TARGETARCH" in \
 # 3. Runtime
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine
 RUN addgroup -S terminal && adduser -S -G terminal -H -s /sbin/nologin terminal \
- && mkdir /data && chown terminal:terminal /data
+ && mkdir /data /transit && chown terminal:terminal /data /transit
 WORKDIR /app
 # The binary plus the native SQLite library (libe_sqlite3.so) published next to it.
 COPY --from=server /out/ ./
@@ -38,6 +40,8 @@ COPY --from=web /src/client/dist-tizen/tv ./wwwroot/tv
 ENV TERMINAL_PORT=7335 TERMINAL_DATA=/data TERMINAL_WEB=/app/wwwroot
 USER terminal
 VOLUME /data
+# /transit: the shared PIN users file (users.json); mount the same volume into every transit app.
+VOLUME /transit
 EXPOSE 7335
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD sh -c 'wget -q -O /dev/null "http://127.0.0.1:${TERMINAL_PORT}/api/health"' || exit 1

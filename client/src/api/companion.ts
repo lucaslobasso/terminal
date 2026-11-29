@@ -7,6 +7,7 @@ import { parseTrailerQuality, ytStreamUrl, type TrailerQuality } from './youtube
 import type { ItemMarks, Range, SeasonTemplate, SkipData } from '../player/skip'
 import type { TrackPrefs } from '../player/tracks'
 import { loadJson, saveJson } from '../store'
+import { companionAuthHeaders, companionCredentials, companionMediaUrl, notifyUnauthorized } from '../auth'
 
 export interface Capabilities {
   /** Radarr or Sonarr is configured, so items can be deleted. */
@@ -255,7 +256,7 @@ export async function probeCompanion(base: string): Promise<string | null> {
     // A fetch to an address nobody answers on can hang for a long time on a TV.
     const res = await new Promise<Response>((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('timeout')), 5000)
-      fetch(base + '/api/config').then((r) => { clearTimeout(t); resolve(r) }, (e) => { clearTimeout(t); reject(e) })
+      fetch(base + '/api/config', { headers: companionAuthHeaders(), credentials: companionCredentials() }).then((r) => { clearTimeout(t); resolve(r) }, (e) => { clearTimeout(t); reject(e) })
     })
     if (!res.ok) return null
     const cfg = await res.json()
@@ -333,9 +334,13 @@ export class CompanionExtras implements Extras {
 
   /** `serverText404`: a 404 carries a message meant for the user too (the discover endpoints). */
   private async call(method: string, path: string, body?: unknown, serverText404 = false): Promise<any> {
-    const headers: { [k: string]: string } = { 'X-Terminal-Token': this.token }
+    const headers: { [k: string]: string } = { ...companionAuthHeaders(), 'X-Terminal-Token': this.token }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
-    const res = await fetch(this.base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+    const res = await fetch(this.base + path, {
+      method, headers, credentials: companionCredentials(), body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+    // The PIN gate (or the Jellyfin token) said no: have the gate look again.
+    if (res.status === 401) notifyUnauthorized()
     if (!res.ok) {
       // 409 (already added, no defaults yet) carries a message meant for the user.
       let served = ''
@@ -515,7 +520,8 @@ export class CompanionExtras implements Extras {
   }
 
   ytStreamUrl(youtubeId: string, quality: TrailerQuality): string {
-    return ytStreamUrl(this.base, youtubeId, quality, this.token)
+    // A <video> sends no header: on the TV the media token (?tt=) passes the PIN gate.
+    return companionMediaUrl(ytStreamUrl(this.base, youtubeId, quality, this.token))
   }
 }
 

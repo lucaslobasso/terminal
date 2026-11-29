@@ -82,6 +82,15 @@ public sealed class MainForm : Form
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.IsZoomControlEnabled = true;
         core.WebMessageReceived += OnMessage;
+        // PIN gate: this app is a trusted device. The header goes on every request to the server origin
+        // (page, fetches, media, workers: all source kinds), and only there, never to other hosts.
+        if (!string.IsNullOrEmpty(settings.DeviceKey) && Uri.TryCreate(settings.ServerUrl, UriKind.Absolute, out var serverUri))
+        {
+            var deviceKey = settings.DeviceKey;
+            core.AddWebResourceRequestedFilter(serverUri.GetLeftPart(UriPartial.Authority) + "/*",
+                CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+            core.WebResourceRequested += (_, e) => e.Request.Headers.SetHeader("X-Transit-Device", deviceKey);
+        }
         // The web Fullscreen API (the player's own fullscreen button, element.requestFullscreen) goes through the same window toggle.
         core.ContainsFullScreenElementChanged += (_, _) => SetFullscreen(core.ContainsFullScreenElement);
         core.NewWindowRequested += (_, e) => e.Handled = true;

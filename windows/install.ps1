@@ -11,10 +11,17 @@
   pwsh windows/publish.ps1; pwsh windows/install.ps1
   pwsh windows/install.ps1 -DesktopShortcut
   pwsh windows/install.ps1 -Uninstall
+
+.PARAMETER DeviceKey
+  The PIN gate's device key (the server's TRANSIT_DEVICE_KEY), written to terminal.json as "deviceKey" so this
+  app skips the web sign-in. Without it the script reads TRANSIT_DEVICE_KEY from the personal-arr .env
+  (Documents\GitHub\personal-arr\.env, or the file named in $env:TRANSIT_ENV_FILE). The key is never printed;
+  every other value in terminal.json is kept. No key found: terminal.json is left as it is.
 #>
 param(
   [switch]$DesktopShortcut,
-  [switch]$Uninstall
+  [switch]$Uninstall,
+  [string]$DeviceKey
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -47,6 +54,27 @@ New-Item -ItemType Directory -Force $dest, $data | Out-Null
 Copy-Item -Recurse -Force (Join-Path $src '*') $dest -Exclude 'terminal.json'
 $json = Join-Path $data 'terminal.json'
 if (-not (Test-Path $json)) { Copy-Item (Join-Path $src 'terminal.json') $json }
+
+# PIN gate device key: from -DeviceKey, else TRANSIT_DEVICE_KEY in the personal-arr .env. Merged into terminal.json.
+if (-not $DeviceKey) {
+  $envFile = if ($env:TRANSIT_ENV_FILE) { $env:TRANSIT_ENV_FILE } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'GitHub\personal-arr\.env' }
+  if (Test-Path $envFile) {
+    $line = Get-Content $envFile | Where-Object { $_ -match '^\s*TRANSIT_DEVICE_KEY\s*=' } | Select-Object -Last 1
+    if ($line) { $DeviceKey = ($line -replace '^\s*TRANSIT_DEVICE_KEY\s*=\s*', '').Trim().Trim('"').Trim("'") }
+  }
+}
+if ($DeviceKey) {
+  $cfg = [ordered]@{}
+  $raw = Get-Content $json -Raw -ErrorAction SilentlyContinue
+  if ($raw) { (ConvertFrom-Json $raw -AsHashtable).GetEnumerator() | ForEach-Object { $cfg[$_.Key] = $_.Value } }
+  if ($cfg['deviceKey'] -ne $DeviceKey) {
+    $cfg['deviceKey'] = $DeviceKey
+    $cfg | ConvertTo-Json -Depth 5 | Set-Content -Path $json -Encoding utf8
+  }
+  Write-Host 'PIN gate device key saved to terminal.json (not shown).'
+} else {
+  Write-Host 'No device key (-DeviceKey or TRANSIT_DEVICE_KEY): the app will show the web PIN screen if the server gate is on.' -ForegroundColor Yellow
+}
 
 $shell = New-Object -ComObject WScript.Shell
 foreach ($lnk in @($startLnk) + $(if ($DesktopShortcut) { @($deskLnk) } else { @() })) {

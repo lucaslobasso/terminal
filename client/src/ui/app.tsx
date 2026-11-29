@@ -42,6 +42,8 @@ import { UpdateHost } from './update'
 import { markReady } from './transit/src/shell/shell'
 import { WindowControls } from './transit/src/WindowControls'
 import * as fullscreen from '../fullscreen'
+import { startMediaToken } from '../auth'
+import { loadGateUser, saveGateUser, setSkipAutoProfile, shouldResetSession, transitProfile } from '../api/gate-map'
 
 export const VERSION = '0.1.0'
 
@@ -122,6 +124,8 @@ export interface AppCtx {
   libraries: Library[]
   setLibraries(l: Library[]): void
   signOut(): void
+  /** The companion server (the PIN gate and the account panels talk to it); '' without one. */
+  companionUrl: string
   /** Shows a short message at the bottom of the screen. */
   toast(text: string): void
   openActions(req: ActionsRequest): void
@@ -400,6 +404,8 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   useEffect(() => {
     configureRemoteLog(MOCK ? null : conn.companionUrl || null, conn.session.token, deviceName(), isTizen)
   }, [conn])
+  // Installed TV app: a media token so <video> URLs of the companion pass the PIN gate (no-op elsewhere).
+  useEffect(() => (MOCK ? undefined : startMediaToken(conn.companionUrl)), [conn])
   const caps = useMemo(() => (isTizen ? tizenCaps() : browserCaps()), [])
   const [libraries, setLibraries, online] = useLibraries(api)
   const librariesRef = useRef(libraries)
@@ -546,7 +552,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   }
 
   const ctx: AppCtx = {
-    api, extras, caps, features, nav, libraries, setLibraries, signOut: props.onSignOut, toast, openActions, openDiscoverMenu,
+    api, extras, caps, features, nav, libraries, setLibraries, signOut: props.onSignOut, companionUrl: MOCK ? '' : conn.companionUrl, toast, openActions, openDiscoverMenu,
   }
   const top = stack.length - 1
   const topName = stack[top].route.name
@@ -607,6 +613,23 @@ export function App() {
     }
   }, [])
 
+  // PIN gate on the web: when a different person than last time signed in and is mapped to a Jellyfin
+  // profile, a saved session of another profile is dropped so Connect picks theirs (api/gate-map.ts).
+  useEffect(() => {
+    if (MOCK || isTizen || !conn) return
+    let off = false
+    transitProfile('').then((p) => {
+      if (off || !p) return
+      const reset = shouldResetSession(loadGateUser(), p.name, conn.session.userName, p.jellyfinUser)
+      saveGateUser(p.name)
+      if (reset) {
+        saveConnection(null)
+        setConn(null)
+      }
+    })
+    return () => { off = true }
+  }, [])
+
   // Windows app: the frameless window's caption (transit WindowControls), hidden in fullscreen.
   const [fs, setFs] = useState(fullscreen.isActive())
   useEffect(() => fullscreen.onChange(() => setFs(fullscreen.isActive())), [])
@@ -629,6 +652,8 @@ export function App() {
         key={conn.session.token}
         conn={conn}
         onSignOut={() => {
+          // "Switch user": let them pick, do not jump straight back to the mapped profile.
+          setSkipAutoProfile(true)
           saveConnection(null)
           setConn(null)
         }}

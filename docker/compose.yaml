@@ -9,6 +9,8 @@ services:
       - "7335:7335"
     volumes:
       - ./data:/data
+      # Shared PIN users (users.json), the same folder in every transit app (Terminal, Tube, Line, Route).
+      - ./transit:/transit
     environment:
       JELLYFIN_URL: ${JELLYFIN_URL:?set JELLYFIN_URL in docker/.env}
       JELLYFIN_INTERNAL_URL: ${JELLYFIN_INTERNAL_URL:-}
@@ -24,6 +26,9 @@ services:
       # Trailers and recaps through the yt-resolver sidecar:
       YT_RESOLVER_URL: ${YT_RESOLVER_URL:-}
       YT_RESOLVER_TOKEN: ${YT_RESOLVER_TOKEN:-}
+      # PIN gate (empty TRANSIT_SECRET = off); the same values in every transit app:
+      TRANSIT_SECRET: ${TRANSIT_SECRET:-}
+      TRANSIT_DEVICE_KEY: ${TRANSIT_DEVICE_KEY:-}
     restart: unless-stopped
 
   # Optional: only for people who do not run Jellyfin yet (profile "jellyfin").

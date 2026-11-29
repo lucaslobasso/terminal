@@ -3,6 +3,10 @@ using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.FileProviders;
 using Terminal.Server;
+using Transit;
+
+// The CLI of the shared PIN gate (--transit-set-pin ...) runs before anything else and exits.
+if (TransitAuth.RunCli(args)) return;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 var opts = TerminalOptions.From(builder.Configuration);
@@ -11,6 +15,13 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{opts.Port}");
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, TerminalJson.Default));
 builder.Services.AddCors();
+// Shared transit PIN gate (transit-ui docs/integration.md section 12): off until TRANSIT_SECRET is set.
+// /api/health stays open for the Docker healthcheck. The Jellyfin-token auth below still applies on top.
+builder.Services.AddTransitAuth(o =>
+{
+    o.AppName = "Terminal";
+    o.OpenPaths.Add("/api/health");
+});
 builder.Services.AddSingleton(opts);
 builder.Services.AddSingleton(new Store(opts.DataDir));
 builder.Services.AddSingleton<ITokenValidator>(_ =>
@@ -33,7 +44,8 @@ Console.WriteLine($"Features: delete {(opts.CanDelete ? $"on (radarr {(opts.Rada
 
 // X-Reel-Token: the header of clients from before the rename (when the app was called Reel).
 app.UseCors(p => p.AllowAnyOrigin().WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-    .WithHeaders("Content-Type", "X-Terminal-Token", "X-Reel-Token", "Range"));
+    .WithTransitHeaders("X-Terminal-Token", "X-Reel-Token"));
+app.UseTransitAuth();
 
 if (webFound)
 {
@@ -54,6 +66,8 @@ if (webFound)
         },
     });
 }
+
+app.MapTransitAuth();
 
 var api = app.MapGroup("/api");
 api.MapGet("/config", () => new ConfigResponse(true, true, TerminalOptions.Version, opts.JellyfinUrl));
