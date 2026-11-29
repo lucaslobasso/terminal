@@ -17,6 +17,12 @@ public sealed class Settings
     /// <summary>Turns on the WebView2 context menu, F12 and the browser shortcuts (debugging only).</summary>
     public bool Devtools { get; set; }
 
+    /// <summary>
+    /// The PIN gate's device key (the server's TRANSIT_DEVICE_KEY): sent as X-Transit-Device with every request to the
+    /// server origin, so this app skips the web sign-in. Set by install.ps1; a secret, never logged or shown.
+    /// </summary>
+    public string? DeviceKey { get; set; }
+
     /// <summary>Server URL without a trailing slash; a bare host:port gets http://.</summary>
     [JsonIgnore]
     public string ServerUrl => NormalizeServer(Server);
