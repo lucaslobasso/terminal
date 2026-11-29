@@ -129,9 +129,8 @@ object.video-surface { background: transparent; }
   background: linear-gradient(to bottom, rgba(var(--scrim-rgb), 0.75), rgba(var(--scrim-rgb), 0));
 }
 
-/* The controls float in an acrylic panel (.osd-panel, transit-ui .glass): blurred on the web,
-   a translucent tinted fill on the TV. Its own stacking context keeps the panel (z -1) above
-   the video and under the controls. */
+/* The controls sit on a plain bottom scrim (.osd-panel), not a panel. Its own stacking context
+   keeps the scrim (z -1) above the video and under the controls. */
 .osd-bottom {
   position: absolute;
   left: 3rem;
@@ -142,17 +141,15 @@ object.video-surface { background: transparent; }
 }
 .osd-panel {
   position: absolute;
-  left: 0;
-  top: 0;
+  left: -3rem;
+  top: -9rem;
   z-index: -1;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--r-xl);
+  width: calc(100% + 6rem);
+  height: calc(100% + 12rem);
+  background: linear-gradient(to top, rgba(var(--scrim-rgb), 0.88) 0%, rgba(var(--scrim-rgb), 0.7) 55%, rgba(var(--scrim-rgb), 0) 100%);
   transition: opacity var(--dur-2) var(--ease-out);
 }
-/* The TV has no blur: a thinner fill keeps the picture visible under the panel. */
-html.tv .osd-panel { --glass-fill: rgba(var(--surface-1-rgb), 0.8); }
-/* Compact (seek bar only): no panel, the old scrim under the bar instead. */
+/* Compact (seek bar only): no full scrim, the lighter one under the bar instead. */
 .osd-bottom:before {
   content: "";
   position: absolute;
@@ -193,7 +190,7 @@ html.tv .osd-panel { --glass-fill: rgba(var(--surface-1-rgb), 0.8); }
   display: inline-block;
   margin-left: 1.2rem;
   padding: 0.2rem 0.7rem;
-  border: 0.1rem solid var(--glass-strong);
+  border: 0.1rem solid var(--line);
   border-radius: var(--r-sm);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -367,11 +364,9 @@ html.tv .osd-panel { --glass-fill: rgba(var(--surface-1-rgb), 0.8); }
   justify-content: center;
   width: 4.6rem;
   height: 4.6rem;
-  border: 0.1rem solid var(--glass-strong);
+  border: 0.1rem solid var(--line);
   border-radius: 50%;
-  /* Glass on glass: a light tint over the panel, with a top highlight. */
-  background: var(--glass);
-  box-shadow: inset 0 0.1rem 0 var(--glass-highlight);
+  background: rgba(var(--scrim-rgb), 0.45);
   color: var(--text);
   transition: transform var(--dur-1) var(--ease-out);
 }
@@ -525,7 +520,7 @@ html.tv .osd-panel { --glass-fill: rgba(var(--surface-1-rgb), 0.8); }
   margin-left: -30rem;
   padding: 1.1rem 1.8rem;
   border-radius: var(--r-lg);
-  box-shadow: inset 0 0 0 0.12rem rgba(var(--accent-rgb), 0.6), var(--glass-shadow);
+  border: 0.1rem solid var(--line);
   font-size: var(--fs-md);
   line-height: var(--lh);
   text-align: center;
@@ -592,7 +587,7 @@ html.tv .osd-panel { --glass-fill: rgba(var(--surface-1-rgb), 0.8); }
   width: 22rem;
   height: 12.4rem;
   overflow: hidden;
-  border: 0.15rem solid var(--glass-strong);
+  border: 0.15rem solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface-2);
 }
@@ -657,7 +652,7 @@ html.tv .osd-panel { --glass-fill: rgba(var(--surface-1-rgb), 0.8); }
   width: 5rem;
   height: 5rem;
   margin: -2.5rem 0 0 -2.5rem;
-  border: 0.45rem solid var(--glass-strong);
+  border: 0.45rem solid var(--line);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: t-spin 0.9s linear infinite;
@@ -733,7 +728,7 @@ html.tv .osd-panel { --glass-fill: rgba(var(--surface-1-rgb), 0.8); }
   height: 2.4rem;
   margin-right: 0.4rem;
   padding: 0 0.4rem;
-  border: 0.1rem solid var(--glass-strong);
+  border: 0.1rem solid var(--line);
   border-radius: var(--r-sm);
   background: var(--glass);
   color: var(--text);

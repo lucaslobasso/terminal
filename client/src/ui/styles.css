@@ -16,8 +16,8 @@
   --card-row-gap: 1.8rem;
   --card-meta-h: 3.6rem;
 
-  /* Where page content starts below the top edge (there is no top bar any more). */
-  --page-top: var(--s6);
+  /* --page-top (where page content starts) comes from transit-ui since 0.4.0: the title row
+     centres on the rail brand's line. */
 
   /* Intro and credits ranges on the player's seek bar. */
   --zone-intro: rgba(var(--success-rgb), 0.5);
@@ -32,7 +32,7 @@
   --scrim-rgb: 0, 0, 0;
 }
 @media (max-width: 899.98px) {
-  :root { --poster-w: 10rem; --thumb-w: 18rem; --card-gap: 1.2rem; --page-top: var(--s5); }
+  :root { --poster-w: 10rem; --thumb-w: 18rem; --card-gap: 1.2rem; }
 }
 @media (max-width: 599.98px) {
   :root { --poster-w: 9rem; --thumb-w: 16rem; --card-gap: 1rem; }
@@ -53,9 +53,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* The shell (app.tsx) holds the nav and the .app-stage; each screen fills the stage. */
 .app-shell { height: 100%; }
-/* The palette's ambient light (Cerulean, Brown Red, a breath of Tea Green; transit --bg-ambient)
-   behind every page. Not under the player: AVPlay needs a see-through page (html.tv-video). */
-html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), var(--bg); }
+/* Flat page colour behind every page. Not under the player: AVPlay needs a see-through page (html.tv-video). */
+html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg); }
 .screen {
   position: absolute;
   left: 0;
@@ -68,7 +67,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
   --content-left: var(--pad);
 }
 .screen-hidden { visibility: hidden; pointer-events: none; }
-/* Home and Detail run under the translucent rail (cinematic nav): artwork fills the window,
+/* Home and Detail run under the rail (solid Brown Red since transit-ui 0.4.0): artwork fills the window,
    text and rows start clear of the rail, and rows scrolled left slide under it. */
 .screen-bleed {
   left: calc(-1 * var(--nav-offset-left));
@@ -131,7 +130,8 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
   padding: 0 var(--pad) 0 var(--content-left);
   color: var(--paper);
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: 600;
+  line-height: var(--lh-tight);
   letter-spacing: var(--ls-tight);
   white-space: nowrap;
   overflow: hidden;
@@ -195,12 +195,9 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
   width: 100%;
   height: 100%;
 }
-/* The left wash carries the palette: Cerulean from the top, Brown Red pooling at the bottom. */
+/* The left wash is a plain fade into the page colour, for text legibility. */
 .scrim-left {
-  background:
-    radial-gradient(ellipse 55% 70% at 0% 100%, rgba(var(--warm-rgb), 0.42), rgba(var(--warm-rgb), 0) 70%),
-    radial-gradient(ellipse 50% 60% at 15% 0%, rgba(var(--accent-identity-rgb), 0.34), rgba(var(--accent-identity-rgb), 0) 70%),
-    linear-gradient(to right, rgba(var(--bg-rgb), 0.95) 0%, rgba(var(--bg-rgb), 0.72) 32%, rgba(var(--bg-rgb), 0.15) 65%, rgba(var(--bg-rgb), 0) 100%);
+  background: linear-gradient(to right, rgba(var(--bg-rgb), 0.95) 0%, rgba(var(--bg-rgb), 0.72) 32%, rgba(var(--bg-rgb), 0.15) 65%, rgba(var(--bg-rgb), 0) 100%);
 }
 .scrim-bottom {
   background: linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb), 0.6) 22%, rgba(var(--bg-rgb), 0) 50%);
@@ -250,12 +247,15 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
 .vg-with-footer .vg-body { padding-bottom: var(--s3); }
 
 .grid-header { padding: var(--page-top) var(--pad) var(--s4) var(--content-left); }
+/* The page title (same in the three apps): fs-xl, 600, one --title-lh line, caps centred on it. */
 .page-title {
+  position: relative;
+  top: 0.062em;
   margin-bottom: var(--s3);
   font-size: var(--fs-xl);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: var(--ls-tight);
-  line-height: var(--lh-tight);
+  line-height: var(--title-lh);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -277,7 +277,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
 /* On artwork the translucent success badge washes out: solid, with the dark on-accent text. */
 .card-badge.badge-success { background: var(--success); color: var(--on-accent); }
 /* Download progress on the discover detail page. */
-.dl-panel { max-width: 46rem; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: rgba(var(--bg-rgb), 0.55); }
+.dl-panel { max-width: 46rem; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 0.1rem solid var(--line); border-radius: var(--r-lg); background: var(--surface-1); }
 .dl-title { margin-bottom: var(--s2); color: var(--text); font-size: var(--fs-md); font-weight: 600; }
 .dl-sub { margin-top: var(--s2); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .dl-status { margin-top: 0; }
@@ -316,7 +316,7 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg-ambient), va
 .detail-rows { padding-top: var(--s4); }
 .detail-head { position: relative; }
 /* Back for touch and mouse, above the title; a remote has its Back key, so not on the TV. */
-.detail-back { position: absolute; left: var(--content-left); top: var(--s5); z-index: 2; background: rgba(var(--bg-rgb), 0.55); }
+.detail-back { position: absolute; left: var(--content-left); top: var(--s5); z-index: 2; background: var(--surface-1); border: 0.1rem solid var(--line); }
 html.tv .detail-back { display: none; }
 
 /* ---- settings -------------------------------------------------------------------------- */

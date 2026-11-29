@@ -23,7 +23,6 @@ import { Nav as ShellNav } from './transit/src/Nav'
 import type { NavStatus } from './transit/src/Nav'
 import { barOrder, navItems, routeOfTab, tabOf } from './tabs'
 // The brand mark (transit-ui app icon glyph), inlined as markup for the rail.
-import markSvg from './transit/mark.svg?raw'
 import { LongPress } from './longpress'
 import { isSearchShortcut } from './shortcuts'
 import { Connect } from './screens/Connect'
@@ -282,7 +281,7 @@ function onMouseMove(e: MouseEvent): void {
 /**
  * One layer of the screen stack. Screens below the top one stay mounted but invisible,
  * so going back is instant and lands on the same card. `bleed`: the screen runs under the
- * translucent rail (Home, Detail; styles.css .screen-bleed).
+ * rail (Home, Detail; styles.css .screen-bleed).
  */
 export function ScreenFrame(props: { active: boolean; class?: string; bleed?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -557,7 +556,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
     <Ctx.Provider value={ctx}>
       <div class={'app-shell' + (immersive ? ' nav-off' : '')}>
         <ShellNav
-          brand={{ name: 'Terminal', markSvg }}
+          brand={{ name: 'Terminal', glyph: 'brand-terminal' }}
           variant="cinematic"
           items={navTabs.items}
           footerItems={navTabs.foot}
