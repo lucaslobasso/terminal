@@ -177,15 +177,33 @@ html:not(.tv-video) .app-shell:not(.nav-off) { background: var(--bg); }
 .overview-gap { height: var(--s2); }
 /* Home without a billboard: the rows start under the page top. */
 .hero-none { height: var(--page-top); }
-.hero-dots { display: flex; align-items: center; margin: 0 0 var(--s2) var(--s3); }
+.hero-dots { display: flex; align-items: center; margin: 0 0 var(--s2) var(--s2); }
+/* The dots are buttons (mouse and touch; the remote keeps Play / More info): a 2.4rem hit area
+   around a 0.8rem dot drawn by :before. */
 .hero-dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  margin-right: 0.6rem;
+  position: relative;
+  width: 2.4rem;
+  height: 2.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.hero-dot:before {
+  content: '';
+  position: absolute;
+  left: 0.8rem;
+  top: 0.8rem;
+  width: 0.8rem;
+  height: 0.8rem;
   border-radius: 50%;
   background: var(--glass-strong);
+  transition: background var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
 }
-.hero-dot.is-current { background: var(--text); }
+html:not(.tv) .hero-dot:hover:before { background: var(--text-2); transform: scale(1.25); }
+.hero-dot.is-current:before { background: var(--text); }
+html:not(.tv) .hero.is-clickable { cursor: pointer; }
 /* Pre-made scrims: a left wash for the text and a bottom fade into the page. Under the rail
    the left wash starts at the rail's edge, so the rail's own gradient and this one meet. */
 .scrim-left, .scrim-bottom {
