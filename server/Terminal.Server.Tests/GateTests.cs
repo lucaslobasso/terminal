@@ -58,7 +58,7 @@ public class GateOnTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task AddKai(HttpClient c) =>
-        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/auth/admin/users", new { name = "kai", pin = "1234", jellyfinUser = "kaiman" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/auth/admin/users", new { name = "kai", pin = "1234", jellyfinUser = "alex" })).StatusCode);
 
     private static HttpRequestMessage Get(string url, string? jf = null, string? device = null)
     {
@@ -133,6 +133,6 @@ public class GateOnTests : IDisposable
         await AddKai(_app.CreateClient());
         await c.PostAsJsonAsync("/api/auth/login", new { name = "kai", pin = "1234" });
         var users = await c.GetFromJsonAsync<JsonElement>("/api/auth/admin/users");
-        Assert.Equal("kaiman", users[0].GetProperty("jellyfinUser").GetString());
+        Assert.Equal("alex", users[0].GetProperty("jellyfinUser").GetString());
     }
 }
