@@ -417,6 +417,18 @@ public class UpstreamFeatureTests : IDisposable
     }
 
     [Fact]
+    public async Task Yt_stream_passes_the_resolver_reason_for_no_playable_version()
+    {
+        Up.On(HttpMethod.Get, Yt + "/stream/*", _ => new HttpResponseMessage((HttpStatusCode)422)
+        {
+            Content = new StringContent("""{"error":"this video has no version with H.264 video and AAC audio"}""", Encoding.UTF8, "application/json"),
+        });
+        var got = await _app.As("tok-alice").GetAsync("/api/yt/stream/dQw4w9WgXcQ?q=1080");
+        Assert.Equal((HttpStatusCode)422, got.StatusCode);
+        Assert.Equal("this video has no version with H.264 video and AAC audio", (await Body(got)).GetProperty("error").GetString());
+    }
+
+    [Fact]
     public async Task Yt_stream_defaults_to_the_trailer_quality_setting()
     {
         Up.On(HttpMethod.Get, Yt + "/stream/*", _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });

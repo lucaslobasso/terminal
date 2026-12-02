@@ -450,9 +450,15 @@ media.MapGet("/yt/stream/{youtubeId}", async (HttpContext http, Store store, YtR
     }
     if (upstream.IsSuccessStatusCode || upstream.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
         return new StreamProxyResult(upstream);
-    var status = (int)upstream.StatusCode;
-    upstream.Dispose();
-    return Error(status == 404 ? 404 : 502, $"yt-resolver answered {status}");
+    // Pass yt-resolver's own reason on (the TV shows it): 422 = no H.264 + AAC version of the video.
+    using (upstream)
+    {
+        var status = (int)upstream.StatusCode;
+        string body;
+        try { body = await upstream.Content.ReadAsStringAsync(http.RequestAborted); }
+        catch (Exception e) when (e is HttpRequestException or IOException) { body = ""; }
+        return Error(YouTube.StreamErrorStatus(status), YouTube.ResolverErrorText(body) ?? $"yt-resolver answered {status}");
+    }
 });
 
 app.MapFallback("/api/{**rest}", () => Results.Json(new ErrorResponse("not found"), TerminalJson.Default.ErrorResponse, statusCode: 404));

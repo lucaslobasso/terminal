@@ -29,6 +29,24 @@ public class YouTubeTests
     [InlineData("not a url at all")]
     public void Rejects_non_youtube_or_bad_ids(string? url) => Assert.Null(YouTube.ExtractId(url));
 
+    [Theory]
+    [InlineData(404, 404)]
+    [InlineData(422, 422)]
+    [InlineData(502, 502)]
+    [InlineData(500, 502)]
+    [InlineData(401, 502)]
+    public void Stream_errors_keep_404_and_422(int upstream, int expected) => Assert.Equal(expected, YouTube.StreamErrorStatus(upstream));
+
+    [Theory]
+    [InlineData("""{"error":"this video has no version with H.264 video and AAC audio"}""", "this video has no version with H.264 video and AAC audio")]
+    [InlineData("""{"error":""}""", null)]
+    [InlineData("""{"other":1}""", null)]
+    [InlineData("""{"error":5}""", null)]
+    [InlineData("not json", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Resolver_error_text(string? body, string? expected) => Assert.Equal(expected, YouTube.ResolverErrorText(body));
+
     [Fact]
     public void Trailers_are_deduplicated_and_named()
     {
