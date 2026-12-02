@@ -15,7 +15,8 @@ public sealed record DeleteOutcome(int Status, int Deleted, string Message)
 /// </summary>
 public sealed class DeleteService
 {
-    private const string EpisodeFields = "ProviderIds";
+    // Path: the folder/file fallback when the provider ids do not match (ArrMatch.FindSeries/FindMovie).
+    private const string ItemFields = "ProviderIds,Path";
     private readonly JellyfinApi _jf;
     private readonly Store _store;
     private readonly ILogger<DeleteService> _log;
@@ -35,12 +36,18 @@ public sealed class DeleteService
     public bool HasSonarr => _sonarr is not null;
 
     private static DeleteOutcome NotConfigured(string app) => DeleteOutcome.Fail(501, $"{app} is not configured");
-    private static DeleteOutcome NotManaged(string app) => DeleteOutcome.Fail(404, $"Not in {app}, so Terminal cannot delete it");
+    /// <summary>
+    /// The item is in Jellyfin but Radarr/Sonarr does not manage it (added by hand, never imported). Terminal deletes
+    /// only through the *arr apps (Jellyfin mounts the media read-only), so the message says what the admin can do.
+    /// </summary>
+    public static DeleteOutcome NotManaged(string app, string? title = null) => DeleteOutcome.Fail(404,
+        (string.IsNullOrWhiteSpace(title) ? "Not" : $"{title} is not") +
+        $" in {app}, so Terminal cannot delete it. Import it in {app} (Library Import) or delete its folder by hand.");
 
     /// <summary>POST /api/delete/{itemId}?scope=. The caller is an admin; their token reads Jellyfin.</summary>
     public async Task<DeleteOutcome> DeleteAsync(string itemId, string scope, JellyfinUser caller, string token, CancellationToken ct)
     {
-        var item = await _jf.GetItemAsync(itemId, token, caller.Id, EpisodeFields, ct);
+        var item = await _jf.GetItemAsync(itemId, token, caller.Id, ItemFields, ct);
         if (item is null) return DeleteOutcome.Fail(404, "Item not found in Jellyfin");
 
         var outcome = (scope, item.Type) switch
@@ -58,6 +65,12 @@ public sealed class DeleteService
             ("series", _) => DeleteOutcome.Fail(400, "scope=series needs a series"),
             _ => DeleteOutcome.Fail(400, "scope must be item, season, series or watched"),
         };
+
+        // The container logs at Warning level; manual deletes are rare and worth seeing in `docker logs`.
+        if (outcome.Status == 200)
+            _log.LogWarning("Delete {Scope} {Item} by {User}: {Message}", scope, Title(item), caller.Id, outcome.Message);
+        else
+            _log.LogWarning("Delete {Scope} {Item} by {User} failed ({Status}): {Message}", scope, Title(item), caller.Id, outcome.Status, outcome.Message);
 
         if (outcome.Status == 200)
         {
@@ -102,9 +115,9 @@ public sealed class DeleteService
     {
         if (_radarr is null) return NotConfigured("Radarr");
         var match = await FindMovieAsync(movie, ct);
-        if (match is null) return NotManaged("Radarr");
+        if (match is null) return NotManaged("Radarr", movie.Name);
         var gone = await _radarr.DeleteAsync($"/api/v3/movie/{match.Id}?deleteFiles=true&addImportExclusion=true", ct);
-        if (!gone) return NotManaged("Radarr");
+        if (!gone) return NotManaged("Radarr", movie.Name);
         return DeleteOutcome.Ok(1, $"Deleted {match.Title ?? movie.Name} from Radarr");
     }
 
@@ -117,8 +130,8 @@ public sealed class DeleteService
             var hit = ArrMatch.FindMovie(await _radarr!.GetAsync($"/api/v3/movie?tmdbId={t}", UpstreamJson.Default.ListRadarrMovie, ct), t, null);
             if (hit is not null) return hit;
         }
-        if (imdb is null) return null;
-        return ArrMatch.FindMovie(await _radarr!.GetAsync("/api/v3/movie", UpstreamJson.Default.ListRadarrMovie, ct), null, imdb);
+        if (imdb is null && movie.Path is null) return null;
+        return ArrMatch.FindMovie(await _radarr!.GetAsync("/api/v3/movie", UpstreamJson.Default.ListRadarrMovie, ct), null, imdb, movie.Path);
     }
 
     // ---- Sonarr ----
@@ -127,17 +140,19 @@ public sealed class DeleteService
     {
         if (_sonarr is null) return (null, NotConfigured("Sonarr"));
         if (seriesId is null) return (null, NotManaged("Sonarr"));
-        var series = await _jf.GetItemAsync(seriesId, token, userId, "ProviderIds", ct);
+        var series = await _jf.GetItemAsync(seriesId, token, userId, ItemFields, ct);
         if (series is null) return (null, DeleteOutcome.Fail(404, "Series not found in Jellyfin"));
 
         var tvdb = ArrMatch.ParseInt(series.Provider("Tvdb"));
+        var tmdb = ArrMatch.ParseInt(series.Provider("Tmdb"));
         var imdb = series.Provider("Imdb");
         SonarrSeries? hit = null;
         if (tvdb is { } t)
             hit = ArrMatch.FindSeries(await _sonarr.GetAsync($"/api/v3/series?tvdbId={t}", UpstreamJson.Default.ListSonarrSeries, ct), t, null);
-        if (hit is null && (tvdb is not null || imdb is not null))
-            hit = ArrMatch.FindSeries(await _sonarr.GetAsync("/api/v3/series", UpstreamJson.Default.ListSonarrSeries, ct), tvdb, imdb);
-        return hit is null ? (null, NotManaged("Sonarr")) : (hit, null);
+        // Not found by TVDB id: the whole list, by TMDb id, IMDb id or the series folder name.
+        if (hit is null && (tvdb is not null || tmdb is not null || imdb is not null || series.Path is not null))
+            hit = ArrMatch.FindSeries(await _sonarr.GetAsync("/api/v3/series", UpstreamJson.Default.ListSonarrSeries, ct), tvdb, imdb, tmdb, series.Path);
+        return hit is null ? (null, NotManaged("Sonarr", series.Name)) : (hit, null);
     }
 
     private Task<List<SonarrEpisode>> EpisodesAsync(SonarrSeries s, CancellationToken ct) =>
@@ -150,7 +165,7 @@ public sealed class DeleteService
         if (error is not null) return error;
         var all = await EpisodesAsync(series!, ct);
         var chosen = choose(all);
-        if (chosen.Count == 0) return NotManaged("Sonarr");
+        if (chosen.Count == 0) return DeleteOutcome.Fail(404, $"Sonarr has no matching episodes in {series!.Title}, so Terminal cannot delete them");
         return await ApplyAsync(series!, all, chosen, onlyWhollyChosen, ct);
     }
 
@@ -173,7 +188,7 @@ public sealed class DeleteService
         var (series, error) = await FindSeriesAsync(seriesId, token, userId, ct);
         if (error is not null) return error;
         var gone = await _sonarr!.DeleteAsync($"/api/v3/series/{series!.Id}?deleteFiles=true&addImportListExclusion=true", ct);
-        if (!gone) return NotManaged("Sonarr");
+        if (!gone) return NotManaged("Sonarr", series.Title);
         return DeleteOutcome.Ok(1, $"Deleted {series.Title} from Sonarr");
     }
 

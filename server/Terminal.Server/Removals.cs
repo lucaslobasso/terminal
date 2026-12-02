@@ -51,7 +51,7 @@ public sealed class AutoRemover(JellyfinApi jf, DeleteService deleter, Store sto
 
         var played = await jf.QueryItemsAsync(
             $"userId={Uri.EscapeDataString(owner)}&recursive=true&includeItemTypes=Movie,Episode&isPlayed=true" +
-            "&fields=ProviderIds,ParentId&enableUserData=true&enableImages=false", key, ct);
+            "&fields=ProviderIds,ParentId,Path&enableUserData=true&enableImages=false", key, ct);
 
         var inProgress = new HashSet<string>();
         foreach (var user in await jf.GetUsersAsync(key, ct))

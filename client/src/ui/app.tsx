@@ -23,7 +23,7 @@ import { Nav as ShellNav } from './transit/src/Nav'
 import type { NavStatus } from './transit/src/Nav'
 import { barOrder, navItems, routeOfTab, tabOf } from './tabs'
 // The brand mark (transit-ui app icon glyph), inlined as markup for the rail.
-import { LongPress } from './longpress'
+import { EnterGate, LongPress } from './longpress'
 import { isSearchShortcut } from './shortcuts'
 import { Connect } from './screens/Connect'
 import { Detail } from './screens/Detail'
@@ -178,6 +178,8 @@ function openMenuOf(el: HTMLElement): void {
 // clicks on press as before, so nothing can get stuck.
 let pressTarget: HTMLElement | null = null
 let enterUpSeen = false
+// Key repeats of a held Enter never click again (see EnterGate).
+const enterGate = new EnterGate()
 const press = new LongPress(
   () => { if (pressTarget && focused() === pressTarget) pressTarget.click() },
   () => { if (pressTarget && focused() === pressTarget) openMenuOf(pressTarget) },
@@ -207,6 +209,10 @@ function onKeyDown(e: KeyboardEvent): void {
   if (target && target.tagName === 'INPUT') return
   const action = actionFor(e)
   if (!action) return
+  if (action === 'enter' && !enterGate.down(e.repeat)) {
+    e.preventDefault()
+    return
+  }
   if (action !== 'enter') press.cancel()
   if (action === 'menu') {
     const el = focused()
@@ -243,10 +249,17 @@ function onKeyDown(e: KeyboardEvent): void {
 function onKeyUp(e: KeyboardEvent): void {
   if (e.keyCode !== 13) return
   enterUpSeen = true
+  enterGate.up()
   if (press.pending) {
     press.keyUp()
     e.preventDefault()
   }
+}
+
+/** The window lost the focus: a held key's release will not come here. */
+function onBlur(): void {
+  enterGate.reset()
+  press.cancel()
 }
 
 /** Right-click opens the actions of the card under the pointer. */
@@ -605,7 +618,9 @@ export function App() {
     document.addEventListener('keyup', onKeyUp)
     document.addEventListener('contextmenu', onContextMenu)
     document.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('blur', onBlur)
     return () => {
+      window.removeEventListener('blur', onBlur)
       document.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('keyup', onKeyUp)
       document.removeEventListener('contextmenu', onContextMenu)
