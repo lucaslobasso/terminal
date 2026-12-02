@@ -37,6 +37,13 @@ export interface ExtrasSettings {
   seriesRootFolder: string | null
 }
 
+/** A streaming service a title is on in Argentina (TMDB / JustWatch). stream = subscription. */
+export interface WatchProvider {
+  name: string
+  logoUrl: string | null
+  kind: 'stream' | 'free' | 'ads'
+}
+
 export type DiscoverState = 'available' | 'downloading' | 'none'
 
 /** A movie or show from TMDB/TVDB that may or may not be in the library yet. */
@@ -54,6 +61,8 @@ export interface DiscoverItem {
   anime: boolean
   /** What the download is doing; null unless state is 'downloading'. */
   progress: Progress | null
+  /** Where it streams in Argentina; absent when unknown (never guessed). */
+  providers?: WatchProvider[]
 }
 
 export type ProgressStatus = 'searching' | 'waiting' | 'queued' | 'downloading' | 'importing' | 'stalled' | 'failed'
@@ -292,8 +301,23 @@ function progressFromWire(p: any): Progress | null {
   }
 }
 
+export function providersFromWire(list: any): WatchProvider[] {
+  if (!Array.isArray(list)) return []
+  const out: WatchProvider[] = []
+  for (const p of list) {
+    if (!p || typeof p.name !== 'string' || !p.name) continue
+    const logo = typeof p.logoUrl === 'string' && p.logoUrl.indexOf('https://') === 0 ? p.logoUrl : null
+    out.push({ name: p.name, logoUrl: logo, kind: p.kind === 'free' || p.kind === 'ads' ? p.kind : 'stream' })
+  }
+  return out
+}
+
 function discoverFromWire(r: any): DiscoverItem {
-  return Object.assign({}, r, { anime: !!(r && r.anime), progress: progressFromWire(r && r.progress) }) as DiscoverItem
+  const item = Object.assign({}, r, { anime: !!(r && r.anime), progress: progressFromWire(r && r.progress) }) as DiscoverItem
+  const providers = providersFromWire(r && r.providers)
+  if (providers.length) item.providers = providers
+  else delete item.providers
+  return item
 }
 
 function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {

@@ -124,7 +124,7 @@ The server reads environment variables. With Docker, set them in `docker/.env`; 
 | `JELLYFIN_API_KEY` | empty | A Jellyfin API key (Dashboard > API Keys). With Radarr or Sonarr it makes auto-remove available; it also refreshes the library after a delete. |
 | `RADARR_URL`, `RADARR_API_KEY` | empty | Radarr address as Terminal reaches it (for example `http://radarr:7878`) and its API key. Turns on deleting and adding movies. Set both or neither. |
 | `SONARR_URL`, `SONARR_API_KEY` | empty | Same for Sonarr (for example `http://sonarr:8989`). Turns on deleting episodes, seasons and series, and adding series. |
-| `TMDB_API_KEY` | empty | A TMDB v3 API key or v4 read access token (themoviedb.org > Settings > API). Adds trending and popular-anime rows on Search, plus cast and trailers on the detail page of titles not in the library, for admins; needs Radarr or Sonarr. |
+| `TMDB_API_KEY` | empty | A TMDB v3 API key or v4 read access token (themoviedb.org > Settings > API). Adds trending and popular-anime rows on Search, plus cast and trailers on the detail page of titles not in the library, and which streaming services carry a title in Argentina (TMDB, data from JustWatch; nothing is shown when unknown), for admins; needs Radarr or Sonarr. |
 | `YT_RESOLVER_URL` | empty | Address of the [yt-resolver](https://github.com/lucaslobasso/yt-resolver) sidecar. Turns on trailers and recaps. |
 | `YT_RESOLVER_TOKEN` | empty | Shared secret sent to yt-resolver as `X-Resolver-Token`, if it requires one. |
 | `TRANSIT_SECRET` | empty (gate off) | Any long random string. Turns on the [PIN gate](#pin-gate-optional). The same value in every transit app. |

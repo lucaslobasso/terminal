@@ -42,7 +42,10 @@ public sealed record RecapVideo(string YoutubeId, string Title, string Channel, 
 /// Radarr/Sonarr is working on it (null for none/available, except on the downloads list, see <see cref="ProgressMap.Downloads"/>).
 /// </summary>
 public sealed record DiscoverItem(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
-    DownloadProgress? Progress = null, bool Anime = false);
+    DownloadProgress? Progress = null, bool Anime = false, List<WatchProvider>? Providers = null);
+
+/// <summary>A streaming service a title is on in Argentina. Kind stream (subscription) | free | ads; LogoUrl is a TMDB image or null.</summary>
+public sealed record WatchProvider(string Name, string? LogoUrl, string Kind);
 
 /// <summary>
 /// Where Radarr/Sonarr is with a title. Status searching|waiting|queued|downloading|importing|stalled|failed;
@@ -55,7 +58,7 @@ public sealed record CastMember(string Name, string? Character, string? PhotoUrl
 /// <summary>The detail page of a title that is not (necessarily) in the library: DiscoverItem fields plus metadata.</summary>
 public sealed record DiscoverDetail(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
     DownloadProgress? Progress, bool Anime, string? BackdropUrl, List<string> Genres, int? RuntimeMinutes, double? Rating, string? Certification,
-    string? Network, string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<CastMember> Cast, List<TrailerRef> Trailers);
+    string? Network, string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<CastMember> Cast, List<TrailerRef> Trailers, List<WatchProvider>? Providers = null);
 
 public sealed record CancelResponse(string Title, string Message);
 public sealed record DiscoverResponse(List<DiscoverItem> Items);
@@ -95,6 +98,8 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(List<TrailerRef>))]
 [JsonSerializable(typeof(List<DiscoverItem>))]
 [JsonSerializable(typeof(DiscoverDetail))]
+[JsonSerializable(typeof(WatchProvider))]
+[JsonSerializable(typeof(List<WatchProvider>))]
 [JsonSerializable(typeof(CancelResponse))]
 internal sealed partial class TerminalJson : JsonSerializerContext;
 

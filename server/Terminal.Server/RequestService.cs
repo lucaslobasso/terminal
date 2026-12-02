@@ -89,7 +89,8 @@ public sealed partial class RequestService
             var match = t.Id > 0 ? library.FirstOrDefault(m => m.TmdbId == t.Id) : null;
             found.Add((arrKind, match ?? new ArrMedia(), item));
         }
-        return await WithProgressAsync(found, ct);
+        var withProgress = await WithProgressAsync(found, ct);
+        return await WithProvidersAsync(withProgress, ct);
     }
 
     private async Task<List<TmdbItem>> TmdbTrendingAsync(string kind, CancellationToken ct)

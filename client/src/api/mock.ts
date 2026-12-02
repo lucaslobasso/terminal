@@ -11,7 +11,7 @@ import type {
 import { filterHidden } from './hidden'
 import { pickByIds } from './provider-match'
 import {
-  DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
+  DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type WatchProvider, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
   type CancelResult, type DiscoverDetail, type Progress,
 } from './companion'
@@ -461,6 +461,18 @@ const MOCK_SUBS = [
 
 const MOCK_ANIME = ['Signal Fire', 'Paper Town', 'Ember Court', 'Night Ferry', 'Kitsune Line', 'Moonlit Courier']
 
+/** Square SVG "logo" for a mock streaming service. */
+function mockLogo(letter: string, fill: string): string {
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="92" height="92"><rect width="92" height="92" fill="' + fill + '"/><text x="46" y="62" font-size="48" font-family="sans-serif" font-weight="700" text-anchor="middle" fill="#fff">' + letter + '</text></svg>')
+}
+const MOCK_PROVIDERS: WatchProvider[] = [
+  { name: 'HBO Max', logoUrl: mockLogo('H', '#5a2ca0'), kind: 'stream' },
+  { name: 'Movistar TV', logoUrl: mockLogo('M', '#1a73e8'), kind: 'stream' },
+  { name: 'Disney Plus', logoUrl: mockLogo('D', '#0c2d6b'), kind: 'stream' },
+  { name: 'Pluto TV', logoUrl: mockLogo('P', '#c9a400'), kind: 'free' },
+  { name: 'Tubi', logoUrl: null, kind: 'ads' },
+]
+
 const MOCK_DISCOVER: DiscoverItem[] = ([
   ['movie', 'Paper Satellites 2', 2026, 'none'], ['movie', 'Glass Harbor', 2025, 'none'], ['movie', 'Northbound', 2024, 'available'],
   ['movie', 'The Last Lighthouse', 2026, 'downloading'], ['movie', 'Salt Road', 2023, 'none'], ['movie', 'Midnight Orchard', 2025, 'none'],
@@ -474,6 +486,8 @@ const MOCK_DISCOVER: DiscoverItem[] = ([
   overview: 'A quiet harbor town hides a signal that was never meant to be answered. When a local engineer decodes it, the whole coast starts to listen.',
   posterUrl: i === 3 ? null : posterArt(r[1], r[1]), tmdbId: 1000 + i, tvdbId: r[0] === 'series' ? 2000 + i : null,
   state: r[3] as DiscoverItem['state'], progress: null, anime: MOCK_ANIME.indexOf(r[1]) >= 0,
+  // Some titles have no data on purpose: nothing is shown for them.
+  providers: i % 3 === 0 ? undefined : i % 3 === 1 ? MOCK_PROVIDERS : MOCK_PROVIDERS.slice(0, 1),
 }))
 
 /** Starting progress of the mock downloads, by title (the rest start by searching). */
