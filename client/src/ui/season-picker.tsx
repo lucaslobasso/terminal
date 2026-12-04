@@ -29,6 +29,8 @@ export function SeasonSheet(props: {
   const opener = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null)
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState<number[]>([])
+  // Back from picking lands on "Pick seasons…" again, not on the default.
+  const [backFromPick, setBackFromPick] = useState(false)
   const seasons = props.seasons.filter((s) => s.number > 0)
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function SeasonSheet(props: {
 
   useKeys((a) => {
     if (a !== 'back' && a !== 'menu') return false
-    if (picking) setPicking(false)
+    if (picking) { setBackFromPick(true); setPicking(false) }
     else props.onClose()
     return true
   }, true)
@@ -99,7 +101,7 @@ export function SeasonSheet(props: {
             class="list-item"
             role="menuitem"
             data-f=""
-            data-f-first={e.mode === props.initial ? '' : undefined}
+            data-f-first={(backFromPick ? e.key === 'pick' : e.mode === props.initial) ? '' : undefined}
             tabIndex={-1}
             onClick={e.run}
           >
