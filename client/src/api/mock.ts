@@ -13,7 +13,7 @@ import { pickByIds } from './provider-match'
 import {
   DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
-  type CancelResult, type DiscoverDetail, type Progress,
+  type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry,
 } from './companion'
 import type { TrailerQuality } from './youtube'
 import type { ItemMarks, SkipData } from '../player/skip'
@@ -624,6 +624,15 @@ export class MockExtras implements Extras {
     d.progress = Object.assign(startProgress(d.title, d.kind), { status: 'searching', percent: null, etaSeconds: null, leftBytes: null, message: 'Searching for a release' } as Partial<Progress>)
     return delay({ title: d.title, state: 'downloading', message: 'Added ' + d.title + ' and searching for a release' } as RequestResult, 500)
   }
+  // Filled in by the recommendation work: rows and an in-memory dismissed list.
+  async because(): Promise<RecommendRow[]> {
+    return delay([] as RecommendRow[])
+  }
+  async dismissed(): Promise<DismissedEntry[]> {
+    return delay([] as DismissedEntry[])
+  }
+  async dismiss(): Promise<void> { /* ignored */ }
+  async restore(): Promise<void> { /* ignored */ }
   async downloads(): Promise<DiscoverItem[]> {
     this.tick()
     return delay(this.discover.filter((d) => d.state === 'downloading').reverse().map((d) => this.view(d)), 150)
@@ -643,6 +652,7 @@ export class MockExtras implements Extras {
       releaseDate: (d.year || 2025) + '-03-14',
       cast: MOCK_CAST.map((c) => ({ name: c[0], character: c[1], photoUrl: null })),
       trailers: [{ name: 'Official Trailer', youtubeId: 'aaaaaaaaaaa' }, { name: 'Teaser', youtubeId: 'bbbbbbbbbbb' }],
+      seasons: d.kind === 'series' ? [1, 2, 3].map((n) => ({ number: n, episodes: 8 + n, name: 'Season ' + n })) : [],
     })
     return delay(detail, 250)
   }

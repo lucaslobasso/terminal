@@ -24,7 +24,8 @@ public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recap
 
 /// <summary>Global settings. Also the GET/PUT /api/settings shape.</summary>
 public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality,
-    int? MovieProfileId = null, string? MovieRootFolder = null, int? SeriesProfileId = null, string? SeriesRootFolder = null)
+    int? MovieProfileId = null, string? MovieRootFolder = null, int? SeriesProfileId = null, string? SeriesRootFolder = null,
+    string SeriesMonitor = "all")
 {
     public static readonly TerminalSettings Default = new(false, 7, null, "1080");
 }
@@ -55,11 +56,24 @@ public sealed record CastMember(string Name, string? Character, string? PhotoUrl
 /// <summary>The detail page of a title that is not (necessarily) in the library: DiscoverItem fields plus metadata.</summary>
 public sealed record DiscoverDetail(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
     DownloadProgress? Progress, bool Anime, string? BackdropUrl, List<string> Genres, int? RuntimeMinutes, double? Rating, string? Certification,
-    string? Network, string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<CastMember> Cast, List<TrailerRef> Trailers);
+    string? Network, string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<CastMember> Cast, List<TrailerRef> Trailers,
+    List<SeasonInfo>? Seasons = null);
+
+/// <summary>A regular season (never 0, specials) a series add can monitor. Episodes and Name come from TMDB when known.</summary>
+public sealed record SeasonInfo(int Number, int? Episodes, string? Name);
 
 public sealed record CancelResponse(string Title, string Message);
 public sealed record DiscoverResponse(List<DiscoverItem> Items);
-public sealed record RequestBody(string? Kind, int? TmdbId, int? TvdbId);
+/// <summary>Monitor (series only): all|first|latest|pick; Seasons only with pick. No Monitor = the saved SeriesMonitor.</summary>
+public sealed record RequestBody(string? Kind, int? TmdbId, int? TvdbId, string? Monitor = null, List<int>? Seasons = null);
+
+/// <summary>One "Because you watched {Seed}" row. SeedKind movie|series; Reason watched|favorite.</summary>
+public sealed record RecommendRow(string Seed, string SeedKind, string Reason, List<DiscoverItem> Items);
+public sealed record RecommendResponse(List<RecommendRow> Rows);
+/// <summary>PUT /api/discover/dismissed. Reason watched|not_interested.</summary>
+public sealed record DismissBody(string? Kind, int? TmdbId, string? Reason, string? Title, int? Year, string? PosterUrl, bool? Anime);
+/// <summary>A title the user took out of recommendation/trending rows. At is ISO UTC.</summary>
+public sealed record DismissedEntry(string Kind, int TmdbId, string Reason, string Title, int? Year, string? PosterUrl, bool Anime, string At);
 public sealed record RequestResponse(string Title, string State, string Message);
 public sealed record ProfileOption(int Id, string Name);
 public sealed record RootOption(string Path);
@@ -96,6 +110,11 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(List<DiscoverItem>))]
 [JsonSerializable(typeof(DiscoverDetail))]
 [JsonSerializable(typeof(CancelResponse))]
+[JsonSerializable(typeof(SeasonInfo))]
+[JsonSerializable(typeof(List<SeasonInfo>))]
+[JsonSerializable(typeof(RecommendResponse))]
+[JsonSerializable(typeof(DismissBody))]
+[JsonSerializable(typeof(List<DismissedEntry>))]
 internal sealed partial class TerminalJson : JsonSerializerContext;
 
 public static class Iso
@@ -292,6 +311,13 @@ public sealed class TmdbExternalIds
     [JsonPropertyName("tvdb_id")] public int? TvdbId { get; set; }
 }
 
+/// <summary>TMDB /find/{external_id} result.</summary>
+public sealed class TmdbFind
+{
+    [JsonPropertyName("movie_results")] public List<TmdbItem> MovieResults { get; set; } = [];
+    [JsonPropertyName("tv_results")] public List<TmdbItem> TvResults { get; set; } = [];
+}
+
 public sealed record EpisodeMonitorBody(List<int> EpisodeIds, bool Monitored);
 
 public sealed class YtSearchResult
@@ -322,5 +348,6 @@ public sealed class YtSearchResult
 [JsonSerializable(typeof(List<ArrRootFolder>))]
 [JsonSerializable(typeof(TmdbPage))]
 [JsonSerializable(typeof(TmdbExternalIds))]
+[JsonSerializable(typeof(TmdbFind))]
 [JsonSerializable(typeof(JsonNode))]
 internal sealed partial class UpstreamJson : JsonSerializerContext;

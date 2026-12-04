@@ -35,6 +35,42 @@ export interface ExtrasSettings {
   movieRootFolder: string | null
   seriesProfileId: number | null
   seriesRootFolder: string | null
+  /** Seasons a one-press series add monitors. */
+  seriesMonitor: SeriesMonitor
+}
+
+export type SeriesMonitor = 'all' | 'first' | 'latest'
+
+/** Which seasons a series add monitors. Specials (season 0) never are. */
+export type SeasonChoice = { monitor: SeriesMonitor } | { monitor: 'pick'; seasons: number[] }
+
+export type DismissReason = 'watched' | 'not_interested'
+
+/** A title the user took out of the recommendation and trending rows. */
+export interface DismissedEntry {
+  kind: 'movie' | 'series'
+  tmdbId: number
+  reason: DismissReason
+  title: string
+  year: number | null
+  posterUrl: string | null
+  anime: boolean
+  /** ISO UTC. */
+  at: string
+}
+
+/** "Because you watched {seed}" (reason watched) or "Because you liked {seed}" (favorite). */
+export interface RecommendRow {
+  seed: string
+  seedKind: 'movie' | 'series'
+  reason: 'watched' | 'favorite'
+  items: DiscoverItem[]
+}
+
+export interface SeasonInfo {
+  number: number
+  episodes: number | null
+  name: string | null
 }
 
 export type DiscoverState = 'available' | 'downloading' | 'none'
@@ -95,6 +131,8 @@ export interface DiscoverDetail extends DiscoverItem {
   releaseDate: string | null
   cast: CastMember[]
   trailers: TrailerRef[]
+  /** Series: regular seasons (no specials), ascending. Empty for movies or when unknown. */
+  seasons: SeasonInfo[]
 }
 
 export interface CancelResult {
@@ -173,7 +211,7 @@ export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, r
 
 export const DEFAULT_SETTINGS: ExtrasSettings = {
   autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '1080',
-  movieProfileId: null, movieRootFolder: null, seriesProfileId: null, seriesRootFolder: null,
+  movieProfileId: null, movieRootFolder: null, seriesProfileId: null, seriesRootFolder: null, seriesMonitor: 'all',
 }
 
 export interface Extras {
@@ -210,8 +248,16 @@ export interface Extras {
   discoverSearch(q: string): Promise<DiscoverItem[]>
   /** Admin only; needs capabilities().trending. `anime` is popular anime (shows, anime: true). */
   trending(kind: 'movie' | 'series' | 'anime'): Promise<DiscoverItem[]>
-  /** Admin only. Adds the item to Radarr/Sonarr with the saved defaults, in one step. */
-  request(item: DiscoverItem): Promise<RequestResult>
+  /** Admin only. Adds the item to Radarr/Sonarr with the saved defaults, in one step. `choice` (series only)
+   *  picks the seasons; without it the saved seriesMonitor applies. */
+  request(item: DiscoverItem, choice?: SeasonChoice): Promise<RequestResult>
+  /** Admin only; needs capabilities().trending. "Because you watched" rows, at most 3. */
+  because(): Promise<RecommendRow[]>
+  /** Titles this user marked Watched / Not interested, newest first. */
+  dismissed(): Promise<DismissedEntry[]>
+  /** Takes the title out of recommendation and trending rows for this user. Needs a tmdbId. */
+  dismiss(item: DiscoverItem, reason: DismissReason): Promise<void>
+  restore(kind: 'movie' | 'series', tmdbId: number): Promise<void>
   /** Admin only. Quality profiles and root folders to choose the defaults from. */
   requestOptions(): Promise<RequestOptions>
   /** Admin only. Everything being downloaded for requests, newest first. */
@@ -311,7 +357,49 @@ function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {
     releaseDate: strOrNull(r && r.releaseDate),
     cast: (r && r.cast) || [],
     trailers: (r && r.trailers) || [],
+    seasons: seasonsFromWire(r && r.seasons),
   })
+}
+
+function seasonsFromWire(v: any): SeasonInfo[] {
+  if (!Array.isArray(v)) return []
+  return v.filter((x) => x && typeof x.number === 'number' && x.number > 0)
+    .map((x) => ({ number: x.number, episodes: numOrNull(x.episodes), name: strOrNull(x.name) }))
+}
+
+/** The POST /api/request body. */
+export function requestBody(item: DiscoverItem, choice?: SeasonChoice): { kind: string; tmdbId?: number; tvdbId?: number; monitor?: string; seasons?: number[] } {
+  const body: { kind: string; tmdbId?: number; tvdbId?: number; monitor?: string; seasons?: number[] } = { kind: item.kind }
+  if (item.tmdbId != null) body.tmdbId = item.tmdbId
+  if (item.tvdbId != null) body.tvdbId = item.tvdbId
+  if (choice && item.kind === 'series') {
+    body.monitor = choice.monitor
+    if (choice.monitor === 'pick') body.seasons = choice.seasons.slice()
+  }
+  return body
+}
+
+export function becauseFromWire(r: any): RecommendRow[] {
+  const rows = (r && Array.isArray(r.rows)) ? r.rows : []
+  return rows.filter((x: any) => x && typeof x.seed === 'string' && Array.isArray(x.items)).map((x: any) => ({
+    seed: x.seed,
+    seedKind: x.seedKind === 'movie' ? 'movie' : 'series',
+    reason: x.reason === 'favorite' ? 'favorite' : 'watched',
+    items: x.items.map(discoverFromWire),
+  }) as RecommendRow)
+}
+
+function dismissedFromWire(r: any): DismissedEntry[] {
+  return (Array.isArray(r) ? r : []).filter((x: any) => x && typeof x.tmdbId === 'number').map((x: any) => ({
+    kind: x.kind === 'movie' ? 'movie' : 'series',
+    tmdbId: x.tmdbId,
+    reason: x.reason === 'watched' ? 'watched' : 'not_interested',
+    title: x.title || '',
+    year: numOrNull(x.year),
+    posterUrl: strOrNull(x.posterUrl),
+    anime: !!x.anime,
+    at: x.at || '',
+  }) as DismissedEntry)
 }
 
 export class CompanionError extends Error {
@@ -407,6 +495,7 @@ export class CompanionExtras implements Extras {
       movieRootFolder: r.movieRootFolder || null,
       seriesProfileId: typeof r.seriesProfileId === 'number' ? r.seriesProfileId : null,
       seriesRootFolder: r.seriesRootFolder || null,
+      seriesMonitor: r.seriesMonitor === 'first' || r.seriesMonitor === 'latest' ? r.seriesMonitor : 'all',
     }
   }
 
@@ -468,16 +557,32 @@ export class CompanionExtras implements Extras {
     return ((r && r.items) || []).map(discoverFromWire)
   }
 
-  async request(item: DiscoverItem): Promise<RequestResult> {
-    const body: { kind: string; tmdbId?: number; tvdbId?: number } = { kind: item.kind }
-    if (item.tmdbId != null) body.tmdbId = item.tmdbId
-    if (item.tvdbId != null) body.tvdbId = item.tvdbId
-    const r = await this.call('POST', '/api/request', body)
+  async request(item: DiscoverItem, choice?: SeasonChoice): Promise<RequestResult> {
+    const r = await this.call('POST', '/api/request', requestBody(item, choice))
     return {
       title: (r && r.title) || item.title,
       state: r && (r.state === 'available' || r.state === 'none') ? r.state : 'downloading',
       message: (r && r.message) || '',
     }
+  }
+
+  async because(): Promise<RecommendRow[]> {
+    return becauseFromWire(await this.call('GET', '/api/discover/because'))
+  }
+
+  async dismissed(): Promise<DismissedEntry[]> {
+    return dismissedFromWire(await this.call('GET', '/api/discover/dismissed'))
+  }
+
+  async dismiss(item: DiscoverItem, reason: DismissReason): Promise<void> {
+    if (item.tmdbId == null) throw new Error('This title has no TMDB id')
+    await this.call('PUT', '/api/discover/dismissed', {
+      kind: item.kind, tmdbId: item.tmdbId, reason, title: item.title, year: item.year, posterUrl: item.posterUrl, anime: item.anime,
+    })
+  }
+
+  async restore(kind: 'movie' | 'series', tmdbId: number): Promise<void> {
+    await this.call('DELETE', '/api/discover/dismissed/' + kind + '/' + tmdbId)
   }
 
   async downloads(): Promise<DiscoverItem[]> {
@@ -644,6 +749,22 @@ export class LocalExtras implements Extras {
 
   async requestOptions(): Promise<RequestOptions> {
     throw new UnsupportedError('Adding to the library')
+  }
+
+  async because(): Promise<RecommendRow[]> {
+    return []
+  }
+
+  async dismissed(): Promise<DismissedEntry[]> {
+    return []
+  }
+
+  async dismiss(): Promise<void> {
+    throw new UnsupportedError('Hiding recommendations')
+  }
+
+  async restore(): Promise<void> {
+    throw new UnsupportedError('Hiding recommendations')
   }
 
   async downloads(): Promise<DiscoverItem[]> {
