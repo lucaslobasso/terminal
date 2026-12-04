@@ -264,6 +264,22 @@ authed.MapGet("/discover/trending", async (HttpContext http, RequestService requ
     }
 });
 
+// "Because you watched" rows from the caller's own Jellyfin history (RequestService.Recommend.cs).
+authed.MapGet("/discover/because", async (HttpContext http, Store store, RequestService requests) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (!opts.CanTrending) return Error(501, "Recommendations need TMDB_API_KEY and Radarr or Sonarr");
+    try
+    {
+        var rows = await requests.BecauseAsync(UserId(http), Token(http), store.GetDismissed(UserId(http)), http.RequestAborted);
+        return Results.Json(new RecommendResponse(rows), TerminalJson.Default.RecommendResponse);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
 // A title by kind and ids: null when valid, else the 400 message.
 static string? CheckTitle(string? kind, int? tmdbId, int? tvdbId)
 {

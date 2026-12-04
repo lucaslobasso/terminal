@@ -33,6 +33,7 @@ public sealed partial class RequestService
     {
         _http = http;
         _tmdbKey = opts.TmdbApiKey;
+        _jf = new JellyfinApi(http, opts);
         if (opts.CanYouTube) _yt = yt;
         if (opts.Radarr is { } r) _radarr = new ArrApi(http.Api, r, "Radarr");
         if (opts.Sonarr is { } s) _sonarr = new ArrApi(http.Api, s, "Sonarr");
