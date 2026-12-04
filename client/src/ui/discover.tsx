@@ -3,11 +3,12 @@
 // own page when it is already there); the long-press menu adds or cancels in one step.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { DiscoverItem, DiscoverState, Progress } from '../api/companion'
+import type { DiscoverItem, DiscoverState, DismissReason, Progress, SeasonChoice } from '../api/companion'
 import { useApp, useKeys } from './app'
 import { Button, Row, errorText, useMenuEvent } from './components'
 import { cardProviders } from './providers'
 import { badgeLabel, discoverKey, openTarget, shownState } from './discover-state'
+import { neighborOf, useDismissed } from './dismissed'
 import { focusEl, focusFirst, popScope, pushScope } from './focus'
 import { Icon } from './transit/src/Icon'
 import type { IconName } from './transit/src/Icon'
@@ -119,7 +120,7 @@ export function useAdd(resetKey: string, live: DiscoverItem[] = []) {
     return o ? o.progress : item.progress
   }
 
-  const add = (item: DiscoverItem, done?: (state: DiscoverState) => void) => {
+  const add = (item: DiscoverItem, done?: (state: DiscoverState) => void, choice?: SeasonChoice) => {
     const key = discoverKey(item)
     if (flight.current[key]) return
     const state = stateOf(item)
@@ -128,7 +129,7 @@ export function useAdd(resetKey: string, live: DiscoverItem[] = []) {
     flight.current[key] = true
     const before = over[key]
     set(key, { state: 'downloading', progress: SEARCHING })
-    extras.request(item).then(
+    extras.request(item, choice).then(
       (r) => {
         flight.current[key] = false
         set(key, { state: r.state, progress: r.state === 'downloading' ? SEARCHING : null })
@@ -175,8 +176,8 @@ export function shown(item: DiscoverItem, state: DiscoverState, progress: Progre
  */
 export function useOpenDiscover() {
   const { api, nav } = useApp()
-  return (item: DiscoverItem) => {
-    const page = () => nav.push({ name: 'discover', item })
+  return (item: DiscoverItem, pickSeasons?: boolean) => {
+    const page = () => nav.push({ name: 'discover', item, pickSeasons })
     if (openTarget(item.state) !== 'library') { page(); return }
     api.findByProviderIds(item.kind, { tmdb: item.tmdbId, tvdb: item.tvdbId }, item.title).then(
       (m) => { if (m) nav.open(m); else page() },
@@ -191,6 +192,10 @@ export interface DiscoverMenuRequest {
   onAdd: () => void
   onCancel: () => void
   onOpen: () => void
+  /** Series: open the page with the season picker. */
+  onChoose?: () => void
+  /** Watched it / Not interested: hides the title from the recommendation and trending rows. */
+  onDismiss?: (reason: DismissReason) => void
 }
 
 /** The long-press menu of a card: add or cancel in one step, or open its page. */
@@ -222,11 +227,27 @@ export function DiscoverSheet(props: { req: DiscoverMenuRequest; onClose: () => 
 
   const entries: { key: string; icon: IconName; label: string; run: () => void; danger?: boolean }[] = []
   if (req.state === 'none') entries.push({ key: 'add', icon: 'plus', label: 'Add to library', run: () => { props.onClose(); req.onAdd() } })
+  if (req.state === 'none' && req.item.kind === 'series' && req.onChoose) {
+    const choose = req.onChoose
+    entries.push({ key: 'seasons', icon: 'list-view', label: 'Choose seasons…', run: () => { props.onClose(); choose() } })
+  }
   if (req.state === 'downloading') entries.push({ key: 'cancel', icon: 'close', label: 'Cancel download', danger: true, run: () => setConfirm(true) })
+  const onDismiss = req.onDismiss
+  const dismiss = (reason: DismissReason) => () => {
+    // The card leaves its row: give the focus to the next card instead.
+    const n = neighborOf(opener.current)
+    if (n) opener.current = n
+    props.onClose()
+    if (onDismiss) onDismiss(reason)
+  }
   entries.push({
     key: 'open', icon: req.state === 'available' ? 'play' : 'info',
     label: req.state === 'available' ? 'Open in library' : 'Details', run: () => { props.onClose(); req.onOpen() },
   })
+  if (onDismiss && req.item.tmdbId != null && req.state !== 'available') {
+    entries.push({ key: 'watched', icon: 'check-circle', label: 'Watched it', run: dismiss('watched') })
+    entries.push({ key: 'not_interested', icon: 'eye-off', label: 'Not interested', run: dismiss('not_interested') })
+  }
 
   if (confirm) {
     return (
@@ -281,11 +302,15 @@ export function DiscoverRow(props: {
   progressOf: (item: DiscoverItem) => Progress | null
   onSelect: (item: DiscoverItem) => void
   onMenu?: (item: DiscoverItem) => void
+  /** Keep titles marked Watched it / Not interested (search results, downloads). */
+  showDismissed?: boolean
 }) {
-  if (!props.items.length) return null
+  const dismissed = useDismissed()
+  const items = props.showDismissed ? props.items : props.items.filter((it) => !dismissed.hidden(it))
+  if (!items.length) return null
   return (
     <Row title={props.title}>
-      {props.items.map((it) => (
+      {items.map((it) => (
         <DiscoverCard
           key={discoverKey(it)}
           item={it}

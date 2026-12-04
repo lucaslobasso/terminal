@@ -1,5 +1,44 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { CompanionError, CompanionExtras, LocalExtras, failureText, probeCompanion, resolveJellyfinUrl } from './companion'
+import type { DiscoverItem } from './companion'
+import { CompanionError, CompanionExtras, LocalExtras, becauseFromWire, failureText, probeCompanion, requestBody, resolveJellyfinUrl } from './companion'
+
+describe('becauseFromWire', () => {
+  const wireItem = { kind: 'series', title: 'A', year: 2024, overview: null, posterUrl: null, tmdbId: 5, tvdbId: null, state: 'none' }
+
+  it('reads rows with their seed, kind, reason and items', () => {
+    const rows = becauseFromWire({ rows: [
+      { seed: 'Ember Court', seedKind: 'series', reason: 'watched', items: [Object.assign({ anime: true }, wireItem)] },
+      { seed: 'Northbound', seedKind: 'movie', reason: 'favorite', items: [] },
+    ] })
+    expect(rows.length).toBe(2)
+    expect(rows[0].seed).toBe('Ember Court')
+    expect(rows[0].seedKind).toBe('series')
+    expect(rows[0].reason).toBe('watched')
+    expect(rows[0].items[0].anime).toBe(true)
+    expect(rows[0].items[0].progress).toBe(null)
+    expect(rows[1].seedKind).toBe('movie')
+    expect(rows[1].reason).toBe('favorite')
+  })
+
+  it('defaults unknown values and drops malformed rows', () => {
+    const rows = becauseFromWire({ rows: [
+      { seed: 'X', seedKind: 'weird', reason: 'weird', items: [wireItem] },
+      { seed: 3, items: [] },
+      { seed: 'No items' },
+      null,
+    ] })
+    expect(rows.length).toBe(1)
+    expect(rows[0].seedKind).toBe('series')
+    expect(rows[0].reason).toBe('watched')
+    expect(rows[0].items[0].anime).toBe(false)
+  })
+
+  it('is empty for a missing or odd body', () => {
+    expect(becauseFromWire(null)).toEqual([])
+    expect(becauseFromWire({})).toEqual([])
+    expect(becauseFromWire({ rows: 'x' })).toEqual([])
+  })
+})
 
 describe('resolveJellyfinUrl', () => {
   it('keeps a full address as it is, minus trailing slashes', () => {
@@ -195,6 +234,26 @@ describe('CompanionExtras', () => {
     await expect(l.discoverDetail()).rejects.toThrow(/Terminal server/)
     await expect(l.discoverRecaps()).rejects.toThrow(/Terminal server/)
     await expect(l.cancelRequest()).rejects.toThrow(/Terminal server/)
+  })
+})
+
+describe('requestBody', () => {
+  const series = { kind: 'series', title: 'S', tmdbId: 5, tvdbId: 9 } as DiscoverItem
+  const movie = { kind: 'movie', title: 'M', tmdbId: 7, tvdbId: null } as DiscoverItem
+
+  it('sends no season fields without a choice', () => {
+    expect(requestBody(series)).toEqual({ kind: 'series', tmdbId: 5, tvdbId: 9 })
+  })
+
+  it('sends the monitor of each choice', () => {
+    for (const m of ['all', 'first', 'latest'] as const) {
+      expect(requestBody(series, { monitor: m })).toEqual({ kind: 'series', tmdbId: 5, tvdbId: 9, monitor: m })
+    }
+    expect(requestBody(series, { monitor: 'pick', seasons: [1, 3] })).toEqual({ kind: 'series', tmdbId: 5, tvdbId: 9, monitor: 'pick', seasons: [1, 3] })
+  })
+
+  it('ignores the choice for a movie', () => {
+    expect(requestBody(movie, { monitor: 'latest' })).toEqual({ kind: 'movie', tmdbId: 7 })
   })
 })
 

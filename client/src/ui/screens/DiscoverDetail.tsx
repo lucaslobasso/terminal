@@ -3,12 +3,14 @@
 // library's Detail page and sharing its styles.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { DiscoverDetail, DiscoverItem, DiscoverState, Progress } from '../../api/companion'
+import type { DiscoverDetail, DiscoverItem, DiscoverState, Progress, SeasonChoice, SeriesMonitor } from '../../api/companion'
 import { ScreenFrame, useApp } from '../app'
 import { Button, Row, errorText, initial, runtime } from '../components'
 import { shown, useAdd } from '../discover'
 import { bytesText, discoverKey, etaText, progressMessage } from '../discover-state'
+import { useDismissed } from '../dismissed'
 import { ensureFocus } from '../focus'
+import { SeasonSheet } from '../season-picker'
 import { providerLabel } from '../providers'
 
 const POLL_MS = 5000
@@ -52,7 +54,7 @@ function ProgressPanel(props: { progress: Progress }) {
   )
 }
 
-export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
+export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pickSeasons?: boolean }) {
   const { api, extras, features, nav, toast } = useApp()
   const [detail, setDetail] = useState<DiscoverDetail | null>(null)
   const [failed, setFailed] = useState('')
@@ -61,6 +63,9 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
   const armTimer = useRef(0)
   const bgRef = useRef<HTMLDivElement>(null)
   const [dim, setDim] = useState(false)
+  const [picker, setPicker] = useState(false)
+  const [monitor, setMonitor] = useState<SeriesMonitor>('all')
+  const autoPick = useRef(!!props.pickSeasons)
 
   const base: DiscoverItem = detail || props.item
   const live = detail && detail.state === 'downloading' ? [detail] : []
@@ -68,6 +73,9 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
   const state: DiscoverState = detail && detail.state === 'available' ? 'available' : add.stateOf(base)
   const progress = add.progressOf(base)
   const isSeries = base.kind === 'series'
+  const dismissed = useDismissed()
+  const canDismiss = features.trending && features.isAdmin && base.tmdbId != null && state !== 'available'
+  const isHidden = canDismiss && dismissed.hidden(base)
 
   const load = () => extras.discoverDetail(props.item).then(
     (d) => { setDetail(d); setFailed('') },
@@ -85,7 +93,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
 
   useEffect(() => {
     if (props.active) ensureFocus()
-  }, [!!detail, state])
+  }, [!!detail, state, isHidden])
 
   // Progress moves on the server; ask again every 5 s while this page is in view.
   useEffect(() => {
@@ -172,12 +180,24 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
     add.cancel(shown(base, state, progress), () => { load() })
   }
 
+  const openPicker = () => {
+    extras.settings().then((s) => setMonitor(s.seriesMonitor), () => undefined).then(() => setPicker(true))
+  }
+  const addWith = (choice: SeasonChoice) => add.add(base, () => { load() }, choice)
+
+  // Opened from "Choose seasons…": the sheet comes up once the seasons are known.
+  useEffect(() => {
+    if (!detail || !autoPick.current) return
+    autoPick.current = false
+    if (state === 'none' && isSeries) openPicker()
+  }, [!!detail])
+
   const backButton = <Button class="btn-icon detail-back" icon="chevron-left" label="Back" onClick={nav.back} />
 
   // ---- action row ----
   const buttons = []
   if (state === 'none') {
-    buttons.push(<Button key="add" primary first icon="plus" onClick={() => add.add(base, () => { load() })}>Add</Button>)
+    buttons.push(<Button key="add" primary first icon="plus" onClick={() => (isSeries ? openPicker() : add.add(base, () => { load() }))}>Add</Button>)
   } else if (state === 'downloading') {
     buttons.push(
       <Button key="cancel" first class={armed ? 'btn-danger' : ''} icon="close" onClick={cancelDownload}>
@@ -192,6 +212,21 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
   }
   if (isSeries && features.recaps) {
     buttons.push(<Button key="recaps" icon="history" onClick={openRecaps} disabled={busy === 'recaps'}>Recaps</Button>)
+  }
+
+  if (isHidden) {
+    buttons.push(
+      <Button key="restore" class="btn-ghost" icon="undo" onClick={() => {
+        if (base.tmdbId != null) dismissed.restore(base.kind, base.tmdbId).then((ok) => { if (ok) toast('Restored ' + base.title) })
+      }}>Hidden · Restore</Button>,
+    )
+  } else if (canDismiss) {
+    const hide = (reason: 'watched' | 'not_interested') => () => {
+      dismissed.dismiss(base, reason)
+      nav.back()
+    }
+    buttons.push(<Button key="watched" class="btn-ghost" icon="check-circle" onClick={hide('watched')}>Watched</Button>)
+    buttons.push(<Button key="not-interested" class="btn-ghost" icon="eye-off" onClick={hide('not_interested')}>Not interested</Button>)
   }
 
   // ---- facts ----
@@ -223,6 +258,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
   const providers = (detail && detail.providers) || []
   return (
     <ScreenFrame active={props.active} class="ui detail" bleed>
+      {picker ? <SeasonSheet item={base} seasons={detail ? detail.seasons : []} initial={monitor} onChoose={addWith} onClose={() => setPicker(false)} /> : null}
       {backdrop}
       <div class="page" data-vscroll="">
         <div class="detail-head">

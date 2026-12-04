@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  badgeLabel, bytesText, discoverKey, etaText, matchesDiscover, openTarget, pickByIds, progressMessage, progressShort, shownState,
+  badgeLabel, bytesText, choiceLabel, defaultChoice, togglePicked, discoverKey, etaText, matchesDiscover, openTarget, pickByIds, progressMessage, progressShort, shownState,
 } from './discover-state'
 import type { DiscoverItem, Progress } from '../api/companion'
 import type { MediaItem } from '../api/types'
@@ -76,5 +76,26 @@ describe('discover state', () => {
     expect(discoverKey(item({ tmdbId: 5 }))).toBe('movie:t5')
     expect(discoverKey(item({ kind: 'series', tvdbId: 7 }))).toBe('series:v7')
     expect(discoverKey(item({ title: 'X' }))).toBe('movie:X')
+  })
+})
+
+describe('season choice helpers', () => {
+  it('labels each choice', () => {
+    expect(choiceLabel({ monitor: 'all' })).toBe('All seasons')
+    expect(choiceLabel({ monitor: 'first' })).toBe('First season')
+    expect(choiceLabel({ monitor: 'latest' })).toBe('Latest season')
+    expect(choiceLabel({ monitor: 'pick', seasons: [3, 1] })).toBe('Seasons 1, 3')
+    expect(choiceLabel({ monitor: 'pick', seasons: [2] })).toBe('Season 2')
+  })
+
+  it('takes the default from the settings', () => {
+    expect(defaultChoice({ seriesMonitor: 'latest' })).toEqual({ monitor: 'latest' })
+  })
+
+  it('toggles a season, sorted and unique', () => {
+    expect(togglePicked([], 2)).toEqual([2])
+    expect(togglePicked([3, 1], 2)).toEqual([1, 2, 3])
+    expect(togglePicked([1, 2, 3], 2)).toEqual([1, 3])
+    expect(togglePicked([1, 1, 2], 3)).toEqual([1, 2, 3])
   })
 })

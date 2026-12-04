@@ -30,6 +30,7 @@ public sealed class Store
         Exec(c, "CREATE TABLE IF NOT EXISTS library_prefs(user_id TEXT NOT NULL, library_id TEXT NOT NULL, audio TEXT NOT NULL, subtitles TEXT NOT NULL, PRIMARY KEY(user_id, library_id))");
         Exec(c, "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS hidden(user_id TEXT NOT NULL, item_id TEXT NOT NULL, hidden_at INTEGER NOT NULL, PRIMARY KEY(user_id, item_id))");
+        Exec(c, "CREATE TABLE IF NOT EXISTS discover_dismissed(user_id TEXT NOT NULL, kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, reason TEXT NOT NULL, title TEXT NOT NULL, year INTEGER, poster_url TEXT, anime INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(user_id, kind, tmdb_id))");
         Exec(c, "CREATE TABLE IF NOT EXISTS keep(item_id TEXT PRIMARY KEY, kept_by TEXT NOT NULL, kept_at INTEGER NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS removal_log(id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, removed_at INTEGER NOT NULL, reason TEXT NOT NULL, removed_by TEXT NOT NULL)");
     }
@@ -173,6 +174,7 @@ public sealed class Store
                 "autoRemoveDays" when int.TryParse(v, out var d) && d is >= 1 and <= 365 => s with { AutoRemoveDays = d },
                 "ownerUserId" => s with { OwnerUserId = v.Length == 0 ? null : v },
                 "trailerQuality" when v is "2160" or "1080" or "720" or "low" => s with { TrailerQuality = v },
+                "seriesMonitor" when v is "all" or "first" or "latest" => s with { SeriesMonitor = v },
                 "movieProfileId" => s with { MovieProfileId = PositiveInt(v) },
                 "seriesProfileId" => s with { SeriesProfileId = PositiveInt(v) },
                 "movieRootFolder" => s with { MovieRootFolder = v.Length == 0 ? null : v },
@@ -196,6 +198,7 @@ public sealed class Store
                      ("autoRemoveDays", s.AutoRemoveDays.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                      ("ownerUserId", s.OwnerUserId ?? ""),
                      ("trailerQuality", s.TrailerQuality),
+                     ("seriesMonitor", s.SeriesMonitor),
                      ("movieProfileId", s.MovieProfileId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""),
                      ("seriesProfileId", s.SeriesProfileId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""),
                      ("movieRootFolder", s.MovieRootFolder ?? ""),
@@ -245,6 +248,67 @@ public sealed class Store
         cmd.Parameters.AddWithValue("$u", userId);
         cmd.Parameters.AddWithValue("$i", itemId);
         cmd.ExecuteNonQuery();
+    }
+
+    // ---- Dismissed discover titles: "Watched" / "Not interested" (per user) ----
+
+    /// <summary>Upsert: a second dismissal of the same title updates reason, title, poster and time.</summary>
+    public void AddDismissed(string userId, DismissedEntry e)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO discover_dismissed(user_id, kind, tmdb_id, reason, title, year, poster_url, anime, at) VALUES($u, $k, $t, $r, $ti, $y, $p, $a, $at) " +
+            "ON CONFLICT(user_id, kind, tmdb_id) DO UPDATE SET reason=$r, title=$ti, year=$y, poster_url=$p, anime=$a, at=$at";
+        cmd.Parameters.AddWithValue("$u", userId);
+        cmd.Parameters.AddWithValue("$k", e.Kind);
+        cmd.Parameters.AddWithValue("$t", e.TmdbId);
+        cmd.Parameters.AddWithValue("$r", e.Reason);
+        cmd.Parameters.AddWithValue("$ti", e.Title);
+        cmd.Parameters.AddWithValue("$y", (object?)e.Year ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$p", (object?)e.PosterUrl ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$a", e.Anime ? 1 : 0);
+        cmd.Parameters.AddWithValue("$at", DateTimeOffset.TryParse(e.At, out var at) ? at.ToUnixTimeSeconds() : DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        cmd.ExecuteNonQuery();
+    }
+
+    public void RemoveDismissed(string userId, string kind, int tmdbId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM discover_dismissed WHERE user_id = $u AND kind = $k AND tmdb_id = $t";
+        cmd.Parameters.AddWithValue("$u", userId);
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$t", tmdbId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>The user's dismissals, newest first.</summary>
+    public List<DismissedEntry> GetDismissed(string userId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT kind, tmdb_id, reason, title, year, poster_url, anime, at FROM discover_dismissed WHERE user_id = $u ORDER BY at DESC, rowid DESC";
+        cmd.Parameters.AddWithValue("$u", userId);
+        using var r = cmd.ExecuteReader();
+        var list = new List<DismissedEntry>();
+        while (r.Read())
+            list.Add(new DismissedEntry(r.GetString(0), r.GetInt32(1), r.GetString(2), r.GetString(3),
+                r.IsDBNull(4) ? null : r.GetInt32(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetInt32(6) != 0,
+                Iso.Format(DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(7)))));
+        return list;
+    }
+
+    /// <summary>Just the (kind, tmdbId) pairs the user dismissed.</summary>
+    public HashSet<(string Kind, int TmdbId)> DismissedKeys(string userId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT kind, tmdb_id FROM discover_dismissed WHERE user_id = $u";
+        cmd.Parameters.AddWithValue("$u", userId);
+        using var r = cmd.ExecuteReader();
+        var set = new HashSet<(string, int)>();
+        while (r.Read()) set.Add((r.GetString(0), r.GetInt32(1)));
+        return set;
     }
 
     // ---- Keep (exempt from auto-remove; global) ----

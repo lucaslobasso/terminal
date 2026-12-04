@@ -33,6 +33,7 @@ public sealed partial class RequestService
     {
         _http = http;
         _tmdbKey = opts.TmdbApiKey;
+        _jf = new JellyfinApi(http, opts);
         if (opts.CanYouTube) _yt = yt;
         if (opts.Radarr is { } r) _radarr = new ArrApi(http.Api, r, "Radarr");
         if (opts.Sonarr is { } s) _sonarr = new ArrApi(http.Api, s, "Sonarr");
@@ -76,6 +77,13 @@ public sealed partial class RequestService
     // ---- Trending (TMDB) ----
 
     /// <summary>Kind movie or series (this week's TMDB trending), or anime (popular Japanese animated series, as series items).</summary>
+    /// <summary>Called after a user's dismissals change. The recommendation unit clears its per-user seed cache here.</summary>
+    public void InvalidateUser(string userId)
+    {
+        // Trending is global and filtered per request; the recommendation seeds are per user.
+        InvalidateRecommendations(userId);
+    }
+
     public async Task<List<DiscoverItem>> TrendingAsync(string kind, CancellationToken ct)
     {
         var trending = await TmdbTrendingAsync(kind, ct);
@@ -176,8 +184,8 @@ public sealed partial class RequestService
     // ---- Add ----
 
     /// <summary>Adds a movie (by TMDB id) or a series (by TVDB id, or TMDB id resolved through TMDB). Arguments are validated by the caller.</summary>
-    public Task<RequestOutcome> AddAsync(string kind, int? tmdbId, int? tvdbId, TerminalSettings settings, CancellationToken ct) =>
-        kind == "movie" ? AddMovieAsync(tmdbId!.Value, settings, ct) : AddSeriesAsync(tmdbId, tvdbId, settings, ct);
+    public Task<RequestOutcome> AddAsync(string kind, int? tmdbId, int? tvdbId, string? monitor, IReadOnlyList<int>? picked, TerminalSettings settings, CancellationToken ct) =>
+        kind == "movie" ? AddMovieAsync(tmdbId!.Value, settings, ct) : AddSeriesAsync(tmdbId, tvdbId, monitor ?? settings.SeriesMonitor, picked, settings, ct);
 
     private async Task<RequestOutcome> AddMovieAsync(int tmdbId, TerminalSettings settings, CancellationToken ct)
     {
@@ -200,7 +208,7 @@ public sealed partial class RequestService
         return new RequestOutcome(200, new RequestResponse(title, "downloading", $"Added {title} — searching now"), "");
     }
 
-    private async Task<RequestOutcome> AddSeriesAsync(int? tmdbId, int? tvdbId, TerminalSettings settings, CancellationToken ct)
+    private async Task<RequestOutcome> AddSeriesAsync(int? tmdbId, int? tvdbId, string monitor, IReadOnlyList<int>? picked, TerminalSettings settings, CancellationToken ct)
     {
         var sonarr = _sonarr!;
         if (tvdbId is null)
@@ -219,12 +227,19 @@ public sealed partial class RequestService
         if (DiscoverMap.InLibrary(lookup) || (await sonarr.GetAsync($"/api/v3/series?tvdbId={tvdb}", UpstreamJson.Default.ListArrMedia, ct)).Any(s => s.TvdbId == tvdb))
             return RequestOutcome.Fail(409, $"{title} is already in Sonarr");
 
+        if (monitor == "pick")
+        {
+            var have = DetailMap.LookupSeasonNumbers(lookup);
+            if (picked?.FirstOrDefault(n => !have.Contains(n)) is > 0 and var absent)
+                return RequestOutcome.Fail(422, $"Season {absent} doesn't exist");
+        }
+
         var (profiles, roots) = await ChoicesAsync(sonarr, ct);
         var profile = DiscoverMap.ResolveProfile(settings.SeriesProfileId, profiles);
         var root = DiscoverMap.ResolveRoot(settings.SeriesRootFolder, roots);
         if (profile is null || root is null) return RequestOutcome.Fail(409, PickDefaults);
 
-        var added = await sonarr.PostAsync("/api/v3/series", (JsonNode)DiscoverMap.SeriesBody(lookup, profile.Value, root),
+        var added = await sonarr.PostAsync("/api/v3/series", (JsonNode)DiscoverMap.SeriesBody(lookup, profile.Value, root, monitor, picked),
             UpstreamJson.Default.JsonNode, UpstreamJson.Default.JsonNode, ct);
         InvalidateLibrary("series");
         title = DiscoverMap.Str(added?["title"]) ?? title;

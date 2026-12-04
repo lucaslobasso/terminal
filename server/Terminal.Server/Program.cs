@@ -260,7 +260,7 @@ authed.MapGet("/discover/search", async (HttpContext http, RequestService reques
     }
 });
 
-authed.MapGet("/discover/trending", async (HttpContext http, RequestService requests, string? kind) =>
+authed.MapGet("/discover/trending", async (HttpContext http, RequestService requests, Store store, string? kind) =>
 {
     if (!User(http).IsAdmin) return Forbidden();
     if (kind is not ("movie" or "series" or "anime")) return Bad("kind must be movie, series or anime");
@@ -268,7 +268,55 @@ authed.MapGet("/discover/trending", async (HttpContext http, RequestService requ
     if (kind == "movie" ? !requests.HasRadarr : !requests.HasSonarr) return Error(501, $"{(kind == "movie" ? "Radarr" : "Sonarr")} is not configured");
     try
     {
-        return Results.Json(new DiscoverResponse(await requests.TrendingAsync(kind, http.RequestAborted)), TerminalJson.Default.DiscoverResponse);
+        var items = DiscoverMap.WithoutDismissed(await requests.TrendingAsync(kind, http.RequestAborted), store.DismissedKeys(UserId(http)));
+        return Results.Json(new DiscoverResponse(items), TerminalJson.Default.DiscoverResponse);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+// ---- Dismissed discover titles (per user, any signed-in user) ----
+
+authed.MapGet("/discover/dismissed", (HttpContext http, Store store) =>
+    Results.Json(store.GetDismissed(UserId(http)), TerminalJson.Default.ListDismissedEntry));
+
+authed.MapPut("/discover/dismissed", (HttpContext http, Store store, RequestService requests, DismissBody body) =>
+{
+    if (body.Kind is not ("movie" or "series")) return Bad("kind must be movie or series");
+    if (body.TmdbId is not (>= 1 and <= 100000000)) return Bad("tmdbId must be 1 to 100000000");
+    if (body.Reason is not ("watched" or "not_interested")) return Bad("reason must be watched or not_interested");
+    var title = body.Title?.Trim();
+    if (string.IsNullOrEmpty(title) || title.Length > 300 || title.Any(char.IsControl)) return Bad("title must be 1 to 300 characters");
+    if (body.Year is { } y && (y < 1800 || y > 2200)) return Bad("year must be 1800 to 2200");
+    var poster = body.PosterUrl is { Length: <= 500 } p ? DiscoverMap.Https(p) : null;
+    var uid = UserId(http);
+    store.AddDismissed(uid, new DismissedEntry(body.Kind, body.TmdbId.Value, body.Reason, title, body.Year, poster, body.Anime ?? false,
+        DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")));
+    requests.InvalidateUser(uid);
+    return Results.NoContent();
+});
+
+authed.MapDelete("/discover/dismissed/{kind}/{tmdbId}", (HttpContext http, Store store, RequestService requests, string kind, int tmdbId) =>
+{
+    if (kind is not ("movie" or "series")) return Bad("kind must be movie or series");
+    if (tmdbId is < 1 or > 100000000) return Bad("tmdbId must be 1 to 100000000");
+    var uid = UserId(http);
+    store.RemoveDismissed(uid, kind, tmdbId);
+    requests.InvalidateUser(uid);
+    return Results.NoContent();
+});
+
+// "Because you watched" rows from the caller's own Jellyfin history (RequestService.Recommend.cs).
+authed.MapGet("/discover/because", async (HttpContext http, Store store, RequestService requests) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (!opts.CanTrending) return Error(501, "Recommendations need TMDB_API_KEY and Radarr or Sonarr");
+    try
+    {
+        var rows = await requests.BecauseAsync(UserId(http), Token(http), store.GetDismissed(UserId(http)), http.RequestAborted);
+        return Results.Json(new RecommendResponse(rows), TerminalJson.Default.RecommendResponse);
     }
     catch (UpstreamException e)
     {
@@ -293,10 +341,12 @@ authed.MapPost("/request", async (HttpContext http, Store store, RequestService 
 {
     if (!User(http).IsAdmin) return Forbidden();
     if (CheckTitle(body.Kind, body.TmdbId, body.TvdbId) is { } why) return Bad(why);
+    var (seasonError, mode, picked) = RequestParse.Seasons(body.Kind, body.Monitor, body.Seasons);
+    if (seasonError is not null) return Bad(seasonError);
     if (ArrMissing(requests, body.Kind!) is { } missing) return missing;
     try
     {
-        var outcome = await requests.AddAsync(body.Kind!, body.TmdbId, body.TvdbId, store.GetSettings(), http.RequestAborted);
+        var outcome = await requests.AddAsync(body.Kind!, body.TmdbId, body.TvdbId, mode, picked, store.GetSettings(), http.RequestAborted);
         return outcome.Added is { } added ? Results.Json(added, TerminalJson.Default.RequestResponse) : Error(outcome.Status, outcome.Message);
     }
     catch (UpstreamException e)

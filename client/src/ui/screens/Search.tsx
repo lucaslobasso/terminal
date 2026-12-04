@@ -13,6 +13,8 @@ import { ScreenFrame, useApp } from '../app'
 import { Button, CardContent, TextField, VirtualGrid } from '../components'
 import { DiscoverRow, shown, useAdd, useOpenDiscover } from '../discover'
 import { matchesDiscover } from '../discover-state'
+import { useDismissed } from '../dismissed'
+import { BecauseRows, useBecause } from '../recommend'
 
 const DEBOUNCE_MS = 400
 const MIN_CHARS = 2
@@ -41,6 +43,8 @@ export function Search(props: { active: boolean }) {
   const queryId = useRef(0)
   const add = useAdd(query, downloads)
   const openDiscover = useOpenDiscover()
+  const because = useBecause()
+  const dismissed = useDismissed()
 
   const setFilter = (f: KindFilter) => {
     setFilterState(f)
@@ -150,9 +154,11 @@ export function Search(props: { active: boolean }) {
   const select = (item: DiscoverItem) => openDiscover(shown(item, add.stateOf(item), add.progressOf(item)))
   const menu = (item: DiscoverItem) => openDiscoverMenu({
     item, state: add.stateOf(item), onAdd: () => add.add(item), onCancel: () => add.cancel(item), onOpen: () => select(item),
+    onChoose: () => openDiscover(shown(item, add.stateOf(item), add.progressOf(item)), true),
+    onDismiss: canTrend ? (reason) => { dismissed.dismiss(item, reason) } : undefined,
   })
-  const row = (title: string, items: DiscoverItem[]) => (
-    <DiscoverRow title={title} items={items} stateOf={add.stateOf} progressOf={add.progressOf} onSelect={select} onMenu={menu} />
+  const row = (title: string, items: DiscoverItem[], showDismissed?: boolean) => (
+    <DiscoverRow title={title} items={items} stateOf={add.stateOf} progressOf={add.progressOf} onSelect={select} onMenu={menu} showDismissed={showDismissed} />
   )
   const wanted = (list: DiscoverItem[], onlyKind?: 'movie' | 'series') =>
     list.filter((d) => passesFilter(filter, d.kind, d.anime) && (!onlyKind || d.kind === onlyKind))
@@ -162,11 +168,17 @@ export function Search(props: { active: boolean }) {
     // Only what is not already in the library results above.
     const shownLibrary = filterLibrary(library, filter)
     const toAdd = wanted(found).filter((d) => !shownLibrary.some((m) => matchesDiscover(m, d)))
-    footer = canRequest ? row('Add to library', toAdd) : null
+    footer = canRequest ? row('Add to library', toAdd, true) : null
   } else if (canTrend || canDownloads) {
     footer = (
       <div>
-        {row('Downloading', wanted(downloads))}
+        {row('Downloading', wanted(downloads), true)}
+        {canTrend ? (
+          <BecauseRows
+            rows={because} pick={(l) => wanted(l)} min={4}
+            stateOf={add.stateOf} progressOf={add.progressOf} onSelect={select} onMenu={menu}
+          />
+        ) : null}
         {canTrend && filter === 'anime' ? row('Popular anime', trending.anime) : null}
         {canTrend && (filter === 'all' || filter === 'movies') ? row('Trending movies', filter === 'all' ? trending.movies : wanted(trending.movies)) : null}
         {canTrend && (filter === 'all' || filter === 'shows') ? row('Trending shows', filter === 'all' ? trending.shows : wanted(trending.shows)) : null}

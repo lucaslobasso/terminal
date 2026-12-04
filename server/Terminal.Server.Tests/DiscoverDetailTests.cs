@@ -294,6 +294,30 @@ public class DetailMapTests
     }
 
     [Fact]
+    public void Seasons_merge_sonarr_numbers_with_tmdb_details()
+    {
+        var tmdb = DetailMap.TmdbSeasons(JsonNode.Parse("""
+            [{"season_number":0,"episode_count":3,"name":"Specials"},{"season_number":1,"episode_count":28,"name":"Season 1"},
+             {"season_number":3,"episode_count":0,"name":"Season 3"}]
+            """));
+        Assert.Equal([1, 3], tmdb.Select(s => s.Number));
+        var merged = DetailMap.Seasons([3, 0, 2, 1, 1], tmdb);
+        Assert.Equal([new SeasonInfo(1, 28, "Season 1"), new SeasonInfo(2, null, null), new SeasonInfo(3, null, "Season 3")], merged);
+        Assert.Equal([new SeasonInfo(1, null, null)], DetailMap.Seasons([0, 1], null));
+        Assert.Empty(DetailMap.Seasons([0], tmdb));
+        Assert.Equal([2, 5], DetailMap.LookupSeasonNumbers(JsonNode.Parse("""{"seasons":[{"seasonNumber":5},{"seasonNumber":0},{"seasonNumber":2}]}""")!.AsObject()));
+
+        var item = new DiscoverItem("series", "Frieren", 2023, null, null, 1, 2, "none");
+        var d = DetailMap.Compose(item, DetailParts.Empty, DetailParts.Empty with { TmdbSeasons = tmdb }, null, [0, 1, 2]);
+        Assert.Equal([1, 2], d.Seasons!.Select(s => s.Number));
+        Assert.Equal(28, d.Seasons![0].Episodes);
+        var movie = DetailMap.Compose(new DiscoverItem("movie", "Dune", 2021, null, null, 1, null, "none"), DetailParts.Empty, null, null);
+        Assert.Empty(movie.Seasons!);
+        var fromTmdb = DetailMap.FromTmdb(JsonNode.Parse("""{"seasons":[{"season_number":1,"episode_count":8,"name":"S1"}]}""")!.AsObject(), "series");
+        Assert.Equal(new SeasonInfo(1, 8, "S1"), Assert.Single(fromTmdb.TmdbSeasons!));
+    }
+
+    [Fact]
     public void Yt_trailer_pick_and_query()
     {
         Assert.Equal(new TrailerRef("Dune Trailer", "n9xhJrPXop4"),
