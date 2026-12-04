@@ -13,7 +13,7 @@ import { pickByIds } from './provider-match'
 import {
   DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
-  type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry,
+  type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry, type SeasonChoice,
 } from './companion'
 import type { TrailerQuality } from './youtube'
 import type { ItemMarks, SkipData } from '../player/skip'
@@ -617,12 +617,12 @@ export class MockExtras implements Extras {
   async trending(kind: 'movie' | 'series' | 'anime'): Promise<DiscoverItem[]> {
     return delay(this.discover.filter((d) => (kind === 'anime' ? d.anime : d.kind === kind)).map((d) => this.view(d)), 200)
   }
-  async request(item: DiscoverItem): Promise<RequestResult> {
+  async request(item: DiscoverItem, choice?: SeasonChoice): Promise<RequestResult> {
     const d = this.find(item)
     if (d.state !== 'none') throw new CompanionError(409, d.title + ' is already added')
     d.state = 'downloading'
     d.progress = Object.assign(startProgress(d.title, d.kind), { status: 'searching', percent: null, etaSeconds: null, leftBytes: null, message: 'Searching for a release' } as Partial<Progress>)
-    return delay({ title: d.title, state: 'downloading', message: 'Added ' + d.title + ' and searching for a release' } as RequestResult, 500)
+    return delay({ title: d.title, state: 'downloading', message: 'Added ' + d.title + (choice && d.kind === 'series' ? ' (' + (choice.monitor === 'pick' ? 'Seasons ' + choice.seasons.join(', ') : choice.monitor === 'all' ? 'All seasons' : choice.monitor === 'first' ? 'First season' : 'Latest season') + ')' : '') + ' and searching for a release' } as RequestResult, 500)
   }
   // Filled in by the recommendation work: rows and an in-memory dismissed list.
   async because(): Promise<RecommendRow[]> {

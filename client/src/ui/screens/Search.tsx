@@ -150,6 +150,7 @@ export function Search(props: { active: boolean }) {
   const select = (item: DiscoverItem) => openDiscover(shown(item, add.stateOf(item), add.progressOf(item)))
   const menu = (item: DiscoverItem) => openDiscoverMenu({
     item, state: add.stateOf(item), onAdd: () => add.add(item), onCancel: () => add.cancel(item), onOpen: () => select(item),
+    onChoose: () => openDiscover(shown(item, add.stateOf(item), add.progressOf(item)), true),
   })
   const row = (title: string, items: DiscoverItem[]) => (
     <DiscoverRow title={title} items={items} stateOf={add.stateOf} progressOf={add.progressOf} onSelect={select} onMenu={menu} />

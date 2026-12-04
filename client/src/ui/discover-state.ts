@@ -1,7 +1,7 @@
 // Pure rules for the "Add to library" cards and the discover detail page: badge text, progress
 // wording, sizes, and matching a TMDB/TVDB title against library items by their provider ids.
 
-import type { DiscoverItem, DiscoverState, Progress } from '../api/companion'
+import type { DiscoverItem, DiscoverState, ExtrasSettings, Progress, SeasonChoice, SeriesMonitor } from '../api/companion'
 import { matchesIds, pickByIds } from '../api/provider-match'
 import type { MediaItem } from '../api/types'
 
@@ -79,4 +79,25 @@ export function openTarget(state: DiscoverState): 'library' | 'discover' {
 /** The state shown while a request is out: optimistic downloading, reverted on failure. */
 export function shownState(base: DiscoverState, override: DiscoverState | undefined): DiscoverState {
   return override !== undefined ? override : base
+}
+
+/** The one-press choice the server applies: the saved default. */
+export function defaultChoice(settings: Pick<ExtrasSettings, 'seriesMonitor'>): SeasonChoice {
+  return { monitor: settings.seriesMonitor }
+}
+
+const MONITOR_LABEL: { [k in SeriesMonitor]: string } = { all: 'All seasons', first: 'First season', latest: 'Latest season' }
+
+/** "All seasons", "First season", "Latest season", "Seasons 1, 3". */
+export function choiceLabel(choice: SeasonChoice): string {
+  if (choice.monitor !== 'pick') return MONITOR_LABEL[choice.monitor]
+  const list = choice.seasons.slice().sort((a, b) => a - b)
+  return (list.length === 1 ? 'Season ' : 'Seasons ') + list.join(', ')
+}
+
+/** Adds or removes season `n`; the result is sorted and without duplicates. */
+export function togglePicked(list: number[], n: number): number[] {
+  const has = list.indexOf(n) >= 0
+  const next = has ? list.filter((x) => x !== n) : list.concat([n])
+  return next.filter((x, i) => next.indexOf(x) === i).sort((a, b) => a - b)
 }
