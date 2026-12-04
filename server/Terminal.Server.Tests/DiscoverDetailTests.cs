@@ -418,7 +418,14 @@ public class DiscoverDetailApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, (await _app.As("tok-alice").GetAsync("/api/discover/downloads")).StatusCode);
     }
 
-    private void DuneInTmdb() => Up.Get(Tmdb + "/movie/438631?append_to_response=credits,videos&api_key=" + V3Key, """
+    private void DuneInTmdb()
+    {
+        Up.Get(Tmdb + "/movie/438631/watch/providers?api_key=" + V3Key,
+            """{"results":{"AR":{"flatrate":[{"provider_name":"HBO Max","logo_path":"/h.png","display_priority":35}],"buy":[{"provider_name":"Apple TV Store"}]}}}""");
+        DuneDetails();
+    }
+
+    private void DuneDetails() => Up.Get(Tmdb + "/movie/438631?append_to_response=credits,videos&api_key=" + V3Key, """
         {"id":438631,"title":"Dune","overview":"TMDB overview","backdrop_path":"/back.jpg","vote_average":7.8,"runtime":155,"genres":[{"id":878,"name":"Science Fiction"}],
          "credits":{"cast":[{"name":"Timothée Chalamet","character":"Paul Atreides","order":0,"profile_path":"/tc.jpg"}]},
          "videos":{"results":[{"key":"n9xhJrPXop4","site":"YouTube","type":"Trailer","official":true,"name":"Official Trailer"}]}}
@@ -446,6 +453,8 @@ public class DiscoverDetailApiTests : IDisposable
         Assert.Equal("https://image.tmdb.org/t/p/w342/p.jpg", d.GetProperty("posterUrl").GetString());
         Assert.Equal("https://image.tmdb.org/t/p/w1280/back.jpg", d.GetProperty("backdropUrl").GetString());
         Assert.Equal("Science Fiction", d.GetProperty("genres")[0].GetString());
+        var provider = Assert.Single(d.GetProperty("providers").EnumerateArray()); // rent/buy ignored
+        Assert.Equal("HBO Max", provider.GetProperty("name").GetString());
         Assert.Equal(155, d.GetProperty("runtimeMinutes").GetInt32());
         Assert.Equal(7.8, d.GetProperty("rating").GetDouble());
         Assert.Equal("PG-13", d.GetProperty("certification").GetString());
@@ -465,7 +474,8 @@ public class DiscoverDetailApiTests : IDisposable
 
         // TMDB and the lookup are cached; the library check runs every time.
         await Admin.GetAsync("/api/discover/detail?kind=movie&tmdbId=438631");
-        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb));
+        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/movie/438631?"));
+        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/movie/438631/watch"));
         Assert.Single(Up.CallsTo(HttpMethod.Get, Radarr + "/api/v3/movie/lookup"));
         Assert.Equal(2, Up.CallsTo(HttpMethod.Get, Radarr + "/api/v3/movie?tmdbId=438631").Count());
     }

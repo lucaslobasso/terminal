@@ -7,7 +7,10 @@ import { parseTrailerQuality, ytStreamUrl, type TrailerQuality } from './youtube
 import type { ItemMarks, Range, SeasonTemplate, SkipData } from '../player/skip'
 import type { TrackPrefs } from '../player/tracks'
 import { loadJson, saveJson } from '../store'
-import { companionAuthHeaders, companionCredentials, companionMediaUrl, notifyUnauthorized } from '../auth'
+import { companionAuthHeaders, companionCredentials, companionMediaUrl, notifyUnauthorized, transitDeviceKey } from '../auth'
+import { rlog } from '../ui/transit/src/shell/remote-log'
+
+declare const __TIZEN__: boolean
 
 export interface Capabilities {
   /** Radarr or Sonarr is configured, so items can be deleted. */
@@ -73,6 +76,13 @@ export interface SeasonInfo {
   name: string | null
 }
 
+/** A streaming service a title is on in Argentina (TMDB / JustWatch). stream = subscription. */
+export interface WatchProvider {
+  name: string
+  logoUrl: string | null
+  kind: 'stream' | 'free' | 'ads'
+}
+
 export type DiscoverState = 'available' | 'downloading' | 'none'
 
 /** A movie or show from TMDB/TVDB that may or may not be in the library yet. */
@@ -90,6 +100,8 @@ export interface DiscoverItem {
   anime: boolean
   /** What the download is doing; null unless state is 'downloading'. */
   progress: Progress | null
+  /** Where it streams in Argentina; absent when unknown (never guessed). */
+  providers?: WatchProvider[]
 }
 
 export type ProgressStatus = 'searching' | 'waiting' | 'queued' | 'downloading' | 'importing' | 'stalled' | 'failed'
@@ -338,8 +350,23 @@ function progressFromWire(p: any): Progress | null {
   }
 }
 
+export function providersFromWire(list: any): WatchProvider[] {
+  if (!Array.isArray(list)) return []
+  const out: WatchProvider[] = []
+  for (const p of list) {
+    if (!p || typeof p.name !== 'string' || !p.name) continue
+    const logo = typeof p.logoUrl === 'string' && p.logoUrl.indexOf('https://') === 0 ? p.logoUrl : null
+    out.push({ name: p.name, logoUrl: logo, kind: p.kind === 'free' || p.kind === 'ads' ? p.kind : 'stream' })
+  }
+  return out
+}
+
 function discoverFromWire(r: any): DiscoverItem {
-  return Object.assign({}, r, { anime: !!(r && r.anime), progress: progressFromWire(r && r.progress) }) as DiscoverItem
+  const item = Object.assign({}, r, { anime: !!(r && r.anime), progress: progressFromWire(r && r.progress) }) as DiscoverItem
+  const providers = providersFromWire(r && r.providers)
+  if (providers.length) item.providers = providers
+  else delete item.providers
+  return item
 }
 
 function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {
@@ -402,6 +429,24 @@ function dismissedFromWire(r: any): DismissedEntry[] {
   }) as DismissedEntry)
 }
 
+/**
+ * The text shown for a failed companion request. `served` is the server's own message, used for a 409
+ * and, with `serverText404`, a 404. A 401 on the TV without a device key means the installed app was
+ * built before the PIN gate: every change (delete, keep, hide...) fails until it is reinstalled.
+ */
+export function failureText(status: number, served: string, onTvWithoutKey: boolean): string {
+  if (served) return served
+  if (status === 401) {
+    return onTvWithoutKey
+      ? 'The Terminal server refused this TV: this app has no device key, so reinstall the .wgt built with it'
+      : 'The Terminal server refused the request: sign in again'
+  }
+  return status === 403 ? 'Only an administrator can do that'
+    : status === 404 ? 'Not found on the Terminal server'
+    : status === 501 ? 'Not set up on the Terminal server'
+    : 'Terminal server error ' + status
+}
+
 export class CompanionError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -438,10 +483,9 @@ export class CompanionExtras implements Extras {
           if (j && typeof j.error === 'string') served = j.error
         } catch (e) { /* no body */ }
       }
-      const msg = served ? served : res.status === 403 ? 'Only an administrator can do that'
-        : res.status === 404 ? 'Not found on the Terminal server'
-        : res.status === 501 ? 'Not set up on the Terminal server'
-        : 'Terminal server error ' + res.status
+      const msg = failureText(res.status, served, __TIZEN__ && !transitDeviceKey())
+      // TV diagnostics (`docker logs terminal | grep tvlog`): every refused change, with its status.
+      if (method !== 'GET') rlog('companion', method + ' ' + path.split('?')[0] + ' -> ' + res.status + ': ' + msg, 'warn')
       throw new CompanionError(res.status, msg)
     }
     return res.status === 204 ? null : res.json()
@@ -479,7 +523,9 @@ export class CompanionExtras implements Extras {
         request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin,
       }
     } catch (e) {
-      // An older server without the endpoint simply has none of these.
+      // An older server without the endpoint simply has none of these. Logged, since on the TV a 401
+      // here (no device key) silently hides Delete, Keep and the other admin actions.
+      rlog('companion', 'capabilities failed: ' + (e && (e as Error).message ? (e as Error).message : String(e)), 'warn')
       return NO_CAPABILITIES
     }
   }

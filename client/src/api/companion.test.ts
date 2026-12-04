@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DiscoverItem } from './companion'
-import { CompanionError, CompanionExtras, LocalExtras, becauseFromWire, probeCompanion, requestBody, resolveJellyfinUrl } from './companion'
+import { CompanionError, CompanionExtras, LocalExtras, becauseFromWire, failureText, probeCompanion, requestBody, resolveJellyfinUrl } from './companion'
 
 describe('becauseFromWire', () => {
   const wireItem = { kind: 'series', title: 'A', year: 2024, overview: null, posterUrl: null, tmdbId: 5, tvdbId: null, state: 'none' }
@@ -254,5 +254,57 @@ describe('requestBody', () => {
 
   it('ignores the choice for a movie', () => {
     expect(requestBody(movie, { monitor: 'latest' })).toEqual({ kind: 'movie', tmdbId: 7 })
+  })
+})
+
+describe('deleting through the companion', () => {
+  const g = globalThis as unknown as { fetch?: unknown }
+  const realFetch = g.fetch
+  afterEach(() => { g.fetch = realFetch })
+  const spy = (status: number, body: unknown) => {
+    const calls: { url: string; init: { method?: string; headers?: { [k: string]: string }; body?: unknown; credentials?: string } }[] = []
+    g.fetch = async (url: string, init: { method?: string; headers?: { [k: string]: string }; body?: unknown }) => {
+      calls.push({ url, init })
+      return { ok: status < 400, status, json: async () => body }
+    }
+    return calls
+  }
+
+  it('posts with no body, the Jellyfin token header and the scope in the query', async () => {
+    const calls = spy(200, { deleted: 3, message: 'Deleted 3 episode file(s) from X' })
+    const r = await new CompanionExtras('http://tv:7335', 'jf-token').deleteItem('abc 1', 'season')
+    expect(r).toEqual({ deleted: 3, message: 'Deleted 3 episode file(s) from X' })
+    expect(calls.length).toBe(1)
+    expect(calls[0].url).toBe('http://tv:7335/api/delete/abc%201?scope=season')
+    expect(calls[0].init.method).toBe('POST')
+    // No body and so no Content-Type: the preflight only asks for the token (and device key) headers.
+    expect(calls[0].init.body).toBeUndefined()
+    expect(calls[0].init.headers!['Content-Type']).toBeUndefined()
+    expect(calls[0].init.headers!['X-Terminal-Token']).toBe('jf-token')
+  })
+
+  it('shows why on a 404 (not in Sonarr)', async () => {
+    spy(404, { error: 'Agatha All Along is not in Sonarr, so Terminal cannot delete it.' })
+    const err = await new CompanionExtras('http://x', 't').deleteItem('a', 'series').catch((e) => e)
+    expect(err).toBeInstanceOf(CompanionError)
+    expect(err.status).toBe(404)
+    expect(err.message).toBe('Agatha All Along is not in Sonarr, so Terminal cannot delete it.')
+  })
+
+  it('says what a 401 means instead of a bare status', async () => {
+    spy(401, { error: 'Sign in to Terminal' })
+    const err = await new CompanionExtras('http://x', 't').deleteItem('a', 'item').catch((e) => e)
+    expect(err.status).toBe(401)
+    expect(err.message).toBe('The Terminal server refused the request: sign in again')
+  })
+})
+
+describe('failureText', () => {
+  it('prefers the server text, then explains the status', () => {
+    expect(failureText(404, 'Not in Radarr', false)).toBe('Not in Radarr')
+    expect(failureText(401, '', true)).toMatch(/no device key/)
+    expect(failureText(401, '', false)).toMatch(/sign in again/)
+    expect(failureText(403, '', false)).toBe('Only an administrator can do that')
+    expect(failureText(502, '', false)).toBe('Terminal server error 502')
   })
 })

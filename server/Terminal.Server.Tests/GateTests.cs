@@ -135,4 +135,45 @@ public class GateOnTests : IDisposable
         var users = await c.GetFromJsonAsync<JsonElement>("/api/auth/admin/users");
         Assert.Equal("alex", users[0].GetProperty("jellyfinUser").GetString());
     }
+
+    // The installed TV app runs from file:// (Origin "null") and deletes with a POST carrying the Jellyfin token and
+    // the device key, so the browser preflights it first.
+    [Fact]
+    public async Task Tv_delete_preflight_and_post_pass_the_gate_with_the_device_key()
+    {
+        await AddKai(_app.CreateClient());
+        var anon = _app.CreateClient();
+
+        var pre = new HttpRequestMessage(HttpMethod.Options, "/api/delete/abc?scope=series");
+        pre.Headers.Add("Origin", "null");
+        pre.Headers.Add("Access-Control-Request-Method", "POST");
+        pre.Headers.Add("Access-Control-Request-Headers", "x-terminal-token,x-transit-device");
+        var res = await anon.SendAsync(pre);
+        Assert.True(res.IsSuccessStatusCode, res.StatusCode.ToString());
+        Assert.Equal("*", res.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        Assert.Contains("POST", res.Headers.GetValues("Access-Control-Allow-Methods").Single());
+        var allowed = res.Headers.GetValues("Access-Control-Allow-Headers").Single().ToLowerInvariant();
+        Assert.Contains("x-terminal-token", allowed);
+        Assert.Contains("x-transit-device", allowed);
+
+        HttpRequestMessage Post(string? device)
+        {
+            var r = new HttpRequestMessage(HttpMethod.Post, "/api/delete/abc?scope=series");
+            r.Headers.Add("Origin", "null");
+            r.Headers.Add("X-Terminal-Token", "tok-admin");
+            if (device is not null) r.Headers.Add("X-Transit-Device", device);
+            return r;
+        }
+        // Past the gate and the admin check: this app has no Radarr/Sonarr, so the delete endpoint itself answers 501.
+        var ok = await anon.SendAsync(Post(GatedApp.DeviceKey));
+        Assert.Equal(HttpStatusCode.NotImplemented, ok.StatusCode);
+        Assert.Equal("*", ok.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        // An install without the key (built before the PIN gate) is refused by the gate.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.SendAsync(Post(null))).StatusCode);
+        // A device session of a non-admin Jellyfin user is refused by the admin check.
+        var alice = Post(GatedApp.DeviceKey);
+        alice.Headers.Remove("X-Terminal-Token");
+        alice.Headers.Add("X-Terminal-Token", "tok-alice");
+        Assert.Equal(HttpStatusCode.Forbidden, (await anon.SendAsync(alice)).StatusCode);
+    }
 }

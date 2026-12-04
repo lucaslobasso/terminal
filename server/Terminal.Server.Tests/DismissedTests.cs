@@ -170,7 +170,7 @@ public class DismissedApiTests : IDisposable
 
         Assert.Equal([5], await Ids(a1));
         Assert.Equal([438631, 5], await Ids(_app.As("tok-admin2")));
-        Assert.Single(_app.Upstream.CallsTo(HttpMethod.Get, RequestService.TmdbBase)); // global cache kept
+        Assert.Single(_app.Upstream.CallsTo(HttpMethod.Get, RequestService.TmdbBase + "/trending")); // global cache kept (provider lookups are separate calls)
 
         Assert.Equal(HttpStatusCode.NoContent, (await a1.DeleteAsync("/api/discover/dismissed/movie/438631")).StatusCode);
         Assert.Equal([438631, 5], await Ids(a1));

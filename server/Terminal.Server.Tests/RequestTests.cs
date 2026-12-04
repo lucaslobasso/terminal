@@ -398,11 +398,51 @@ public class RequestApiTests : IDisposable
         Assert.Equal(438631, items[0].GetProperty("tmdbId").GetInt32());
         Assert.Equal("downloading", items[0].GetProperty("state").GetString());
         Assert.Equal("none", items[1].GetProperty("state").GetString());
-        Assert.Null(Up.CallsTo(HttpMethod.Get, Tmdb).Single().Auth); // v3 key goes in the query
+        Assert.Null(Up.CallsTo(HttpMethod.Get, Tmdb + "/trending").Single().Auth); // v3 key goes in the query
 
         await Admin.GetAsync("/api/discover/trending?kind=movie");
-        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb));
+        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/trending"));
         Assert.Single(Up.CallsTo(HttpMethod.Get, Radarr + "/api/v3/movie"));
+    }
+
+    private const string ArProviders = """
+        {"id":438631,"results":{"AR":{"link":"x","flatrate":[{"logo_path":"/b.png","provider_name":"HBO Max","display_priority":35},
+            {"logo_path":"/a.png","provider_name":"MovistarTV","display_priority":8}],
+          "rent":[{"logo_path":"/r.png","provider_name":"Apple TV Store","display_priority":6}]},"US":{"flatrate":[{"provider_name":"Netflix"}]}}}
+        """;
+
+    [Fact]
+    public async Task Trending_rows_carry_argentine_providers_and_cache_them()
+    {
+        Up.Get(Tmdb + "/trending/movie/week?page=1&api_key=" + V3Key, """{"results":[{"id":438631,"title":"Dune"},{"id":5,"title":"New"},{"id":6,"title":"Err"}]}""");
+        Up.Get(Radarr + "/api/v3/movie", "[]");
+        Up.Get(Tmdb + "/movie/438631/watch/providers?api_key=" + V3Key, ArProviders);
+        Up.Get(Tmdb + "/movie/5/watch/providers?api_key=" + V3Key, """{"results":{"US":{"flatrate":[{"provider_name":"Netflix"}]}}}""");
+        // id 6: unmatched route answers 599, so the lookup fails
+        var items = (await Body(await Admin.GetAsync("/api/discover/trending?kind=movie"))).GetProperty("items").EnumerateArray().ToList();
+        var p = items[0].GetProperty("providers").EnumerateArray().ToList();
+        Assert.Equal(["MovistarTV", "HBO Max"], p.Select(x => x.GetProperty("name").GetString()));
+        Assert.Equal("stream", p[0].GetProperty("kind").GetString());
+        Assert.Equal("https://image.tmdb.org/t/p/w92/a.png", p[0].GetProperty("logoUrl").GetString());
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("providers").ValueKind); // no AR entry: nothing, not a guess
+        Assert.Equal(JsonValueKind.Null, items[2].GetProperty("providers").ValueKind); // lookup failed: nothing
+        Assert.Equal(3, Up.CallsTo(HttpMethod.Get, Tmdb + "/movie/").Count());
+
+        await Admin.GetAsync("/api/discover/trending?kind=movie");
+        Assert.Equal(4, Up.CallsTo(HttpMethod.Get, Tmdb + "/movie/").Count()); // answers cached; only the failure is retried
+    }
+
+    [Fact]
+    public async Task Trending_series_use_the_tv_providers_endpoint()
+    {
+        Up.Get(Tmdb + "/trending/tv/week?page=1&api_key=" + V3Key, """{"results":[{"id":209867,"name":"Frieren"}]}""");
+        Up.Get(Sonarr + "/api/v3/series", "[]");
+        Up.Get(Tmdb + "/tv/209867/watch/providers?api_key=" + V3Key, """{"results":{"AR":{"ads":[{"provider_name":"Pluto TV"}]}}}""");
+        var item = (await Body(await Admin.GetAsync("/api/discover/trending?kind=series"))).GetProperty("items")[0];
+        var p = item.GetProperty("providers")[0];
+        Assert.Equal("Pluto TV", p.GetProperty("name").GetString());
+        Assert.Equal("ads", p.GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, p.GetProperty("logoUrl").ValueKind);
     }
 
     [Fact]
@@ -676,4 +716,44 @@ public class RequestTmdbV4Tests : IDisposable
         var opts = JsonDocument.Parse(await (await admin.GetAsync("/api/capabilities")).Content.ReadAsStringAsync()).RootElement;
         Assert.True(opts.GetProperty("trending").GetBoolean());
     }
+}
+
+/// <summary>Pure parsing of TMDB watch/providers for Argentina.</summary>
+public class WatchProvidersTests
+{
+    private static List<WatchProvider>? Parse(string json, string region = "AR") => WatchProviders.Parse(JsonNode.Parse(json) as JsonObject, region);
+
+    [Fact]
+    public void Orders_by_kind_then_priority_dedupes_and_ignores_rent_buy()
+    {
+        var p = Parse("""
+            {"results":{"AR":{"flatrate":[{"provider_name":"B","display_priority":9,"logo_path":"/b.png"},{"provider_name":"A","display_priority":2}],
+              "free":[{"provider_name":"a","display_priority":1},{"provider_name":"Tubi","display_priority":3}],
+              "ads":[{"provider_name":"Pluto"}],"rent":[{"provider_name":"R"}],"buy":[{"provider_name":"X"}]}}}
+            """)!;
+        Assert.Equal(["A", "B", "Tubi", "Pluto"], p.Select(x => x.Name));
+        Assert.Equal(["stream", "stream", "free", "ads"], p.Select(x => x.Kind));
+        Assert.Equal("https://image.tmdb.org/t/p/w92/b.png", p[1].LogoUrl);
+        Assert.Null(p[0].LogoUrl);
+    }
+
+    [Theory]
+    [InlineData("""{"results":{}}""")]
+    [InlineData("""{"results":{"US":{"flatrate":[{"provider_name":"Netflix"}]}}}""")]
+    [InlineData("""{"results":{"AR":{"rent":[{"provider_name":"R"}],"buy":[{"provider_name":"B"}]}}}""")]
+    [InlineData("""{"results":{"AR":{"flatrate":[{"provider_name":"  "},{"logo_path":"/x.png"}]}}}""")]
+    [InlineData("""{"results":{"AR":{"flatrate":"nope"}}}""")]
+    [InlineData("""{}""")]
+    public void Nothing_to_show_is_null(string json) => Assert.Null(Parse(json));
+
+    [Fact]
+    public void Null_response_and_bad_logo_paths()
+    {
+        Assert.Null(WatchProviders.Parse(null));
+        var p = Parse("""{"results":{"AR":{"flatrate":[{"provider_name":"X","logo_path":"../evil"}]}}}""")!;
+        Assert.Null(p[0].LogoUrl);
+    }
+
+    [Fact]
+    public void Region_can_be_chosen() => Assert.Equal("Netflix", Parse("""{"results":{"US":{"flatrate":[{"provider_name":"Netflix"}]}}}""", "US")![0].Name);
 }

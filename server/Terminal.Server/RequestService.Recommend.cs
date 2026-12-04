@@ -113,7 +113,9 @@ public sealed partial class RequestService
             try
             {
                 var recs = await RecsAsync(seed.Kind, seed.Tmdb!.Value, ct);
-                return RecommendMap.Filter(recs, seed.Kind, exclude, seen, libraries[seed.Kind]);
+                var row = RecommendMap.Filter(recs, seed.Kind, exclude, seen, libraries[seed.Kind]);
+                // Same Argentine streaming providers as the trending rows (cached, null when unknown).
+                return row is null ? null : await WithProvidersAsync(row, ct);
             }
             catch (UpstreamException)
             {

@@ -62,3 +62,35 @@ export class LongPress {
     this.timer = 0
   }
 }
+
+/**
+ * One press of Enter acts once. A held key repeats its keydown (every ~100 ms on a PC keyboard and on
+ * Samsung remotes, often without `repeat` set on Tizen), and each of those used to click whatever had
+ * the focus by then: holding Enter to open the actions sheet clicked its first entry as soon as it
+ * appeared, and a press on "Delete…" that lasted a little long went on to click Cancel in the
+ * confirmation. `down()` says whether a keydown is a new press. Until a key release has been seen
+ * (remotes that never send one), only keydowns marked `repeat` are dropped, so nothing gets stuck.
+ */
+export class EnterGate {
+  private held = false
+  private upSeen = false
+
+  /** A keydown of Enter: true when it is a new press that should act. */
+  down(repeat: boolean): boolean {
+    const again = this.held
+    this.held = true
+    if (repeat) return false
+    return !(again && this.upSeen)
+  }
+
+  /** The key was released. */
+  up(): void {
+    this.held = false
+    this.upSeen = true
+  }
+
+  /** Forget a press whose release will not come (the window lost the focus). */
+  reset(): void {
+    this.held = false
+  }
+}

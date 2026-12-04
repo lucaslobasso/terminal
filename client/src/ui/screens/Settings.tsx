@@ -234,7 +234,7 @@ export function SettingsScreen(props: { active: boolean }) {
             {features.trailers ? (
               <Setting
                 name="Trailer and recap quality"
-                hint={admin ? '4K needs a TV that plays VP9; if a quality fails it steps down. Data saver starts faster and can be skipped through.' : 'Only an administrator can change this.'}
+                hint={admin ? '4K is VP9 and only for browsers that play it; TVs use 1080p at most (H.264 + AAC). If a quality fails it steps down. Data saver starts faster and can be skipped through.' : 'Only an administrator can change this.'}
               >
                 {(['2160', '1080', '720', 'low'] as const).map((q) => (
                   <Button

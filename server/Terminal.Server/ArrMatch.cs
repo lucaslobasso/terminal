@@ -8,18 +8,43 @@ public static class ArrMatch
     private static bool SameImdb(string? a, string? b) =>
         !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    public static RadarrMovie? FindMovie(IEnumerable<RadarrMovie> movies, int? tmdbId, string? imdbId)
+    /// <summary>
+    /// The last <paramref name="n"/> segments of a path, lower case, '/'-separated; null when the path has fewer.
+    /// Jellyfin and Radarr/Sonarr see the same disk under different container roots (/media/tv vs /data/TV),
+    /// so only the tail can be compared.
+    /// </summary>
+    public static string? Tail(string? path, int n)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var parts = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length < n) return null;
+        return string.Join('/', parts[^n..]).ToLowerInvariant();
+    }
+
+    private static bool SameTail(string? a, string? b, int n) => Tail(a, n) is { } x && x == Tail(b, n);
+
+    /// <summary>
+    /// The Radarr movie for a Jellyfin movie: TMDb id, else IMDb id, else the same file (movie folder + file name),
+    /// which also finds a movie Jellyfin identified differently from Radarr.
+    /// </summary>
+    public static RadarrMovie? FindMovie(IEnumerable<RadarrMovie> movies, int? tmdbId, string? imdbId, string? jellyfinPath = null)
     {
         var list = movies as IList<RadarrMovie> ?? movies.ToList();
         return (tmdbId is { } t ? list.FirstOrDefault(m => m.TmdbId == t) : null)
-               ?? list.FirstOrDefault(m => SameImdb(m.ImdbId, imdbId));
+               ?? list.FirstOrDefault(m => SameImdb(m.ImdbId, imdbId))
+               ?? (jellyfinPath is null ? null : list.FirstOrDefault(m => SameTail(m.MovieFile?.Path, jellyfinPath, 2)));
     }
 
-    public static SonarrSeries? FindSeries(IEnumerable<SonarrSeries> series, int? tvdbId, string? imdbId)
+    /// <summary>
+    /// The Sonarr series for a Jellyfin series: TVDB id, else TMDb id, else IMDb id, else the same series folder name.
+    /// </summary>
+    public static SonarrSeries? FindSeries(IEnumerable<SonarrSeries> series, int? tvdbId, string? imdbId, int? tmdbId = null, string? jellyfinPath = null)
     {
         var list = series as IList<SonarrSeries> ?? series.ToList();
         return (tvdbId is { } t ? list.FirstOrDefault(s => s.TvdbId == t) : null)
-               ?? list.FirstOrDefault(s => SameImdb(s.ImdbId, imdbId));
+               ?? (tmdbId is { } m ? list.FirstOrDefault(s => s.TmdbId == m) : null)
+               ?? list.FirstOrDefault(s => SameImdb(s.ImdbId, imdbId))
+               ?? (jellyfinPath is null ? null : list.FirstOrDefault(s => SameTail(s.Path, jellyfinPath, 1)));
     }
 
     /// <summary>

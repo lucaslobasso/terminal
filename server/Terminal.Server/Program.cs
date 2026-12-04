@@ -42,6 +42,18 @@ Console.WriteLine($"Features: delete {(opts.CanDelete ? $"on (radarr {(opts.Rada
                   $"auto-remove {(opts.CanAutoRemove ? "available" : "off")}, trailers/recaps {(opts.CanYouTube ? "on" : "off")}, " +
                   $"add media {(opts.CanRequest ? "on" : "off")}, trending {(opts.CanTrending ? "on" : "off")}");
 
+// A refused change (POST/PUT/DELETE under /api: delete, hide, keep, settings...) is logged with its status and
+// whether the device key header came along, so a TV whose actions fail shows up in `docker logs` (the container
+// logs at Warning level; GETs are left out, they are too many). Outermost, so the PIN gate's 401s count too.
+app.Use(async (ctx, next) =>
+{
+    await next(ctx);
+    var req = ctx.Request;
+    if (ctx.Response.StatusCode >= 400 && RequestLog.Logged(req.Method, req.Path))
+        app.Logger.LogWarning("{Line}", RequestLog.Line(req.Method, req.Path, ctx.Response.StatusCode,
+            req.Headers.ContainsKey(TransitAuth.DeviceHeader), req.Headers.Origin.ToString()));
+});
+
 // X-Reel-Token: the header of clients from before the rename (when the app was called Reel).
 app.UseCors(p => p.AllowAnyOrigin().WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
     .WithTransitHeaders("X-Terminal-Token", "X-Reel-Token"));
@@ -500,9 +512,15 @@ media.MapGet("/yt/stream/{youtubeId}", async (HttpContext http, Store store, YtR
     }
     if (upstream.IsSuccessStatusCode || upstream.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
         return new StreamProxyResult(upstream);
-    var status = (int)upstream.StatusCode;
-    upstream.Dispose();
-    return Error(status == 404 ? 404 : 502, $"yt-resolver answered {status}");
+    // Pass yt-resolver's own reason on (the TV shows it): 422 = no H.264 + AAC version of the video.
+    using (upstream)
+    {
+        var status = (int)upstream.StatusCode;
+        string body;
+        try { body = await upstream.Content.ReadAsStringAsync(http.RequestAborted); }
+        catch (Exception e) when (e is HttpRequestException or IOException) { body = ""; }
+        return Error(YouTube.StreamErrorStatus(status), YouTube.ResolverErrorText(body) ?? $"yt-resolver answered {status}");
+    }
 });
 
 app.MapFallback("/api/{**rest}", () => Results.Json(new ErrorResponse("not found"), TerminalJson.Default.ErrorResponse, statusCode: 404));

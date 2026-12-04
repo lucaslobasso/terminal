@@ -139,12 +139,12 @@ public class UpstreamFeatureTests : IDisposable
     }
 
     private void Movie() =>
-        Up.Get(Jf + "/Items/mov1?userId=admin&fields=ProviderIds", """{"Id":"mov1","Name":"Heat","Type":"Movie","ProviderIds":{"Tmdb":"949","Imdb":"tt0113277"}}""");
+        Up.Get(Jf + "/Items/mov1?userId=admin&fields=ProviderIds,Path", """{"Id":"mov1","Name":"Heat","Type":"Movie","ProviderIds":{"Tmdb":"949","Imdb":"tt0113277"}}""");
 
     private void ShowInJellyfin(string userId = "admin")
     {
-        Up.Get($"{Jf}/Items/ser1?userId={userId}&fields=ProviderIds", """{"Id":"ser1","Name":"Frieren","Type":"Series","ProviderIds":{"Tvdb":"424536"}}""");
-        Up.Get($"{Jf}/Items/ep2?userId={userId}&fields=ProviderIds",
+        Up.Get($"{Jf}/Items/ser1?userId={userId}&fields=ProviderIds,Path", """{"Id":"ser1","Name":"Frieren","Type":"Series","ProviderIds":{"Tvdb":"424536"}}""");
+        Up.Get($"{Jf}/Items/ep2?userId={userId}&fields=ProviderIds,Path",
             """{"Id":"ep2","Name":"Two","Type":"Episode","SeriesId":"ser1","SeriesName":"Frieren","ParentIndexNumber":1,"IndexNumber":2}""");
         Up.Get(Sonarr + "/api/v3/series?tvdbId=424536", """[{"id":5,"title":"Frieren","tvdbId":424536}]""");
         Up.Get(Sonarr + "/api/v3/episode?seriesId=5", """
@@ -198,7 +198,7 @@ public class UpstreamFeatureTests : IDisposable
         Up.Get(Radarr + "/api/v3/movie", """[{"id":3,"title":"Other","tmdbId":1,"imdbId":"tt1"}]""");
         var res = await _app.As("tok-admin").PostAsync("/api/delete/mov1?scope=item", null);
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
-        Assert.Equal("Not in Radarr, so Terminal cannot delete it",(await Body(res)).GetProperty("error").GetString());
+        Assert.Equal("Heat is not in Radarr, so Terminal cannot delete it. Import it in Radarr (Library Import) or delete its folder by hand.", (await Body(res)).GetProperty("error").GetString());
         Assert.Single(Up.CallsTo(HttpMethod.Get, Radarr), c => c.Url == Radarr + "/api/v3/movie");
         Assert.Empty(Up.CallsTo(HttpMethod.Delete, Radarr));
         Assert.Empty(Up.CallsTo(HttpMethod.Post, Jf + "/Library/Refresh"));
@@ -260,10 +260,56 @@ public class UpstreamFeatureTests : IDisposable
     [Fact]
     public async Task Series_found_by_list_scan_when_tvdb_filter_misses()
     {
-        Up.Get(Jf + "/Items/ser2?userId=admin&fields=ProviderIds", """{"Id":"ser2","Name":"X","Type":"Series","ProviderIds":{"Imdb":"tt99"}}""");
+        Up.Get(Jf + "/Items/ser2?userId=admin&fields=ProviderIds,Path", """{"Id":"ser2","Name":"X","Type":"Series","ProviderIds":{"Imdb":"tt99"}}""");
         Up.Get(Sonarr + "/api/v3/series", """[{"id":9,"title":"X","tvdbId":1,"imdbId":"tt99"}]""");
         Up.Status(HttpMethod.Delete, Sonarr + "/api/v3/series/9?deleteFiles=true&addImportListExclusion=true", HttpStatusCode.OK);
         Assert.Equal(HttpStatusCode.OK, (await _app.As("tok-admin").PostAsync("/api/delete/ser2?scope=series", null)).StatusCode);
+    }
+
+    // Jellyfin and Sonarr see the same disk under different roots (/media/tv vs /data/TV); when the ids do not match
+    // (Jellyfin identified the show differently), the series folder name still finds it.
+    [Fact]
+    public async Task Series_found_by_folder_name_when_no_id_matches()
+    {
+        Up.Get(Jf + "/Items/ser3?userId=admin&fields=ProviderIds,Path",
+            """{"Id":"ser3","Name":"Tengoku Daimakyo","Type":"Series","Path":"/media/tv/Heavenly Delusion","ProviderIds":{"Tvdb":"1"}}""");
+        Up.Get(Sonarr + "/api/v3/series?tvdbId=1", "[]");
+        Up.Get(Sonarr + "/api/v3/series", """[{"id":4,"title":"Other","tvdbId":2,"path":"/data/TV/Other"},{"id":9,"title":"Heavenly Delusion","tvdbId":426165,"path":"/data/TV/Heavenly Delusion"}]""");
+        Up.Status(HttpMethod.Delete, Sonarr + "/api/v3/series/9?deleteFiles=true&addImportListExclusion=true", HttpStatusCode.OK);
+        var res = await _app.As("tok-admin").PostAsync("/api/delete/ser3?scope=series", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal([Sonarr + "/api/v3/series/9?deleteFiles=true&addImportListExclusion=true"], Up.CallsTo(HttpMethod.Delete, Sonarr).Select(c => c.Url));
+    }
+
+    [Fact]
+    public async Task Series_not_in_sonarr_is_404_naming_the_show_and_deletes_nothing()
+    {
+        Up.Get(Jf + "/Items/ser4?userId=admin&fields=ProviderIds,Path",
+            """{"Id":"ser4","Name":"Agatha All Along","Type":"Series","Path":"/media/tv/Agatha All Along","ProviderIds":{"Tvdb":"412429","Tmdb":"138501","Imdb":"tt15571732"}}""");
+        Up.Get(Sonarr + "/api/v3/series?tvdbId=412429", "[]");
+        Up.Get(Sonarr + "/api/v3/series", """[{"id":4,"title":"Other","tvdbId":2,"tmdbId":3,"imdbId":"tt2","path":"/data/TV/Other"}]""");
+        var res = await _app.As("tok-admin").PostAsync("/api/delete/ser4?scope=series", null);
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        Assert.Equal("Agatha All Along is not in Sonarr, so Terminal cannot delete it. Import it in Sonarr (Library Import) or delete its folder by hand.",
+            (await Body(res)).GetProperty("error").GetString());
+        Assert.Empty(Up.CallsTo(HttpMethod.Delete, Sonarr));
+        Assert.Empty(Up.CallsTo(HttpMethod.Post, Jf + "/Library/Refresh"));
+    }
+
+    [Fact]
+    public async Task Movie_found_by_its_file_when_ids_differ()
+    {
+        Up.Get(Jf + "/Items/mov5?userId=admin&fields=ProviderIds,Path",
+            """{"Id":"mov5","Name":"Memories","Type":"Movie","Path":"/media/movies/Memories (1995)/Memories.mp4","ProviderIds":{"Tmdb":"42994"}}""");
+        Up.Get(Radarr + "/api/v3/movie?tmdbId=42994", "[]");
+        Up.Get(Radarr + "/api/v3/movie", """
+            [{"id":3,"title":"Memories","tmdbId":1,"path":"/data/Movies/Memories (1995)","movieFile":{"path":"/data/Movies/Memories (1995)/Other.mp4"}},
+             {"id":4,"title":"Memories","tmdbId":2,"path":"/data/Movies/Memories (1995)","movieFile":{"path":"/data/Movies/Memories (1995)/Memories.mp4"}}]
+            """);
+        Up.Status(HttpMethod.Delete, Radarr + "/api/v3/movie/4?deleteFiles=true&addImportExclusion=true", HttpStatusCode.OK);
+        var res = await _app.As("tok-admin").PostAsync("/api/delete/mov5?scope=item", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal([Radarr + "/api/v3/movie/4?deleteFiles=true&addImportExclusion=true"], Up.CallsTo(HttpMethod.Delete, Radarr).Select(c => c.Url));
     }
 
     [Fact]
@@ -277,7 +323,7 @@ public class UpstreamFeatureTests : IDisposable
     private void AutoRemoveWorld(DateTimeOffset now)
     {
         string Ago(double days) => "\"" + now.AddDays(-days).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffffff") + "Z\"";
-        Up.Get(Jf + "/Items?userId=owner1&recursive=true&includeItemTypes=Movie,Episode&isPlayed=true&fields=ProviderIds,ParentId&enableUserData=true&enableImages=false",
+        Up.Get(Jf + "/Items?userId=owner1&recursive=true&includeItemTypes=Movie,Episode&isPlayed=true&fields=ProviderIds,ParentId,Path&enableUserData=true&enableImages=false",
             $$"""
             {"Items":[
               {"Id":"mov1","Name":"Heat","Type":"Movie","ProviderIds":{"Tmdb":"949"},"UserData":{"Played":true,"LastPlayedDate":{{Ago(10)}} } },
@@ -292,7 +338,7 @@ public class UpstreamFeatureTests : IDisposable
         // Somebody else is rewatching episode 1: it must survive.
         Up.Get(Jf + "/UserItems/Resume?userId=guest&includeItemTypes=Movie,Episode&limit=1000&enableImages=false", """{"Items":[{"Id":"ep1"}]}""");
         // Jellyfin 400s GET /Items/{id} with the API key unless a userId is given: read as the owner.
-        Up.Get(Jf + "/Items/ser1?userId=owner1&fields=ProviderIds","""{"Id":"ser1","Name":"Frieren","Type":"Series","ProviderIds":{"Tvdb":"424536"}}""");
+        Up.Get(Jf + "/Items/ser1?userId=owner1&fields=ProviderIds,Path","""{"Id":"ser1","Name":"Frieren","Type":"Series","ProviderIds":{"Tvdb":"424536"}}""");
         Up.Get(Radarr + "/api/v3/movie?tmdbId=949", """[{"id":12,"title":"Heat","tmdbId":949}]""");
         Up.Status(HttpMethod.Delete, Radarr + "/api/v3/movie/12?deleteFiles=true&addImportExclusion=true", HttpStatusCode.OK);
     }
@@ -414,6 +460,18 @@ public class UpstreamFeatureTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/yt/stream/dQw4w9WgXcQ?token=tok-bad")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/yt/stream/not-an-id?token=tok-alice")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/yt/stream/dQw4w9WgXcQ?q=4k&token=tok-alice")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Yt_stream_passes_the_resolver_reason_for_no_playable_version()
+    {
+        Up.On(HttpMethod.Get, Yt + "/stream/*", _ => new HttpResponseMessage((HttpStatusCode)422)
+        {
+            Content = new StringContent("""{"error":"this video has no version with H.264 video and AAC audio"}""", Encoding.UTF8, "application/json"),
+        });
+        var got = await _app.As("tok-alice").GetAsync("/api/yt/stream/dQw4w9WgXcQ?q=1080");
+        Assert.Equal((HttpStatusCode)422, got.StatusCode);
+        Assert.Equal("this video has no version with H.264 video and AAC audio", (await Body(got)).GetProperty("error").GetString());
     }
 
     [Fact]

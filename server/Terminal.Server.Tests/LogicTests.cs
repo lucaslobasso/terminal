@@ -29,6 +29,24 @@ public class YouTubeTests
     [InlineData("not a url at all")]
     public void Rejects_non_youtube_or_bad_ids(string? url) => Assert.Null(YouTube.ExtractId(url));
 
+    [Theory]
+    [InlineData(404, 404)]
+    [InlineData(422, 422)]
+    [InlineData(502, 502)]
+    [InlineData(500, 502)]
+    [InlineData(401, 502)]
+    public void Stream_errors_keep_404_and_422(int upstream, int expected) => Assert.Equal(expected, YouTube.StreamErrorStatus(upstream));
+
+    [Theory]
+    [InlineData("""{"error":"this video has no version with H.264 video and AAC audio"}""", "this video has no version with H.264 video and AAC audio")]
+    [InlineData("""{"error":""}""", null)]
+    [InlineData("""{"other":1}""", null)]
+    [InlineData("""{"error":5}""", null)]
+    [InlineData("not json", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Resolver_error_text(string? body, string? expected) => Assert.Equal(expected, YouTube.ResolverErrorText(body));
+
     [Fact]
     public void Trailers_are_deduplicated_and_named()
     {
@@ -78,6 +96,41 @@ public class ArrMatchTests
         Assert.Null(ArrMatch.FindSeries(series, 1, ""));
         Assert.Null(ArrMatch.ParseInt("0"));
         Assert.Equal(42, ArrMatch.ParseInt("42"));
+    }
+
+    [Fact]
+    public void Path_tail_compares_across_container_roots()
+    {
+        Assert.Equal("heavenly delusion", ArrMatch.Tail("/media/tv/Heavenly Delusion/", 1));
+        Assert.Equal(ArrMatch.Tail(@"D:\NAS\Movies\Heat (1995)\Heat.mkv", 2), ArrMatch.Tail("/data/Movies/Heat (1995)/Heat.mkv", 2));
+        Assert.Null(ArrMatch.Tail("/Heat.mkv", 2));
+        Assert.Null(ArrMatch.Tail(null, 1));
+        Assert.Null(ArrMatch.Tail("  ", 1));
+    }
+
+    [Fact]
+    public void Series_falls_back_to_tmdb_then_folder()
+    {
+        SonarrSeries[] series = [new() { Id = 1, TvdbId = 10, TmdbId = 100, Path = "/data/TV/Alpha" }, new() { Id = 2, TvdbId = 20, Path = "/data/TV/PLUR1BUS" }];
+        Assert.Equal(1, ArrMatch.FindSeries(series, 99, null, 100)?.Id);
+        Assert.Equal(2, ArrMatch.FindSeries(series, 99, null, 99, "/media/tv/plur1bus")?.Id);
+        // Ids win over the folder.
+        Assert.Equal(1, ArrMatch.FindSeries(series, 10, null, null, "/media/tv/PLUR1BUS")?.Id);
+        Assert.Null(ArrMatch.FindSeries(series, 99, null, 99, "/media/tv/Pluribus"));
+    }
+
+    [Fact]
+    public void Movie_falls_back_to_the_same_folder_and_file()
+    {
+        RadarrMovie[] movies =
+        [
+            new() { Id = 1, TmdbId = 1, MovieFile = new() { Path = "/data/Movies/Heat (1995)/Heat.mkv" } },
+            new() { Id = 2, TmdbId = 2 },
+        ];
+        Assert.Equal(1, ArrMatch.FindMovie(movies, 5, null, "/media/movies/Heat (1995)/Heat.mkv")?.Id);
+        // The folder alone is not enough for a movie (a file in the library root has the root as its folder).
+        Assert.Null(ArrMatch.FindMovie(movies, 5, null, "/media/movies/Heat (1995)/Other.mkv"));
+        Assert.Null(ArrMatch.FindMovie(movies, 5, null, null));
     }
 
     private static readonly List<SonarrEpisode> Show =
@@ -229,4 +282,25 @@ public class SettingsUpdateTests
     [InlineData(1)]
     [InlineData(365)]
     public void Day_bounds_are_inclusive(int days) => Assert.Null(Apply($$"""{"autoRemoveDays":{{days}}}""", out _));
+}
+
+public class RequestLogTests
+{
+    [Fact]
+    public void Only_refused_changes_under_api_are_logged()
+    {
+        Assert.True(RequestLog.Logged("POST", "/api/delete/abc"));
+        Assert.True(RequestLog.Logged("DELETE", "/api/keep/abc"));
+        Assert.False(RequestLog.Logged("GET", "/api/capabilities"));
+        Assert.False(RequestLog.Logged("OPTIONS", "/api/delete/abc"));
+        Assert.False(RequestLog.Logged("POST", "/api/log"));
+        Assert.False(RequestLog.Logged("POST", "/tv/manifest.json"));
+    }
+
+    [Fact]
+    public void Line_names_the_status_device_key_and_origin_but_no_values()
+    {
+        Assert.Equal("POST /api/delete/abc -> 401 (device key: no, origin: null)", RequestLog.Line("POST", "/api/delete/abc", 401, false, "null"));
+        Assert.Equal("PUT /api/keep/x -> 403 (device key: yes, origin: none)", RequestLog.Line("PUT", "/api/keep/x", 403, true, null));
+    }
 }

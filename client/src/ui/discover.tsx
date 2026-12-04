@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { DiscoverItem, DiscoverState, DismissReason, Progress, SeasonChoice } from '../api/companion'
 import { useApp, useKeys } from './app'
 import { Button, Row, errorText, useMenuEvent } from './components'
+import { cardProviders } from './providers'
 import { badgeLabel, discoverKey, openTarget, shownState } from './discover-state'
 import { neighborOf, useDismissed } from './dismissed'
 import { focusEl, focusFirst, popScope, pushScope } from './focus'
@@ -35,6 +36,7 @@ export function DiscoverCard(props: {
   useMenuEvent(ref, onMenu ? () => onMenu(item) : undefined)
   const src = item.posterUrl && !bad ? item.posterUrl : ''
   const icon = stateIcon(state)
+  const prov = cardProviders(item.providers)
   const percent = state === 'downloading' && progress && progress.percent != null ? Math.max(0, Math.min(100, progress.percent)) : null
   return (
     <div
@@ -52,6 +54,12 @@ export function DiscoverCard(props: {
             ? <img class="card-img" src={src} alt="" onError={() => setBad(true)} />
             : <div class="card-fallback">{item.title}</div>}
           {percent != null ? <div class="card-shade" /> : null}
+          {prov.logos.length ? (
+            <div class="card-providers">
+              {prov.logos.map((p) => <img key={p.name} class="provider-logo" src={p.logoUrl!} alt="" title={p.name} />)}
+              {prov.more ? <span class="provider-more">{'+' + prov.more}</span> : null}
+            </div>
+          ) : null}
           <div class={'card-badge badge ' + stateClass(state)}>
             {icon ? <Icon name={icon} /> : null}
             {badgeLabel(state, progress)}

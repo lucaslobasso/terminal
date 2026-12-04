@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LongPress } from './longpress'
+import { EnterGate, LongPress } from './longpress'
 import type { Timers } from './longpress'
 
 /** Manual clock: advance() runs the timers that are due. */
@@ -66,5 +66,33 @@ describe('LongPress', () => {
     lp.keyDown(false)
     lp.keyUp()
     expect(log).toEqual(['long', 'short'])
+  })
+})
+
+describe('EnterGate', () => {
+  it('lets one press act once, however long it is held', () => {
+    const g = new EnterGate()
+    g.up() // a release was seen before
+    expect(g.down(false)).toBe(true)
+    // Repeats while held, with or without the repeat flag (Tizen often leaves it false).
+    expect(g.down(false)).toBe(false)
+    expect(g.down(true)).toBe(false)
+    g.up()
+    expect(g.down(false)).toBe(true)
+  })
+
+  it('never blocks a remote that sends no key release', () => {
+    const g = new EnterGate()
+    expect(g.down(false)).toBe(true)
+    expect(g.down(false)).toBe(true)
+    expect(g.down(true)).toBe(false)
+  })
+
+  it('reset forgets a press whose release was lost', () => {
+    const g = new EnterGate()
+    g.up()
+    expect(g.down(false)).toBe(true)
+    g.reset()
+    expect(g.down(false)).toBe(true)
   })
 })

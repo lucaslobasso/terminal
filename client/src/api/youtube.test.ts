@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lowerQuality, parseTrailerQuality, youtubeIdFromUrl, ytStreamUrl } from './youtube'
+import { lowerQuality, NO_PLAYABLE_VERSION, parseTrailerQuality, playableQuality, streamCheck, youtubeIdFromUrl, ytStreamUrl } from './youtube'
 
 describe('youtubeIdFromUrl', () => {
   it('reads the common link shapes', () => {
@@ -35,5 +35,34 @@ describe('trailer quality', () => {
     expect(lowerQuality('1080')).toBe('720')
     expect(lowerQuality('720')).toBe('low')
     expect(lowerQuality('low')).toBeNull()
+  })
+})
+
+describe('playableQuality', () => {
+  it('caps the TV at 1080 (H.264), never the VP9 tier', () => {
+    expect(playableQuality('2160', true)).toBe('1080')
+    for (const q of ['1080', '720', 'low'] as const) expect(playableQuality(q, true)).toBe(q)
+  })
+
+  it('leaves browsers alone', () => {
+    expect(playableQuality('2160', false)).toBe('2160')
+  })
+})
+
+describe('streamCheck', () => {
+  it('accepts 200 and 206', () => {
+    expect(streamCheck(200, '')).toEqual({ ok: true })
+    expect(streamCheck(206, '')).toEqual({ ok: true })
+  })
+
+  it('422 means no playable version: fatal, with the TV wording', () => {
+    expect(streamCheck(422, '{"error":"this video has no version with H.264 video and AAC audio"}'))
+      .toEqual({ ok: false, fatal: true, message: NO_PLAYABLE_VERSION })
+  })
+
+  it('404 is fatal, other failures step down with the server reason', () => {
+    expect(streamCheck(404, '')).toEqual({ ok: false, fatal: true, message: 'The video is not available.' })
+    expect(streamCheck(502, '{"error":"yt-resolver is unreachable"}')).toEqual({ ok: false, fatal: false, message: 'yt-resolver is unreachable' })
+    expect(streamCheck(500, '<html>')).toEqual({ ok: false, fatal: false, message: 'The video could not be loaded (500).' })
   })
 })

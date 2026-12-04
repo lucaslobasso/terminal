@@ -68,6 +68,24 @@ public static class YouTube
         return list;
     }
 
+    /// <summary>The status /api/yt/stream answers for a failed yt-resolver stream: 404 and 422 (no playable version) pass, the rest is 502.</summary>
+    public static int StreamErrorStatus(int upstream) => upstream is 404 or 422 ? upstream : 502;
+
+    /// <summary>The "error" text of a yt-resolver error body ({"error":"..."}), at most 300 characters; null when there is none.</summary>
+    public static string? ResolverErrorText(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return null;
+        try
+        {
+            var text = System.Text.Json.Nodes.JsonNode.Parse(body)?["error"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : null;
+            return string.IsNullOrEmpty(text) ? null : text.Length > 300 ? text[..300] : text;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     public static string RecapQuery(string seriesName, int? season) =>
         season is { } n ? $"{seriesName} season {n} recap" : $"{seriesName} recap";
 

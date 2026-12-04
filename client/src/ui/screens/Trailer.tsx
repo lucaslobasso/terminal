@@ -1,17 +1,19 @@
 // Trailers and recaps: a deliberately small player (not PlayerScreen) that steps through a
 // list of candidates. Trailers stored with the media stream from the media server like any
-// item; YouTube ones come through the companion's proxy (Extras.ytStreamUrl), retried once at
-// a lower quality when a stream fails.
+// item; YouTube ones come through the companion's proxy (Extras.ytStreamUrl), stepping down one
+// quality when a stream fails. Before the player gets a YouTube URL, checkStream asks for its
+// first bytes: yt-resolver builds the complete MP4 first, and a video with no H.264 + AAC version
+// comes back as a message instead of a player that hangs. The TV never asks for the VP9 tier.
 //
 // Keys: Enter / Play / Pause toggle playback, Left / Right skip 10 s (only when the stream can
 // seek), Up / Down or previous / next switch candidates, Back or Stop leave.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { lowerQuality, type TrailerQuality } from '../../api/youtube'
+import { checkStream, lowerQuality, playableQuality, type TrailerQuality } from '../../api/youtube'
 import { AvPlayPlayer } from '../../player/avplay'
 import { Html5Player } from '../../player/html5'
 import type { Player, PlayerState } from '../../player/types'
-import { hasAvPlay, setScreenSaver } from '../../platform'
+import { hasAvPlay, isTizen, setScreenSaver } from '../../platform'
 import type { Action } from '../../platform'
 import { ScreenFrame, useApp, useKeys } from '../app'
 import { Button, errorText } from '../components'
@@ -26,6 +28,8 @@ export type TrailerSource =
 
 const OVERLAY_MS = 3000
 const SKIP_MS = 10000
+/** A video that has not moved this long after it was handed to the player counts as failed. */
+const STALL_MS = 20000
 
 export function TrailerScreen(props: { active: boolean; title: string; sources: TrailerSource[] }) {
   const { api, extras, caps, nav } = useApp()
@@ -37,6 +41,9 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
   const [quality, setQuality] = useState<TrailerQuality>('1080')
   const [state, setState] = useState<PlayerState>('loading')
   const [error, setError] = useState('')
+  // A lower quality cannot help (no playable version at all): no "Try lower quality" button.
+  const [fatal, setFatal] = useState(false)
+  const stallTimer = useRef(0)
   const [overlay, setOverlay] = useState(true)
   const overlayTimer = useRef(0)
   // Read by player callbacks, which outlive renders.
@@ -52,6 +59,7 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
   }
 
   const destroy = () => {
+    window.clearTimeout(stallTimer.current)
     const p = player.current
     player.current = null
     if (p) {
@@ -66,12 +74,21 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
     if (!s || !el || dead.current) return
     cur.current = { index: i, quality: q, retried: cur.current.index === i ? cur.current.retried : false }
     setError('')
+    setFatal(false)
     setState('loading')
     showOverlay()
     let self: Player | null = null
     const events = {
       onState: (st: PlayerState, msg?: string) => { if (self && self === player.current) onState(st, msg) },
-      onTime: () => undefined,
+      onTime: (ms: number) => { if (ms > 0 && self && self === player.current) window.clearTimeout(stallTimer.current) },
+    }
+    // Played nothing for STALL_MS (e.g. the first frame shows, then nothing): treat it as a failure.
+    const watch = () => {
+      window.clearTimeout(stallTimer.current)
+      stallTimer.current = window.setTimeout(() => {
+        const p = player.current
+        if (self && self === p && !dead.current && p.position() <= 0) onState('error', 'The video did not start.')
+      }, STALL_MS)
     }
     self = avplay ? new AvPlayPlayer(el, events) : new Html5Player(el, events)
     player.current = self
@@ -80,8 +97,17 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
         const plan = await api.playback(s.itemId, caps, {})
         if (self !== player.current) return
         self.load({ url: plan.url, hls: plan.hls, startMs: 0 })
+        watch()
       } else {
-        self.load({ url: extras.ytStreamUrl(s.youtubeId, q), hls: false, startMs: 0 })
+        const url = extras.ytStreamUrl(s.youtubeId, q)
+        const check = await checkStream(url)
+        if (self !== player.current || dead.current) return
+        if (!check.ok) {
+          if (check.fatal) { fail(check.message); setFatal(true) } else onState('error', check.message)
+          return
+        }
+        self.load({ url, hls: false, startMs: 0 })
+        watch()
       }
     } catch (e) {
       if (self === player.current) fail(errorText(e))
@@ -98,6 +124,7 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
     if (dead.current) return
     const c = cur.current
     const s = props.sources[c.index]
+    if (st === 'error' || st === 'ended') window.clearTimeout(stallTimer.current)
     if (st === 'error') {
       // The HD streams are live remuxes; step down a tier (the low one is a plain file and fails least).
       const lower = lowerQuality(c.quality)
@@ -133,9 +160,10 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
     const start = (q: TrailerQuality) => {
       if (started || dead.current) return
       started = true
-      preferred.current = q
-      setQuality(q)
-      load(0, q)
+      const p = playableQuality(q, isTizen)
+      preferred.current = p
+      setQuality(p)
+      load(0, p)
     }
     extras.settings().then((s) => start(s.trailerQuality), () => start('1080'))
     const t = window.setTimeout(() => start('1080'), 3000)
@@ -236,11 +264,11 @@ export function TrailerScreen(props: { active: boolean; title: string; sources: 
             <Icon name="error" class="player-error-icon" />
             <div class="player-error-title">Can’t play this video</div>
             <div class="player-error-msg">{error}</div>
-            {source && source.kind === 'youtube' && lowerQuality(quality)
+            {source && source.kind === 'youtube' && !fatal && lowerQuality(quality)
               ? <Button first icon="chevron-down" onClick={() => { const l = lowerQuality(quality)!; cur.current.retried = true; setQuality(l); load(index, l) }}>Try lower quality</Button>
               : null}
             {index + 1 < props.sources.length ? <Button icon="skip-next" onClick={() => go(index + 1)}>Next video</Button> : null}
-            <Button first={!(source && source.kind === 'youtube' && lowerQuality(quality))} icon="chevron-left" onClick={() => nav.back()}>
+            <Button first={!(source && source.kind === 'youtube' && !fatal && lowerQuality(quality))} icon="chevron-left" onClick={() => nav.back()}>
               Go back
             </Button>
           </div>

@@ -237,6 +237,20 @@ public class RecommendApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Rows_carry_argentine_providers_and_nothing_when_unknown()
+    {
+        Jellyfin(favorites: """[{"Id":"f","Type":"Movie","Name":"Dune","ProviderIds":{"Tmdb":"438631"}}]""");
+        Up.Get(Tmdb + "/movie/438631/recommendations?page=1" + Key, Recs(1, 2, 3, 4));
+        Up.Get(Tmdb + "/movie/1/watch/providers" + Key.Replace('&', '?'), """{"results":{"AR":{"flatrate":[{"provider_name":"Netflix","display_priority":1}]}}}""");
+        Up.Get(Tmdb + "/movie/2/watch/providers" + Key.Replace('&', '?'), """{"results":{"US":{"flatrate":[{"provider_name":"Hulu"}]}}}""");
+        var row = Assert.Single((await Body(await Admin.GetAsync("/api/discover/because"))).GetProperty("rows").EnumerateArray());
+        var items = row.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal("Netflix", items[0].GetProperty("providers")[0].GetProperty("name").GetString());
+        // No AR entry (2) and failed lookups (3, 4: unmatched) both mean no providers at all.
+        Assert.All(items.Skip(1), i => Assert.True(!i.TryGetProperty("providers", out var p) || p.ValueKind == System.Text.Json.JsonValueKind.Null));
+    }
+
+    [Fact]
     public async Task Failing_seed_is_skipped_and_second_call_hits_the_cache()
     {
         Jellyfin(played: $"[{EpisodeOf("s1", "2026-11-20T10:00:00Z")},{EpisodeOf("s2", "2026-11-19T10:00:00Z")}]",
@@ -246,13 +260,15 @@ public class RecommendApiTests : IDisposable
 
         var row = Assert.Single((await Body(await Admin.GetAsync("/api/discover/because"))).GetProperty("rows").EnumerateArray());
         Assert.Equal("Good", row.GetProperty("seed").GetString());
-        var tmdbCalls = Up.CallsTo(HttpMethod.Get, Tmdb).Count();
+        // Provider lookups are their own cache (failed ones are retried), so count everything else.
+        int RecCalls() => Up.CallsTo(HttpMethod.Get, Tmdb).Count(c => !c.Url.Contains("/watch/providers"));
+        var tmdbCalls = RecCalls();
         var playedCalls = Up.CallsTo(HttpMethod.Get, Jf + "/Items?recursive=true&includeItemTypes=Episode").Count();
 
         Assert.Single((await Body(await Admin.GetAsync("/api/discover/because"))).GetProperty("rows").EnumerateArray());
         // The good seed's recommendations and the seeds are cached; only the failed seed is asked again.
-        Assert.Equal(tmdbCalls + 1, Up.CallsTo(HttpMethod.Get, Tmdb).Count());
-        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/tv/2/"));
+        Assert.Equal(tmdbCalls + 1, RecCalls());
+        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/tv/2/recommendations"));
         Assert.Equal(playedCalls, Up.CallsTo(HttpMethod.Get, Jf + "/Items?recursive=true&includeItemTypes=Episode").Count());
 
         // Invalidating the user re-reads Jellyfin.

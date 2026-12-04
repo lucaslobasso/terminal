@@ -43,7 +43,10 @@ public sealed record RecapVideo(string YoutubeId, string Title, string Channel, 
 /// Radarr/Sonarr is working on it (null for none/available, except on the downloads list, see <see cref="ProgressMap.Downloads"/>).
 /// </summary>
 public sealed record DiscoverItem(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
-    DownloadProgress? Progress = null, bool Anime = false);
+    DownloadProgress? Progress = null, bool Anime = false, List<WatchProvider>? Providers = null);
+
+/// <summary>A streaming service a title is on in Argentina. Kind stream (subscription) | free | ads; LogoUrl is a TMDB image or null.</summary>
+public sealed record WatchProvider(string Name, string? LogoUrl, string Kind);
 
 /// <summary>
 /// Where Radarr/Sonarr is with a title. Status searching|waiting|queued|downloading|importing|stalled|failed;
@@ -57,7 +60,7 @@ public sealed record CastMember(string Name, string? Character, string? PhotoUrl
 public sealed record DiscoverDetail(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
     DownloadProgress? Progress, bool Anime, string? BackdropUrl, List<string> Genres, int? RuntimeMinutes, double? Rating, string? Certification,
     string? Network, string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<CastMember> Cast, List<TrailerRef> Trailers,
-    List<SeasonInfo>? Seasons = null);
+    List<SeasonInfo>? Seasons = null, List<WatchProvider>? Providers = null);
 
 /// <summary>A regular season (never 0, specials) a series add can monitor. Episodes and Name come from TMDB when known.</summary>
 public sealed record SeasonInfo(int Number, int? Episodes, string? Name);
@@ -109,6 +112,8 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(List<TrailerRef>))]
 [JsonSerializable(typeof(List<DiscoverItem>))]
 [JsonSerializable(typeof(DiscoverDetail))]
+[JsonSerializable(typeof(WatchProvider))]
+[JsonSerializable(typeof(List<WatchProvider>))]
 [JsonSerializable(typeof(CancelResponse))]
 [JsonSerializable(typeof(SeasonInfo))]
 [JsonSerializable(typeof(List<SeasonInfo>))]
@@ -152,6 +157,8 @@ public sealed class JfItem
     public int? IndexNumberEnd { get; set; }
     public int? ParentIndexNumber { get; set; }
     public Dictionary<string, string?>? ProviderIds { get; set; }
+    /// <summary>Jellyfin's own path (its container view): the folder of a series, the file of a movie or episode.</summary>
+    public string? Path { get; set; }
     public JfUserData? UserData { get; set; }
     public List<JfTrailer>? RemoteTrailers { get; set; }
     public int? LocalTrailerCount { get; set; }
@@ -184,6 +191,12 @@ public sealed class RadarrMovie
     public int TmdbId { get; set; }
     public string? ImdbId { get; set; }
     public bool HasFile { get; set; }
+    public RadarrMovieFile? MovieFile { get; set; }
+}
+
+public sealed class RadarrMovieFile
+{
+    public string? Path { get; set; }
 }
 
 public sealed class SonarrSeries
@@ -191,7 +204,10 @@ public sealed class SonarrSeries
     public int Id { get; set; }
     public string? Title { get; set; }
     public int TvdbId { get; set; }
+    public int TmdbId { get; set; }
     public string? ImdbId { get; set; }
+    /// <summary>The series folder as Sonarr sees it (its own container path).</summary>
+    public string? Path { get; set; }
 }
 
 public sealed class SonarrEpisode
