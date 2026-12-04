@@ -16,6 +16,7 @@ public sealed class FakeValidator : ITokenValidator
         "tok-alice" => Task.FromResult<JellyfinUser?>(new JellyfinUser("alice", false)),
         "tok-bob" => Task.FromResult<JellyfinUser?>(new JellyfinUser("bob", false)),
         "tok-admin" => Task.FromResult<JellyfinUser?>(new JellyfinUser("admin", true)),
+        "tok-admin2" => Task.FromResult<JellyfinUser?>(new JellyfinUser("admin2", true)),
         "tok-down" => throw new JellyfinUnreachableException(new HttpRequestException()),
         _ => Task.FromResult<JellyfinUser?>(null),
     };

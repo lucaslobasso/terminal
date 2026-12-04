@@ -97,6 +97,10 @@ public static class DiscoverMap
     public static string? TmdbImage(string? path, string size) =>
         string.IsNullOrWhiteSpace(path) || !path.StartsWith('/') || path.Contains("..") ? null : TmdbImageBase + size + path.Trim();
 
+    /// <summary>Items without the titles in <paramref name="dismissed"/> (matched by kind and tmdbId).</summary>
+    public static List<DiscoverItem> WithoutDismissed(IEnumerable<DiscoverItem> items, HashSet<(string Kind, int TmdbId)> dismissed) =>
+        dismissed.Count == 0 ? items.ToList() : items.Where(i => i.TmdbId is not { } id || !dismissed.Contains((i.Kind, id))).ToList();
+
     public static string? Https(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return null;

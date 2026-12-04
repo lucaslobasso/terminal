@@ -76,6 +76,12 @@ public sealed partial class RequestService
     // ---- Trending (TMDB) ----
 
     /// <summary>Kind movie or series (this week's TMDB trending), or anime (popular Japanese animated series, as series items).</summary>
+    /// <summary>Called after a user's dismissals change. The recommendation unit clears its per-user seed cache here.</summary>
+    public void InvalidateUser(string userId)
+    {
+        // No per-user caches yet (trending is global and filtered per request).
+    }
+
     public async Task<List<DiscoverItem>> TrendingAsync(string kind, CancellationToken ct)
     {
         var trending = await TmdbTrendingAsync(kind, ct);
