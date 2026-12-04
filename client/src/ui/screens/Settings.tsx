@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { DEFAULT_SETTINGS } from '../../api/companion'
-import type { ArrOptionSet, ExtrasSettings, PendingRemoval, RemovalLogEntry, RequestOptions } from '../../api/companion'
+import type { ArrOptionSet, ExtrasSettings, PendingRemoval, RemovalLogEntry, RequestOptions, SeriesMonitor } from '../../api/companion'
 import type { UserSummary } from '../../api/types'
 import { LANGUAGES, NO_PREFS, languageLabel } from '../../player/tracks'
 import type { TrackPrefs } from '../../player/tracks'
@@ -24,6 +24,9 @@ const SUBTITLE_OPTIONS = ['', 'off'].concat(LANG_CODES)
 const MIN_DAYS = 1
 const MAX_DAYS = 60
 const SAVE_DELAY_MS = 600
+const SEASON_MODES: { id: SeriesMonitor; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'first', label: 'First' }, { id: 'latest', label: 'Latest' },
+]
 
 function optionLabel(code: string): string {
   if (!code) return 'Auto'
@@ -336,6 +339,13 @@ export function SettingsScreen(props: { active: boolean }) {
                 {addGroup('Series', options.series, settings.seriesProfileId != null ? settings.seriesProfileId : options.defaults.seriesProfileId,
                   settings.seriesRootFolder || options.defaults.seriesRootFolder,
                   (id) => change({ seriesProfileId: id }), (path) => change({ seriesRootFolder: path }))}
+                {options.series ? (
+                  <Setting name="Seasons" hint="Which seasons a one-press add of a show monitors. Choose seasons… on a show picks them one time.">
+                    {SEASON_MODES.map((m) => (
+                      <Button key={m.id} class={'btn-sm btn-chip' + (settings.seriesMonitor === m.id ? ' is-current' : '')} onClick={() => change({ seriesMonitor: m.id })}>{m.label}</Button>
+                    ))}
+                  </Setting>
+                ) : null}
                 {!options.movie && !options.series ? <div class="list-empty">Neither Radarr nor Sonarr is set up.</div> : null}
               </div>
             ) : null}

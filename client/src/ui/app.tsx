@@ -74,7 +74,7 @@ export type Route =
   | { name: 'search' }
   | { name: 'detail'; id: string }
   /** A movie or show that may not be in the library yet (from Search's Add to library). */
-  | { name: 'discover'; item: DiscoverItem }
+  | { name: 'discover'; item: DiscoverItem; pickSeasons?: boolean }
   | { name: 'player'; id: string; restart?: boolean }
   | { name: 'settings' }
   /** Trailers or recaps: a light player that steps through `sources`. */
@@ -579,7 +579,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
             if (r.name === 'library') return <LibraryScreen key={e.key} active={active} id={r.id} title={r.title} />
             if (r.name === 'search') return <Search key={e.key} active={active} />
             if (r.name === 'detail') return <Detail key={e.key} active={active} id={r.id} />
-            if (r.name === 'discover') return <DiscoverDetail key={e.key} active={active} item={r.item} />
+            if (r.name === 'discover') return <DiscoverDetail key={e.key} active={active} item={r.item} pickSeasons={r.pickSeasons} />
             if (r.name === 'settings') return <SettingsScreen key={e.key} active={active} />
             if (r.name === 'trailer') return <TrailerScreen key={e.key} active={active} title={r.title} sources={r.sources} />
             return <PlayerScreen key={e.key} active={active} id={r.id} restart={!!r.restart} />

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { CompanionError, CompanionExtras, LocalExtras, probeCompanion, resolveJellyfinUrl } from './companion'
+import type { DiscoverItem } from './companion'
+import { CompanionError, CompanionExtras, LocalExtras, probeCompanion, requestBody, resolveJellyfinUrl } from './companion'
 
 describe('resolveJellyfinUrl', () => {
   it('keeps a full address as it is, minus trailing slashes', () => {
@@ -195,5 +196,25 @@ describe('CompanionExtras', () => {
     await expect(l.discoverDetail()).rejects.toThrow(/Terminal server/)
     await expect(l.discoverRecaps()).rejects.toThrow(/Terminal server/)
     await expect(l.cancelRequest()).rejects.toThrow(/Terminal server/)
+  })
+})
+
+describe('requestBody', () => {
+  const series = { kind: 'series', title: 'S', tmdbId: 5, tvdbId: 9 } as DiscoverItem
+  const movie = { kind: 'movie', title: 'M', tmdbId: 7, tvdbId: null } as DiscoverItem
+
+  it('sends no season fields without a choice', () => {
+    expect(requestBody(series)).toEqual({ kind: 'series', tmdbId: 5, tvdbId: 9 })
+  })
+
+  it('sends the monitor of each choice', () => {
+    for (const m of ['all', 'first', 'latest'] as const) {
+      expect(requestBody(series, { monitor: m })).toEqual({ kind: 'series', tmdbId: 5, tvdbId: 9, monitor: m })
+    }
+    expect(requestBody(series, { monitor: 'pick', seasons: [1, 3] })).toEqual({ kind: 'series', tmdbId: 5, tvdbId: 9, monitor: 'pick', seasons: [1, 3] })
+  })
+
+  it('ignores the choice for a movie', () => {
+    expect(requestBody(movie, { monitor: 'latest' })).toEqual({ kind: 'movie', tmdbId: 7 })
   })
 })

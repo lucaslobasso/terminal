@@ -3,7 +3,7 @@
 // own page when it is already there); the long-press menu adds or cancels in one step.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { DiscoverItem, DiscoverState, Progress } from '../api/companion'
+import type { DiscoverItem, DiscoverState, Progress, SeasonChoice } from '../api/companion'
 import { useApp, useKeys } from './app'
 import { Button, Row, errorText, useMenuEvent } from './components'
 import { badgeLabel, discoverKey, openTarget, shownState } from './discover-state'
@@ -111,7 +111,7 @@ export function useAdd(resetKey: string, live: DiscoverItem[] = []) {
     return o ? o.progress : item.progress
   }
 
-  const add = (item: DiscoverItem, done?: (state: DiscoverState) => void) => {
+  const add = (item: DiscoverItem, done?: (state: DiscoverState) => void, choice?: SeasonChoice) => {
     const key = discoverKey(item)
     if (flight.current[key]) return
     const state = stateOf(item)
@@ -120,7 +120,7 @@ export function useAdd(resetKey: string, live: DiscoverItem[] = []) {
     flight.current[key] = true
     const before = over[key]
     set(key, { state: 'downloading', progress: SEARCHING })
-    extras.request(item).then(
+    extras.request(item, choice).then(
       (r) => {
         flight.current[key] = false
         set(key, { state: r.state, progress: r.state === 'downloading' ? SEARCHING : null })
@@ -167,8 +167,8 @@ export function shown(item: DiscoverItem, state: DiscoverState, progress: Progre
  */
 export function useOpenDiscover() {
   const { api, nav } = useApp()
-  return (item: DiscoverItem) => {
-    const page = () => nav.push({ name: 'discover', item })
+  return (item: DiscoverItem, pickSeasons?: boolean) => {
+    const page = () => nav.push({ name: 'discover', item, pickSeasons })
     if (openTarget(item.state) !== 'library') { page(); return }
     api.findByProviderIds(item.kind, { tmdb: item.tmdbId, tvdb: item.tvdbId }, item.title).then(
       (m) => { if (m) nav.open(m); else page() },
@@ -183,6 +183,8 @@ export interface DiscoverMenuRequest {
   onAdd: () => void
   onCancel: () => void
   onOpen: () => void
+  /** Series: open the page with the season picker. */
+  onChoose?: () => void
 }
 
 /** The long-press menu of a card: add or cancel in one step, or open its page. */
@@ -214,6 +216,10 @@ export function DiscoverSheet(props: { req: DiscoverMenuRequest; onClose: () => 
 
   const entries: { key: string; icon: IconName; label: string; run: () => void; danger?: boolean }[] = []
   if (req.state === 'none') entries.push({ key: 'add', icon: 'plus', label: 'Add to library', run: () => { props.onClose(); req.onAdd() } })
+  if (req.state === 'none' && req.item.kind === 'series' && req.onChoose) {
+    const choose = req.onChoose
+    entries.push({ key: 'seasons', icon: 'list-view', label: 'Choose seasons…', run: () => { props.onClose(); choose() } })
+  }
   if (req.state === 'downloading') entries.push({ key: 'cancel', icon: 'close', label: 'Cancel download', danger: true, run: () => setConfirm(true) })
   entries.push({
     key: 'open', icon: req.state === 'available' ? 'play' : 'info',
