@@ -12,6 +12,7 @@ import { Button, episodeParts, errorText, joinDot } from './components'
 import { focusEl, focusFirst, popScope, pushScope } from './focus'
 import { Icon } from './transit/src/Icon'
 import type { IconName } from './transit/src/Icon'
+import { rlog } from './transit/src/shell/remote-log'
 
 function itemTitle(it: MediaItem): string {
   return it.kind === 'episode' && it.seriesTitle ? it.seriesTitle : it.title
@@ -115,14 +116,18 @@ export function ActionSheet(props: { req: ActionsRequest; onClose: () => void })
   const doDelete = async (c: DeleteChoice) => {
     if (busy) return
     setBusy(true)
+    // TV diagnostics (`docker logs terminal | grep tvlog`): the press reached the request.
+    rlog('delete', c.scope + ' ' + c.itemId + ' (' + itemTitle(item) + ')')
     try {
       const r = await extras.deleteItem(c.itemId, c.scope)
+      rlog('delete', 'done: ' + r.message)
       toast(r.message || (r.deleted === 1 ? 'Deleted' : 'Deleted ' + r.deleted + ' items'))
       if (req.onDone) req.onDone('deleted')
       props.onClose()
     } catch (e) {
       if (!alive.current) return
       setBusy(false)
+      rlog('delete', 'failed: ' + errorText(e), 'warn')
       toast('Could not delete: ' + errorText(e))
     }
   }
@@ -140,6 +145,7 @@ export function ActionSheet(props: { req: ActionsRequest; onClose: () => void })
           <h2 class="dialog-title">Delete “{itemTitle(item)}”?</h2>
           <p class="dialog-text">
             The files are deleted through Radarr or Sonarr, which also stop downloading them again.
+            Something added by hand, outside Radarr or Sonarr, cannot be deleted here.
             This cannot be undone.
           </p>
           <div class="dialog-actions">

@@ -133,6 +133,8 @@ public sealed class JfItem
     public int? IndexNumberEnd { get; set; }
     public int? ParentIndexNumber { get; set; }
     public Dictionary<string, string?>? ProviderIds { get; set; }
+    /// <summary>Jellyfin's own path (its container view): the folder of a series, the file of a movie or episode.</summary>
+    public string? Path { get; set; }
     public JfUserData? UserData { get; set; }
     public List<JfTrailer>? RemoteTrailers { get; set; }
     public int? LocalTrailerCount { get; set; }
@@ -165,6 +167,12 @@ public sealed class RadarrMovie
     public int TmdbId { get; set; }
     public string? ImdbId { get; set; }
     public bool HasFile { get; set; }
+    public RadarrMovieFile? MovieFile { get; set; }
+}
+
+public sealed class RadarrMovieFile
+{
+    public string? Path { get; set; }
 }
 
 public sealed class SonarrSeries
@@ -172,7 +180,10 @@ public sealed class SonarrSeries
     public int Id { get; set; }
     public string? Title { get; set; }
     public int TvdbId { get; set; }
+    public int TmdbId { get; set; }
     public string? ImdbId { get; set; }
+    /// <summary>The series folder as Sonarr sees it (its own container path).</summary>
+    public string? Path { get; set; }
 }
 
 public sealed class SonarrEpisode

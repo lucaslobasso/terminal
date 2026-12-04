@@ -7,7 +7,10 @@ import { parseTrailerQuality, ytStreamUrl, type TrailerQuality } from './youtube
 import type { ItemMarks, Range, SeasonTemplate, SkipData } from '../player/skip'
 import type { TrackPrefs } from '../player/tracks'
 import { loadJson, saveJson } from '../store'
-import { companionAuthHeaders, companionCredentials, companionMediaUrl, notifyUnauthorized } from '../auth'
+import { companionAuthHeaders, companionCredentials, companionMediaUrl, notifyUnauthorized, transitDeviceKey } from '../auth'
+import { rlog } from '../ui/transit/src/shell/remote-log'
+
+declare const __TIZEN__: boolean
 
 export interface Capabilities {
   /** Radarr or Sonarr is configured, so items can be deleted. */
@@ -314,6 +317,24 @@ function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {
   })
 }
 
+/**
+ * The text shown for a failed companion request. `served` is the server's own message, used for a 409
+ * and, with `serverText404`, a 404. A 401 on the TV without a device key means the installed app was
+ * built before the PIN gate: every change (delete, keep, hide...) fails until it is reinstalled.
+ */
+export function failureText(status: number, served: string, onTvWithoutKey: boolean): string {
+  if (served) return served
+  if (status === 401) {
+    return onTvWithoutKey
+      ? 'The Terminal server refused this TV: this app has no device key, so reinstall the .wgt built with it'
+      : 'The Terminal server refused the request: sign in again'
+  }
+  return status === 403 ? 'Only an administrator can do that'
+    : status === 404 ? 'Not found on the Terminal server'
+    : status === 501 ? 'Not set up on the Terminal server'
+    : 'Terminal server error ' + status
+}
+
 export class CompanionError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -350,10 +371,9 @@ export class CompanionExtras implements Extras {
           if (j && typeof j.error === 'string') served = j.error
         } catch (e) { /* no body */ }
       }
-      const msg = served ? served : res.status === 403 ? 'Only an administrator can do that'
-        : res.status === 404 ? 'Not found on the Terminal server'
-        : res.status === 501 ? 'Not set up on the Terminal server'
-        : 'Terminal server error ' + res.status
+      const msg = failureText(res.status, served, __TIZEN__ && !transitDeviceKey())
+      // TV diagnostics (`docker logs terminal | grep tvlog`): every refused change, with its status.
+      if (method !== 'GET') rlog('companion', method + ' ' + path.split('?')[0] + ' -> ' + res.status + ': ' + msg, 'warn')
       throw new CompanionError(res.status, msg)
     }
     return res.status === 204 ? null : res.json()
@@ -391,7 +411,9 @@ export class CompanionExtras implements Extras {
         request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin,
       }
     } catch (e) {
-      // An older server without the endpoint simply has none of these.
+      // An older server without the endpoint simply has none of these. Logged, since on the TV a 401
+      // here (no device key) silently hides Delete, Keep and the other admin actions.
+      rlog('companion', 'capabilities failed: ' + (e && (e as Error).message ? (e as Error).message : String(e)), 'warn')
       return NO_CAPABILITIES
     }
   }
