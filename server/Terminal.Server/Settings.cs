@@ -42,6 +42,10 @@ public static class SettingsUpdate
                     if (v.ValueKind != JsonValueKind.String || v.GetString() is not ("2160" or "1080" or "720" or "low")) return "trailerQuality must be \"2160\", \"1080\", \"720\" or \"low\"";
                     s = s with { TrailerQuality = v.GetString()! };
                     break;
+                case "seriesMonitor":
+                    if (v.ValueKind != JsonValueKind.String || v.GetString() is not ("all" or "first" or "latest")) return "seriesMonitor must be \"all\", \"first\" or \"latest\"";
+                    s = s with { SeriesMonitor = v.GetString()! };
+                    break;
                 case "movieProfileId" or "seriesProfileId":
                 {
                     int? id = null;
@@ -75,4 +79,26 @@ public static class SettingsUpdate
     /// <summary>A Radarr/Sonarr root folder path: 1-300 characters after trimming, no control characters.</summary>
     public static bool ValidRootFolder(string? s) =>
         s?.Trim() is { Length: >= 1 and <= 300 } t && !t.Any(char.IsControl);
+}
+
+public static class RequestParse
+{
+    public const int MaxPicked = 200;
+    public const int MaxSeason = 1000;
+
+    /// <summary>
+    /// Validates the season choice of POST /api/request. Monitor is for series only (all|first|latest|pick); pick needs
+    /// 1-200 seasons, each 1-1000 (deduplicated, sorted); seasons are rejected unless monitor is pick. A null monitor
+    /// means "use the saved setting". Error is the 400 text, or null.
+    /// </summary>
+    public static (string? Error, string? Mode, List<int>? Picked) Seasons(string? kind, string? monitor, List<int>? seasons)
+    {
+        if (monitor is null) return seasons is null ? (null, null, null) : ("seasons needs monitor \"pick\"", null, null);
+        if (kind != "series") return ("monitor is only for series", null, null);
+        if (monitor is not ("all" or "first" or "latest" or "pick")) return ("monitor must be all, first, latest or pick", null, null);
+        if (monitor != "pick") return seasons is null ? (null, monitor, null) : ("seasons needs monitor \"pick\"", null, null);
+        if (seasons is null || seasons.Count is < 1 or > MaxPicked) return ($"pick needs 1-{MaxPicked} seasons", null, null);
+        if (seasons.Any(n => n is < 1 or > MaxSeason)) return ($"seasons must be between 1 and {MaxSeason}", null, null);
+        return (null, "pick", seasons.Distinct().Order().ToList());
+    }
 }

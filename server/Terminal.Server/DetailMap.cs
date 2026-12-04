@@ -6,7 +6,7 @@ namespace Terminal.Server;
 /// <summary>Metadata for a detail page, from Radarr/Sonarr or from TMDB. Empty lists and nulls when unknown.</summary>
 public sealed record DetailParts(string? Backdrop, List<string> Genres, int? Runtime, double? Rating, string? Certification, string? Network,
     string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<TrailerRef> Trailers, List<CastMember> Cast, string? Overview,
-    bool Anime = false)
+    bool Anime = false, List<SeasonInfo>? TmdbSeasons = null)
 {
     public static readonly DetailParts Empty = new(null, [], null, null, null, null, null, null, null, null, [], [], null);
 }
@@ -154,7 +154,34 @@ public static class DetailMap
             TmdbTrailers(t["videos"]),
             Cast(t[movie ? "credits" : "aggregate_credits"]),
             Str(t["overview"]),
-            DiscoverMap.IsAnime(genres, Str(t["original_language"]), null, countries));
+            DiscoverMap.IsAnime(genres, Str(t["original_language"]), null, countries),
+            movie ? null : TmdbSeasons(t["seasons"]));
+    }
+
+    /// <summary>TMDB /tv/{id} seasons[]: regular seasons only (season_number above 0) with episode_count and name.</summary>
+    public static List<SeasonInfo> TmdbSeasons(JsonNode? seasons) =>
+        seasons is JsonArray a
+            ? a.OfType<JsonObject>()
+                .Select(s => (Number: DiscoverMap.Int(s["season_number"]), Episodes: PositiveInt(s["episode_count"]), Name: Str(s["name"])))
+                .Where(s => s.Number is > 0)
+                .DistinctBy(s => s.Number)
+                .Select(s => new SeasonInfo(s.Number!.Value, s.Episodes, s.Name))
+                .ToList()
+            : [];
+
+    /// <summary>The regular season numbers (above 0) of a Sonarr lookup or series resource.</summary>
+    public static List<int> LookupSeasonNumbers(JsonObject? sonarr) =>
+        (sonarr?["seasons"] as JsonArray)?.OfType<JsonObject>().Select(s => DiscoverMap.Int(s["seasonNumber"])).OfType<int>().Where(n => n > 0)
+            .Distinct().Order().ToList() ?? [];
+
+    /// <summary>
+    /// The seasons a series add can choose from: Sonarr's own regular seasons (what an add can monitor), each with
+    /// TMDB's episode count and name when TMDB knows that season. Sorted; never season 0.
+    /// </summary>
+    public static List<SeasonInfo> Seasons(IEnumerable<int> sonarrNumbers, IEnumerable<SeasonInfo>? tmdb)
+    {
+        var known = (tmdb ?? []).Where(s => s.Number > 0).DistinctBy(s => s.Number).ToDictionary(s => s.Number);
+        return sonarrNumbers.Where(n => n > 0).Distinct().Order().Select(n => known.GetValueOrDefault(n) ?? new SeasonInfo(n, null, null)).ToList();
     }
 
     /// <summary>The first yt-resolver search result with a valid id, as a trailer.</summary>
@@ -168,7 +195,7 @@ public static class DetailMap
     /// fills gaps and supplies cast and the backdrop (w1280 preferred). Trailers: TMDB's, then Radarr's, then the
     /// yt-resolver pick when there are none.
     /// </summary>
-    public static DiscoverDetail Compose(DiscoverItem item, DetailParts arr, DetailParts? tmdb, TrailerRef? ytFallback)
+    public static DiscoverDetail Compose(DiscoverItem item, DetailParts arr, DetailParts? tmdb, TrailerRef? ytFallback, IEnumerable<int>? sonarrSeasons = null)
     {
         tmdb ??= DetailParts.Empty;
         var trailers = tmdb.Trailers.Concat(arr.Trailers).DistinctBy(t => t.YoutubeId).Take(MaxTrailers).ToList();
@@ -186,6 +213,7 @@ public static class DetailMap
             arr.Status ?? tmdb.Status,
             arr.ReleaseDate ?? tmdb.ReleaseDate,
             tmdb.Cast,
-            trailers);
+            trailers,
+            item.Kind == "movie" ? [] : Seasons(sonarrSeasons ?? [], tmdb.TmdbSeasons));
     }
 }

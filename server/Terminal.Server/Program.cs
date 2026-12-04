@@ -281,10 +281,12 @@ authed.MapPost("/request", async (HttpContext http, Store store, RequestService 
 {
     if (!User(http).IsAdmin) return Forbidden();
     if (CheckTitle(body.Kind, body.TmdbId, body.TvdbId) is { } why) return Bad(why);
+    var (seasonError, mode, picked) = RequestParse.Seasons(body.Kind, body.Monitor, body.Seasons);
+    if (seasonError is not null) return Bad(seasonError);
     if (ArrMissing(requests, body.Kind!) is { } missing) return missing;
     try
     {
-        var outcome = await requests.AddAsync(body.Kind!, body.TmdbId, body.TvdbId, store.GetSettings(), http.RequestAborted);
+        var outcome = await requests.AddAsync(body.Kind!, body.TmdbId, body.TvdbId, mode, picked, store.GetSettings(), http.RequestAborted);
         return outcome.Added is { } added ? Results.Json(added, TerminalJson.Default.RequestResponse) : Error(outcome.Status, outcome.Message);
     }
     catch (UpstreamException e)
