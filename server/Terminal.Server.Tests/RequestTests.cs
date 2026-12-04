@@ -117,12 +117,73 @@ public class DiscoverMapTests
         Assert.Null(b["ratings"]);
     }
 
-    [Fact]
-    public void Series_body_monitors_everything()
+    [Theory]
+    [InlineData("all", new[] { 1, 2, 5 })]
+    [InlineData("first", new[] { 1 })]
+    [InlineData("latest", new[] { 5 })]
+    [InlineData("pick", new[] { 2, 5 })]
+    public void Season_flags_by_mode_with_gaps_and_specials(string mode, int[] expected)
     {
-        var lookup = JsonNode.Parse("""{"title":"Frieren","tvdbId":424536,"titleSlug":"frieren","seriesType":"anime","seasons":[{"seasonNumber":0,"monitored":false},{"seasonNumber":1,"monitored":false}]}""")!.AsObject();
+        var flags = DiscoverMap.SeasonFlags([0, 1, 2, 5], mode, [2, 5, 0]);
+        Assert.False(flags[0]);
+        Assert.Equal(expected, flags.Where(f => f.Value).Select(f => f.Key).Order());
+    }
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("first")]
+    [InlineData("latest")]
+    [InlineData("pick")]
+    public void Season_flags_with_only_specials_monitor_nothing_and_do_not_throw(string mode)
+    {
+        var flags = DiscoverMap.SeasonFlags([0], mode, [0]);
+        Assert.Equal([0], flags.Keys);
+        Assert.False(flags[0]);
+        Assert.Empty(DiscoverMap.SeasonFlags([], mode, null));
+    }
+
+    [Fact]
+    public void Series_body_per_mode()
+    {
+        var lookup = JsonNode.Parse("""{"title":"X","tvdbId":1,"seasons":[{"seasonNumber":0},{"seasonNumber":1},{"seasonNumber":2},{"seasonNumber":3}]}""")!.AsObject();
+        static string Of(JsonObject b) =>
+            b["addOptions"]!["monitor"]!.GetValue<string>() + ":" + string.Concat(b["seasons"]!.AsArray().Select(s => s!["monitored"]!.GetValue<bool>() ? "1" : "0"));
+        Assert.Equal("firstSeason:0100", Of(DiscoverMap.SeriesBody(lookup, 1, "/tv", "first")));
+        Assert.Equal("lastSeason:0001", Of(DiscoverMap.SeriesBody(lookup, 1, "/tv", "latest")));
+        Assert.Equal("skip:0011", Of(DiscoverMap.SeriesBody(lookup, 1, "/tv", "pick", [2, 3])));
+        var all = DiscoverMap.SeriesBody(lookup, 1, "/tv", "all");
+        Assert.Equal("all:0111", Of(all));
+        Assert.True(all["addOptions"]!["searchForMissingEpisodes"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void Request_parse_validates_the_season_choice()
+    {
+        Assert.Equal((null, null, null), RequestParse.Seasons("series", null, null));
+        Assert.Equal((null, null, null), RequestParse.Seasons("movie", null, null));
+        Assert.Equal((null, "first", null), RequestParse.Seasons("series", "first", null));
+        var picked = RequestParse.Seasons("series", "pick", [3, 1, 3]);
+        Assert.Null(picked.Error);
+        Assert.Equal("pick", picked.Mode);
+        Assert.Equal([1, 3], picked.Picked);
+        Assert.NotNull(RequestParse.Seasons("movie", "all", null).Error);
+        Assert.NotNull(RequestParse.Seasons("series", "some", null).Error);
+        Assert.NotNull(RequestParse.Seasons("series", "pick", null).Error);
+        Assert.NotNull(RequestParse.Seasons("series", "pick", []).Error);
+        Assert.NotNull(RequestParse.Seasons("series", "pick", [0]).Error);
+        Assert.NotNull(RequestParse.Seasons("series", "pick", [1001]).Error);
+        Assert.NotNull(RequestParse.Seasons("series", "pick", Enumerable.Range(1, 201).ToList()).Error);
+        Assert.Null(RequestParse.Seasons("series", "pick", Enumerable.Range(1, 200).ToList()).Error);
+        Assert.NotNull(RequestParse.Seasons("series", "all", [1]).Error);
+        Assert.NotNull(RequestParse.Seasons("series", null, [1]).Error);
+    }
+
+    [Fact]
+    public void Series_body_monitors_every_regular_season_but_not_specials()
+    {
+        var lookup = JsonNode.Parse("""{"title":"Frieren","tvdbId":424536,"titleSlug":"frieren","seriesType":"anime","seasons":[{"seasonNumber":0,"monitored":true},{"seasonNumber":1,"monitored":false}]}""")!.AsObject();
         var b = DiscoverMap.SeriesBody(lookup, 2, "/tv");
-        Assert.All(b["seasons"]!.AsArray(), s => Assert.True(s!["monitored"]!.GetValue<bool>()));
+        Assert.Equal([false, true], b["seasons"]!.AsArray().Select(s => s!["monitored"]!.GetValue<bool>()));
         Assert.Equal(2, b["seasons"]!.AsArray().Count);
         Assert.Equal("anime", DiscoverMap.Str(b["seriesType"]));
         Assert.True(b["seasonFolder"]!.GetValue<bool>());
@@ -450,6 +511,85 @@ public class RequestApiTests : IDisposable
         Assert.All(sent["seasons"]!.AsArray(), s => Assert.True(s!["monitored"]!.GetValue<bool>()));
         Assert.Null(sent["languageProfileId"]);
         Assert.Empty(Up.CallsTo(HttpMethod.Get, Tmdb));
+    }
+
+    private void SeriesAddSetup()
+    {
+        Up.Get(Sonarr + "/api/v3/series/lookup?term=tvdb%3A424536", """
+            [{"title":"Frieren","tvdbId":424536,"seasons":[{"seasonNumber":0},{"seasonNumber":1},{"seasonNumber":2},{"seasonNumber":3}]}]
+            """);
+        Up.Get(Sonarr + "/api/v3/series?tvdbId=424536", "[]");
+        Choices(Sonarr, profiles: """[{"id":3,"name":"HD-1080p"}]""", roots: """[{"path":"/tv"}]""");
+        Up.Json(HttpMethod.Post, Sonarr + "/api/v3/series", """{"id":5,"title":"Frieren"}""", HttpStatusCode.Created);
+    }
+
+    private JsonNode SentSeries() => JsonNode.Parse(Up.CallsTo(HttpMethod.Post, Sonarr).Single().Body!)!;
+
+    [Fact]
+    public async Task Add_series_first_season_only()
+    {
+        SeriesAddSetup();
+        var res = await Admin.PostAsync("/api/request", Json("""{"kind":"series","tvdbId":424536,"monitor":"first"}"""));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var sent = SentSeries();
+        Assert.Equal("firstSeason", sent["addOptions"]!["monitor"]!.GetValue<string>());
+        Assert.Equal([false, true, false, false], sent["seasons"]!.AsArray().Select(s => s!["monitored"]!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public async Task Add_series_picked_seasons()
+    {
+        SeriesAddSetup();
+        var res = await Admin.PostAsync("/api/request", Json("""{"kind":"series","tvdbId":424536,"monitor":"pick","seasons":[3,2,2]}"""));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var sent = SentSeries();
+        Assert.Equal("skip", sent["addOptions"]!["monitor"]!.GetValue<string>());
+        Assert.Equal([false, false, true, true], sent["seasons"]!.AsArray().Select(s => s!["monitored"]!.GetValue<bool>()));
+        Assert.True(sent["addOptions"]!["searchForMissingEpisodes"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Add_series_pick_of_a_missing_season_is_422_and_adds_nothing()
+    {
+        SeriesAddSetup();
+        var res = await Admin.PostAsync("/api/request", Json("""{"kind":"series","tvdbId":424536,"monitor":"pick","seasons":[2,9]}"""));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, res.StatusCode);
+        Assert.Equal("Season 9 doesn't exist", (await Body(res)).GetProperty("error").GetString());
+        Assert.Empty(Up.CallsTo(HttpMethod.Post, Sonarr));
+    }
+
+    [Fact]
+    public async Task Add_series_without_monitor_uses_the_saved_setting()
+    {
+        SeriesAddSetup();
+        Assert.Equal(HttpStatusCode.NoContent, (await Admin.PutAsync("/api/settings", Json("""{"seriesMonitor":"latest"}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Admin.PostAsync("/api/request", Json("""{"kind":"series","tvdbId":424536}"""))).StatusCode);
+        var sent = SentSeries();
+        Assert.Equal("lastSeason", sent["addOptions"]!["monitor"]!.GetValue<string>());
+        Assert.Equal([false, false, false, true], sent["seasons"]!.AsArray().Select(s => s!["monitored"]!.GetValue<bool>()));
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"series","tvdbId":1,"monitor":"some"}""")]
+    [InlineData("""{"kind":"series","tvdbId":1,"monitor":"pick"}""")]
+    [InlineData("""{"kind":"series","tvdbId":1,"monitor":"pick","seasons":[0]}""")]
+    [InlineData("""{"kind":"series","tvdbId":1,"monitor":"all","seasons":[1]}""")]
+    [InlineData("""{"kind":"movie","tmdbId":1,"monitor":"all"}""")]
+    public async Task Request_rejects_a_bad_season_choice(string body)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PostAsync("/api/request", Json(body))).StatusCode);
+        Assert.Empty(Up.CallsTo(HttpMethod.Post, Sonarr));
+    }
+
+    [Fact]
+    public async Task Series_monitor_setting_round_trips_and_rejects_bad_values()
+    {
+        Assert.Equal("all", (await Body(await Admin.GetAsync("/api/settings"))).GetProperty("seriesMonitor").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await Admin.PutAsync("/api/settings", Json("""{"seriesMonitor":"first"}"""))).StatusCode);
+        Assert.Equal("first", (await Body(await Admin.GetAsync("/api/settings"))).GetProperty("seriesMonitor").GetString());
+        foreach (var bad in new[] { """{"seriesMonitor":"pick"}""", """{"seriesMonitor":null}""", """{"seriesMonitor":1}""" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await Admin.PutAsync("/api/settings", Json(bad))).StatusCode);
+        Assert.Equal("first", (await Body(await Admin.GetAsync("/api/settings"))).GetProperty("seriesMonitor").GetString());
     }
 
     [Fact]

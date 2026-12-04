@@ -171,29 +171,56 @@ public static class DiscoverMap
     }
 
     /// <summary>
-    /// POST /api/v3/series from a Sonarr lookup result: every season monitored, season folders, search for missing.
+    /// Which seasons a series add monitors. Season 0 (specials) is never monitored. all = every season, first = the
+    /// lowest regular season, latest = the highest, pick = only <paramref name="picked"/>. A series without regular
+    /// seasons gets first/latest like all (nothing to choose between).
+    /// </summary>
+    public static Dictionary<int, bool> SeasonFlags(IEnumerable<int> numbers, string mode, IReadOnlyCollection<int>? picked)
+    {
+        var all = numbers.Distinct().ToList();
+        var regular = all.Where(n => n > 0).ToList();
+        var flags = new Dictionary<int, bool>();
+        foreach (var n in all)
+            flags[n] = n > 0 && mode switch
+            {
+                "first" => n == regular.Min(),
+                "latest" => n == regular.Max(),
+                "pick" => picked?.Contains(n) == true,
+                _ => true,
+            };
+        return flags;
+    }
+
+    /// <summary>
+    /// POST /api/v3/series from a Sonarr lookup result: season folders, search for missing, and the seasons chosen by
+    /// <paramref name="mode"/> (all|first|latest|pick, see <see cref="SeasonFlags"/>). Specials stay unmonitored.
     /// A title detected as anime is added with seriesType "anime" (absolute numbering); otherwise the lookup's type.
     /// </summary>
-    public static JsonObject SeriesBody(JsonObject lookup, int profileId, string rootFolder)
+    public static JsonObject SeriesBody(JsonObject lookup, int profileId, string rootFolder, string mode = "all", IReadOnlyCollection<int>? picked = null)
     {
         var body = new JsonObject();
         Copy(lookup, body, "title", "tvdbId", "tmdbId", "imdbId", "year", "titleSlug", "images");
         var seasons = new JsonArray();
-        if (lookup["seasons"] is JsonArray src)
-            foreach (var season in src)
-                if (season is JsonObject so)
-                {
-                    var copy = (JsonObject)so.DeepClone();
-                    copy["monitored"] = true;
-                    seasons.Add((JsonNode)copy);
-                }
+        var objects = (lookup["seasons"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+        var flags = SeasonFlags(objects.Select(o => Int(o["seasonNumber"])).OfType<int>(), mode, picked);
+        foreach (var so in objects)
+        {
+            var copy = (JsonObject)so.DeepClone();
+            copy["monitored"] = Int(so["seasonNumber"]) is { } n && flags.GetValueOrDefault(n);
+            seasons.Add((JsonNode)copy);
+        }
         body["seasons"] = seasons;
         body["qualityProfileId"] = profileId;
         body["rootFolderPath"] = rootFolder;
         body["monitored"] = true;
         body["seasonFolder"] = true;
         body["seriesType"] = IsAnime(lookup) ? "anime" : Text(Str(lookup["seriesType"])) ?? "standard";
-        body["addOptions"] = new JsonObject { ["monitor"] = "all", ["searchForMissingEpisodes"] = true };
+        // Sonarr v4 (src/NzbDrone.Core/Tv/MonitoringOptions.cs, EpisodeMonitoredService.cs): MonitorTypes.Skip
+        // "skip[s] episode level monitoring and use[s] season information when series was added", so the per-season
+        // flags above decide for pick (None unmonitors everything and the series itself, see AddSeriesService; Unknown
+        // takes the legacy path). first/latest use FirstSeason / LastSeason (LatestSeason is [Obsolete]).
+        var monitor = mode switch { "first" => "firstSeason", "latest" => "lastSeason", "pick" => "skip", _ => "all" };
+        body["addOptions"] = new JsonObject { ["monitor"] = monitor, ["searchForMissingEpisodes"] = true };
         return body;
     }
 }

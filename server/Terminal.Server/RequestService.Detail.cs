@@ -206,7 +206,7 @@ public sealed partial class RequestService
 
         var arr = kind == "movie" ? DetailMap.FromRadarr(found.Node) : DetailMap.FromSonarr(found.Node);
         var (tmdb, yt) = await ExtrasAsync(kind, item, arr.Trailers.Count > 0, ct);
-        return ServiceOutcome<DiscoverDetail>.Ok(DetailMap.Compose(item, arr, tmdb, yt));
+        return ServiceOutcome<DiscoverDetail>.Ok(DetailMap.Compose(item, arr, tmdb, yt, kind == "movie" ? null : DetailMap.LookupSeasonNumbers(found.Node)));
     }
 
     /// <summary>
