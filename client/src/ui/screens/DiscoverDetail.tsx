@@ -8,6 +8,7 @@ import { ScreenFrame, useApp } from '../app'
 import { Button, Row, errorText, initial, runtime } from '../components'
 import { shown, useAdd } from '../discover'
 import { bytesText, discoverKey, etaText, progressMessage } from '../discover-state'
+import { useDismissed } from '../dismissed'
 import { ensureFocus } from '../focus'
 
 const POLL_MS = 5000
@@ -67,6 +68,9 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
   const state: DiscoverState = detail && detail.state === 'available' ? 'available' : add.stateOf(base)
   const progress = add.progressOf(base)
   const isSeries = base.kind === 'series'
+  const dismissed = useDismissed()
+  const canDismiss = features.trending && features.isAdmin && base.tmdbId != null && state !== 'available'
+  const isHidden = canDismiss && dismissed.hidden(base)
 
   const load = () => extras.discoverDetail(props.item).then(
     (d) => { setDetail(d); setFailed('') },
@@ -84,7 +88,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
 
   useEffect(() => {
     if (props.active) ensureFocus()
-  }, [!!detail, state])
+  }, [!!detail, state, isHidden])
 
   // Progress moves on the server; ask again every 5 s while this page is in view.
   useEffect(() => {
@@ -191,6 +195,21 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem }) {
   }
   if (isSeries && features.recaps) {
     buttons.push(<Button key="recaps" icon="history" onClick={openRecaps} disabled={busy === 'recaps'}>Recaps</Button>)
+  }
+
+  if (isHidden) {
+    buttons.push(
+      <Button key="restore" class="btn-ghost" icon="undo" onClick={() => {
+        if (base.tmdbId != null) dismissed.restore(base.kind, base.tmdbId).then((ok) => { if (ok) toast('Restored ' + base.title) })
+      }}>Hidden · Restore</Button>,
+    )
+  } else if (canDismiss) {
+    const hide = (reason: 'watched' | 'not_interested') => () => {
+      dismissed.dismiss(base, reason)
+      nav.back()
+    }
+    buttons.push(<Button key="watched" class="btn-ghost" icon="check-circle" onClick={hide('watched')}>Watched</Button>)
+    buttons.push(<Button key="not-interested" class="btn-ghost" icon="eye-off" onClick={hide('not_interested')}>Not interested</Button>)
   }
 
   // ---- facts ----

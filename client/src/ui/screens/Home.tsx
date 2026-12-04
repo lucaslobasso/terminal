@@ -10,6 +10,10 @@ import {
   useReactivated,
 } from '../components'
 import { ensureFocus, focusFirst, focused } from '../focus'
+import { shown, useAdd, useOpenDiscover } from '../discover'
+import type { DiscoverItem } from '../../api/companion'
+import { useDismissed } from '../dismissed'
+import { BecauseRows, useBecause } from '../recommend'
 
 const ROTATE_MS = 10000
 const MAX_HERO = 5
@@ -165,11 +169,21 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
 }
 
 export function Home(props: { active: boolean }) {
-  const { api, extras, nav, setLibraries, openActions } = useApp()
+  const { api, extras, features, nav, setLibraries, openActions, openDiscoverMenu } = useApp()
   // Hidden Continue Watching entries come from the companion; without it (or on error) none.
   const home = useAsync(() => extras.hidden().catch(() => []).then((h) => api.home(h)), [])
   const data = home.data
   const focusedOnce = useRef(false)
+  // "Because you watched" rows, asked for once the home rows are in.
+  const because = useBecause(!!data)
+  const add = useAdd('home')
+  const openDiscover = useOpenDiscover()
+  const dismissed = useDismissed()
+  const selectDiscover = (item: DiscoverItem) => openDiscover(shown(item, add.stateOf(item), add.progressOf(item)))
+  const discoverMenu = (item: DiscoverItem) => openDiscoverMenu({
+    item, state: add.stateOf(item), onAdd: () => add.add(item), onCancel: () => add.cancel(item), onOpen: () => selectDiscover(item),
+    onDismiss: features.trending && features.isAdmin ? (reason) => { dismissed.dismiss(item, reason) } : undefined,
+  })
 
   // Progress changes after playback, so refresh on the way back (keeping what is shown).
   useReactivated(props.active, home.reload)
@@ -217,6 +231,11 @@ export function Home(props: { active: boolean }) {
               <Card key={it.id} item={it} variant="thumb" first={!picks.length} onSelect={nav.open} onMenu={menu(true)} />
             ))}
           </Row>
+        ) : null}
+        {because.length ? (
+          <BecauseRows
+            rows={because} stateOf={add.stateOf} progressOf={add.progressOf} onSelect={selectDiscover} onMenu={discoverMenu}
+          />
         ) : null}
         {data.latest.map((l) => (
           <Row key={l.library.id} title={'New in ' + l.library.title}>
