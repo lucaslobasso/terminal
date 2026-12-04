@@ -13,7 +13,7 @@ import { pickByIds } from './provider-match'
 import {
   DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
-  type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry, type SeasonChoice,
+  type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry, type SeasonChoice, type DismissReason,
 } from './companion'
 import type { TrailerQuality } from './youtube'
 import type { ItemMarks, SkipData } from '../player/skip'
@@ -469,6 +469,7 @@ const MOCK_DISCOVER: DiscoverItem[] = ([
   ['movie', 'Quiet Frequency', 2026, 'downloading'], ['series', 'Stonebridge', 2025, 'downloading'], ['movie', 'Night Ferry', 2024, 'downloading'],
   ['series', 'Harbor Watch', 2026, 'downloading'], ['movie', 'Cold Storage', 2025, 'downloading'],
   ['series', 'Kitsune Line', 2026, 'none'], ['movie', 'Moonlit Courier', 2025, 'none'],
+  ['series', 'Lantern Bay', 2025, 'none'], ['series', 'Driftwood County', 2024, 'none'],
 ] as [string, string, number, string][]).map((r, i) => ({
   kind: r[0] as 'movie' | 'series', title: r[1], year: r[2],
   overview: 'A quiet harbor town hides a signal that was never meant to be answered. When a local engineer decodes it, the whole coast starts to listen.',
@@ -615,7 +616,7 @@ export class MockExtras implements Extras {
     return delay(this.discover.filter((d) => d.title.toLowerCase().indexOf(n) >= 0).map((d) => this.view(d)), 250)
   }
   async trending(kind: 'movie' | 'series' | 'anime'): Promise<DiscoverItem[]> {
-    return delay(this.discover.filter((d) => (kind === 'anime' ? d.anime : d.kind === kind)).map((d) => this.view(d)), 200)
+    return delay(this.discover.filter((d) => (kind === 'anime' ? d.anime : d.kind === kind) && !this.isDismissed(d)).map((d) => this.view(d)), 200)
   }
   async request(item: DiscoverItem, choice?: SeasonChoice): Promise<RequestResult> {
     const d = this.find(item)
@@ -624,15 +625,34 @@ export class MockExtras implements Extras {
     d.progress = Object.assign(startProgress(d.title, d.kind), { status: 'searching', percent: null, etaSeconds: null, leftBytes: null, message: 'Searching for a release' } as Partial<Progress>)
     return delay({ title: d.title, state: 'downloading', message: 'Added ' + d.title + (choice && d.kind === 'series' ? ' (' + (choice.monitor === 'pick' ? 'Seasons ' + choice.seasons.join(', ') : choice.monitor === 'all' ? 'All seasons' : choice.monitor === 'first' ? 'First season' : 'Latest season') + ')' : '') + ' and searching for a release' } as RequestResult, 500)
   }
-  // Filled in by the recommendation work: rows and an in-memory dismissed list.
+  private dismissedList: DismissedEntry[] = []
+  private isDismissed(d: DiscoverItem): boolean {
+    return this.dismissedList.some((e) => e.kind === d.kind && e.tmdbId === d.tmdbId)
+  }
+  /** Two rows of titles not in the library: one for an anime that was watched, one for a liked show. */
   async because(): Promise<RecommendRow[]> {
-    return delay([] as RecommendRow[])
+    const pick = (f: (d: DiscoverItem) => boolean) =>
+      this.discover.filter((d) => d.state !== 'available' && !this.isDismissed(d) && f(d)).map((d) => this.view(d))
+    return delay([
+      { seed: 'Spirit Courier', seedKind: 'series', reason: 'watched', items: pick((d) => d.anime) },
+      { seed: 'The Cold Archive', seedKind: 'series', reason: 'favorite', items: pick((d) => d.kind === 'series' && !d.anime) },
+    ] as RecommendRow[], 300)
   }
   async dismissed(): Promise<DismissedEntry[]> {
-    return delay([] as DismissedEntry[])
+    return delay(this.dismissedList.slice())
   }
-  async dismiss(): Promise<void> { /* ignored */ }
-  async restore(): Promise<void> { /* ignored */ }
+  async dismiss(item: DiscoverItem, reason: DismissReason): Promise<void> {
+    if (item.tmdbId == null) throw new CompanionError(400, 'This title has no TMDB id')
+    this.dismissedList = [{
+      kind: item.kind, tmdbId: item.tmdbId, reason, title: item.title, year: item.year, posterUrl: item.posterUrl,
+      anime: item.anime, at: new Date().toISOString(),
+    } as DismissedEntry].concat(this.dismissedList.filter((e) => !(e.kind === item.kind && e.tmdbId === item.tmdbId)))
+    return delay(undefined, 200)
+  }
+  async restore(kind: 'movie' | 'series', tmdbId: number): Promise<void> {
+    this.dismissedList = this.dismissedList.filter((e) => !(e.kind === kind && e.tmdbId === tmdbId))
+    return delay(undefined, 200)
+  }
   async downloads(): Promise<DiscoverItem[]> {
     this.tick()
     return delay(this.discover.filter((d) => d.state === 'downloading').reverse().map((d) => this.view(d)), 150)

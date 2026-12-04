@@ -1,6 +1,44 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DiscoverItem } from './companion'
-import { CompanionError, CompanionExtras, LocalExtras, probeCompanion, requestBody, resolveJellyfinUrl } from './companion'
+import { CompanionError, CompanionExtras, LocalExtras, becauseFromWire, probeCompanion, requestBody, resolveJellyfinUrl } from './companion'
+
+describe('becauseFromWire', () => {
+  const wireItem = { kind: 'series', title: 'A', year: 2024, overview: null, posterUrl: null, tmdbId: 5, tvdbId: null, state: 'none' }
+
+  it('reads rows with their seed, kind, reason and items', () => {
+    const rows = becauseFromWire({ rows: [
+      { seed: 'Ember Court', seedKind: 'series', reason: 'watched', items: [Object.assign({ anime: true }, wireItem)] },
+      { seed: 'Northbound', seedKind: 'movie', reason: 'favorite', items: [] },
+    ] })
+    expect(rows.length).toBe(2)
+    expect(rows[0].seed).toBe('Ember Court')
+    expect(rows[0].seedKind).toBe('series')
+    expect(rows[0].reason).toBe('watched')
+    expect(rows[0].items[0].anime).toBe(true)
+    expect(rows[0].items[0].progress).toBe(null)
+    expect(rows[1].seedKind).toBe('movie')
+    expect(rows[1].reason).toBe('favorite')
+  })
+
+  it('defaults unknown values and drops malformed rows', () => {
+    const rows = becauseFromWire({ rows: [
+      { seed: 'X', seedKind: 'weird', reason: 'weird', items: [wireItem] },
+      { seed: 3, items: [] },
+      { seed: 'No items' },
+      null,
+    ] })
+    expect(rows.length).toBe(1)
+    expect(rows[0].seedKind).toBe('series')
+    expect(rows[0].reason).toBe('watched')
+    expect(rows[0].items[0].anime).toBe(false)
+  })
+
+  it('is empty for a missing or odd body', () => {
+    expect(becauseFromWire(null)).toEqual([])
+    expect(becauseFromWire({})).toEqual([])
+    expect(becauseFromWire({ rows: 'x' })).toEqual([])
+  })
+})
 
 describe('resolveJellyfinUrl', () => {
   it('keeps a full address as it is, minus trailing slashes', () => {

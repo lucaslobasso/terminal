@@ -3,10 +3,11 @@
 // own page when it is already there); the long-press menu adds or cancels in one step.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { DiscoverItem, DiscoverState, Progress, SeasonChoice } from '../api/companion'
+import type { DiscoverItem, DiscoverState, DismissReason, Progress, SeasonChoice } from '../api/companion'
 import { useApp, useKeys } from './app'
 import { Button, Row, errorText, useMenuEvent } from './components'
 import { badgeLabel, discoverKey, openTarget, shownState } from './discover-state'
+import { neighborOf, useDismissed } from './dismissed'
 import { focusEl, focusFirst, popScope, pushScope } from './focus'
 import { Icon } from './transit/src/Icon'
 import type { IconName } from './transit/src/Icon'
@@ -185,6 +186,8 @@ export interface DiscoverMenuRequest {
   onOpen: () => void
   /** Series: open the page with the season picker. */
   onChoose?: () => void
+  /** Watched it / Not interested: hides the title from the recommendation and trending rows. */
+  onDismiss?: (reason: DismissReason) => void
 }
 
 /** The long-press menu of a card: add or cancel in one step, or open its page. */
@@ -221,10 +224,22 @@ export function DiscoverSheet(props: { req: DiscoverMenuRequest; onClose: () => 
     entries.push({ key: 'seasons', icon: 'list-view', label: 'Choose seasons…', run: () => { props.onClose(); choose() } })
   }
   if (req.state === 'downloading') entries.push({ key: 'cancel', icon: 'close', label: 'Cancel download', danger: true, run: () => setConfirm(true) })
+  const onDismiss = req.onDismiss
+  const dismiss = (reason: DismissReason) => () => {
+    // The card leaves its row: give the focus to the next card instead.
+    const n = neighborOf(opener.current)
+    if (n) opener.current = n
+    props.onClose()
+    if (onDismiss) onDismiss(reason)
+  }
   entries.push({
     key: 'open', icon: req.state === 'available' ? 'play' : 'info',
     label: req.state === 'available' ? 'Open in library' : 'Details', run: () => { props.onClose(); req.onOpen() },
   })
+  if (onDismiss && req.item.tmdbId != null && req.state !== 'available') {
+    entries.push({ key: 'watched', icon: 'check-circle', label: 'Watched it', run: dismiss('watched') })
+    entries.push({ key: 'not_interested', icon: 'eye-off', label: 'Not interested', run: dismiss('not_interested') })
+  }
 
   if (confirm) {
     return (
@@ -279,11 +294,15 @@ export function DiscoverRow(props: {
   progressOf: (item: DiscoverItem) => Progress | null
   onSelect: (item: DiscoverItem) => void
   onMenu?: (item: DiscoverItem) => void
+  /** Keep titles marked Watched it / Not interested (search results, downloads). */
+  showDismissed?: boolean
 }) {
-  if (!props.items.length) return null
+  const dismissed = useDismissed()
+  const items = props.showDismissed ? props.items : props.items.filter((it) => !dismissed.hidden(it))
+  if (!items.length) return null
   return (
     <Row title={props.title}>
-      {props.items.map((it) => (
+      {items.map((it) => (
         <DiscoverCard
           key={discoverKey(it)}
           item={it}
