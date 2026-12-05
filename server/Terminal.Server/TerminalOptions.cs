@@ -14,6 +14,11 @@ public sealed record TerminalOptions(int Port, string JellyfinUrl, string Jellyf
     /// <summary>yt-resolver sidecar base URL (no trailing slash). Optional.</summary>
     public string? YtResolverUrl { get; init; }
     public string? YtResolverToken { get; init; }
+    /// <summary>Unmanic base URL (no trailing slash). Optional: turns on the transcode status.</summary>
+    public string? UnmanicUrl { get; init; }
+    /// <summary>Video codec Unmanic produces (Jellyfin's codec name).</summary>
+    public string TranscodeTargetCodec { get; init; } = "hevc";
+    public bool CanTranscode => UnmanicUrl is not null;
 
     public bool CanDelete => Radarr is not null || Sonarr is not null;
     public bool CanYouTube => YtResolverUrl is not null;
@@ -60,6 +65,8 @@ public sealed record TerminalOptions(int Port, string JellyfinUrl, string Jellyf
             YtResolverUrl = Url(c, "YT_RESOLVER_URL"),
             YtResolverToken = Opt(c, "YT_RESOLVER_TOKEN"),
             TmdbApiKey = Opt(c, "TMDB_API_KEY"),
+            UnmanicUrl = Url(c, "UNMANIC_URL"),
+            TranscodeTargetCodec = Opt(c, "TRANSCODE_TARGET_CODEC") ?? "hevc",
         };
     }
 

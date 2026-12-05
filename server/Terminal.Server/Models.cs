@@ -20,7 +20,7 @@ public sealed record LibraryPref(string Audio, string Subtitles);
 public sealed record PrefsResponse(Dictionary<string, LibraryPref> Libraries);
 public sealed record PrefBody(string? Audio, string? Subtitles);
 
-public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin, bool Request, bool Trending);
+public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin, bool Request, bool Trending, bool Transcode);
 
 /// <summary>Global settings. Also the GET/PUT /api/settings shape.</summary>
 public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality,
@@ -32,6 +32,9 @@ public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays
 
 public sealed record HiddenEntry(string ItemId, string HiddenAt);
 public sealed record DeleteResponse(int Deleted, string Message);
+public sealed record LibraryScanResponse(bool Running, int? Progress);
+public sealed record TranscodeEpisode(string Id, string Status, int? Progress);
+public sealed record TranscodeResponse(string Status, int? Progress, int Done, int Total, List<TranscodeEpisode> Episodes);
 public sealed record PendingRemoval(string ItemId, string Title, string Kind, string WatchedAt, string RemoveAt, bool Kept);
 public sealed record RemovalLogEntry(string ItemId, string Title, string Kind, string RemovedAt, string Reason, string By);
 public sealed record TrailerRef(string Name, string YoutubeId);
@@ -98,6 +101,8 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(List<HiddenEntry>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(DeleteResponse))]
+[JsonSerializable(typeof(LibraryScanResponse))]
+[JsonSerializable(typeof(TranscodeResponse))]
 [JsonSerializable(typeof(List<PendingRemoval>))]
 [JsonSerializable(typeof(List<RemovalLogEntry>))]
 [JsonSerializable(typeof(TrailersResponse))]
@@ -162,6 +167,7 @@ public sealed class JfItem
     public JfUserData? UserData { get; set; }
     public List<JfTrailer>? RemoteTrailers { get; set; }
     public int? LocalTrailerCount { get; set; }
+    public List<JfMediaStream>? MediaStreams { get; set; }
 
     /// <summary>Provider id by name (Tmdb, Imdb, Tvdb), ignoring case; null when missing or empty.</summary>
     public string? Provider(string name)
@@ -173,6 +179,12 @@ public sealed class JfItem
     }
 }
 
+public sealed class JfMediaStream
+{
+    public string? Type { get; set; }
+    public string? Codec { get; set; }
+}
+
 public sealed class JfItemsResult
 {
     public List<JfItem> Items { get; set; } = [];
@@ -182,6 +194,46 @@ public sealed class JfUser
 {
     public string Id { get; set; } = "";
     public string? Name { get; set; }
+}
+
+public sealed class JfTask
+{
+    public string? Key { get; set; }
+    public string? State { get; set; }
+    public double? CurrentProgressPercentage { get; set; }
+}
+
+public sealed class UnmanicWorkersResponse
+{
+    [JsonPropertyName("workers_status")] public List<UnmanicWorker>? WorkersStatus { get; set; }
+}
+
+public sealed class UnmanicWorker
+{
+    public bool Idle { get; set; }
+    [JsonPropertyName("current_file")] public string? CurrentFile { get; set; }
+    [JsonPropertyName("current_command")] public string? CurrentCommand { get; set; }
+    public UnmanicSubprocess? Subprocess { get; set; }
+}
+
+public sealed class UnmanicSubprocess
+{
+    /// <summary>Unmanic sends it as a string ("42"); the upstream options read both.</summary>
+    public double? Percent { get; set; }
+}
+
+/// <summary>Unmanic pending and history task lists (only the fields Terminal reads).</summary>
+public sealed class UnmanicTasksResponse
+{
+    public List<UnmanicTask>? Results { get; set; }
+}
+
+public sealed class UnmanicTask
+{
+    public string? Abspath { get; set; }
+    [JsonPropertyName("task_label")] public string? TaskLabel { get; set; }
+    [JsonPropertyName("task_success")] public bool? TaskSuccess { get; set; }
+    [JsonPropertyName("finish_time")] public double? FinishTime { get; set; }
 }
 
 public sealed class RadarrMovie
@@ -351,6 +403,9 @@ public sealed class YtSearchResult
 [JsonSerializable(typeof(JfItemsResult))]
 [JsonSerializable(typeof(List<JfItem>))]
 [JsonSerializable(typeof(List<JfUser>))]
+[JsonSerializable(typeof(List<JfTask>))]
+[JsonSerializable(typeof(UnmanicWorkersResponse))]
+[JsonSerializable(typeof(UnmanicTasksResponse))]
 [JsonSerializable(typeof(List<RadarrMovie>))]
 [JsonSerializable(typeof(List<SonarrSeries>))]
 [JsonSerializable(typeof(List<SonarrEpisode>))]

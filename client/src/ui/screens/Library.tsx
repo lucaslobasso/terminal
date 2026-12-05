@@ -1,13 +1,14 @@
 // One library as a poster grid with its sort order. (Its default audio and subtitle languages
 // moved to Settings.) A series library also has Shows / Anime chips (anime is told by metadata).
 
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { SERIES_FILTERS, filterLibrary, isSeriesFilter, pageOf } from '../../api/anime'
 import type { KindFilter } from '../../api/anime'
+import type { LibraryScan } from '../../api/companion'
 import type { MediaItem, SortKey } from '../../api/types'
 import { loadJson, saveJson } from '../../store'
 import { ScreenFrame, useApp } from '../app'
-import { Button, CardContent, VirtualGrid, useReactivated } from '../components'
+import { Button, CardContent, VirtualGrid, errorText, useReactivated } from '../components'
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: 'name', label: 'A–Z' },
@@ -23,7 +24,7 @@ function storedFilter(id: string): KindFilter {
 }
 
 export function LibraryScreen(props: { active: boolean; id: string; title: string }) {
-  const { api, libraries, nav, openActions } = useApp()
+  const { api, extras, features, libraries, nav, openActions, toast } = useApp()
   const isSeries = libraries.some((l) => l.id === props.id && l.kind === 'series')
   const [filters, setFilters] = useState<Record<string, KindFilter>>({})
   const filter: KindFilter = isSeries ? filters[props.id] || storedFilter(props.id) : 'all'
@@ -60,6 +61,47 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
 
   useReactivated(props.active, reload)
 
+  // Admin: rescan the library. `scan` is null when idle; polled every 2 s while the screen is active.
+  const admin = features.isAdmin
+  const [scan, setScan] = useState<LibraryScan | null>(null)
+  const scanning = !!scan
+  const wasScanning = useRef(false)
+  useEffect(() => {
+    if (!admin || !props.active) return
+    let live = true
+    let timer = 0
+    const tick = () => {
+      extras.libraryScan().then((r) => {
+        if (!live) return
+        if (r.running) {
+          setScan(r)
+          wasScanning.current = true
+          timer = window.setTimeout(tick, 2000)
+        } else {
+          setScan(null)
+          if (wasScanning.current) { wasScanning.current = false; reload(); toast('Library refreshed') }
+        }
+      }, (e) => {
+        if (!live) return
+        setScan(null)
+        wasScanning.current = false
+        toast(errorText(e))
+      })
+    }
+    // One look on entering (a scan started elsewhere); polling goes on only while one runs.
+    if (scanning) timer = window.setTimeout(tick, 2000)
+    else tick()
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [admin, props.active, scanning, props.id])
+  const startScan = () => {
+    if (scanning) return
+    extras.refreshLibrary().then((r) => {
+      wasScanning.current = true
+      setScan(r.running ? r : { running: true, progress: null })
+      toast('Scanning library…')
+    }, (e) => toast(errorText(e)))
+  }
+
   const header = (
     <div class="grid-header">
       {libraries.length > 1 ? (
@@ -84,6 +126,11 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
             {s.label}
           </Button>
         ))}
+        {admin ? (
+          <Button class="btn-sm btn-chip" icon="refresh" onClick={startScan}>
+            {scan ? (scan.progress == null ? 'Scanning…' : 'Scanning ' + Math.round(scan.progress) + '%') : 'Refresh'}
+          </Button>
+        ) : null}
       </div>
       {isSeries ? (
         <div class="filters" data-hscroll="">

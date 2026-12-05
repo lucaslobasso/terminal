@@ -26,6 +26,26 @@ export interface Capabilities {
   trending: boolean
   /** The signed-in user administers the media server. */
   isAdmin: boolean
+  /** Unmanic is configured, so the transcode state of items can be shown. */
+  transcode: boolean
+}
+
+export type TranscodeStatus = 'done' | 'transcoding' | 'queued' | 'failed' | 'pending'
+
+export interface TranscodeEpisode {
+  id: string
+  status: TranscodeStatus
+  /** 0-100 while transcoding, else null. */
+  progress: number | null
+}
+
+/** done / total count episodes with a file (1 for a movie or episode, whose `episodes` is empty). */
+export interface TranscodeInfo {
+  status: TranscodeStatus
+  progress: number | null
+  done: number
+  total: number
+  episodes: TranscodeEpisode[]
 }
 
 export interface ExtrasSettings {
@@ -181,6 +201,12 @@ export interface DeleteResult {
   message: string
 }
 
+/** State of a Jellyfin library scan; `progress` is 0-100, or null when Jellyfin does not say. */
+export interface LibraryScan {
+  running: boolean
+  progress: number | null
+}
+
 export interface PendingRemoval {
   itemId: string
   title: string
@@ -219,7 +245,7 @@ export class UnsupportedError extends Error {
   }
 }
 
-export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false }
+export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false, transcode: false }
 
 export const DEFAULT_SETTINGS: ExtrasSettings = {
   autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '1080',
@@ -250,6 +276,12 @@ export interface Extras {
   setKeep(itemId: string, on: boolean): Promise<void>
   /** Admin only; needs capabilities().delete. Unsupported without a companion. */
   deleteItem(itemId: string, scope: DeleteScope): Promise<DeleteResult>
+  /** Admin only. Starts a Jellyfin library scan. Unsupported without a companion. */
+  refreshLibrary(): Promise<LibraryScan>
+  /** Admin only. The scan in progress, if any. Unsupported without a companion. */
+  libraryScan(): Promise<LibraryScan>
+  /** Needs capabilities().transcode. Whether a movie, show, season or episode has been re-encoded. */
+  transcodeStatus(itemId: string): Promise<TranscodeInfo>
   pendingRemovals(): Promise<PendingRemoval[]>
   removalLog(): Promise<RemovalLogEntry[]>
   trailers(itemId: string): Promise<TrailerInfo>
@@ -434,6 +466,36 @@ function dismissedFromWire(r: any): DismissedEntry[] {
  * and, with `serverText404`, a 404. A 401 on the TV without a device key means the installed app was
  * built before the PIN gate: every change (delete, keep, hide...) fails until it is reinstalled.
  */
+function scanFromWire(r: any): LibraryScan {
+  const p = r && typeof r.progress === 'number' ? Math.max(0, Math.min(100, r.progress)) : null
+  return { running: !!(r && r.running), progress: p }
+}
+
+const TRANSCODE_STATUSES = ['done', 'transcoding', 'queued', 'failed', 'pending']
+
+function transcodeStatusOf(v: any): TranscodeStatus {
+  return TRANSCODE_STATUSES.indexOf(v) >= 0 ? v : 'pending'
+}
+
+function transcodeProgress(v: any): number | null {
+  return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(100, v)) : null
+}
+
+function count(v: any): number {
+  return typeof v === 'number' && isFinite(v) && v > 0 ? Math.floor(v) : 0
+}
+
+export function transcodeFromWire(r: any): TranscodeInfo {
+  const eps: TranscodeEpisode[] = []
+  for (const e of (r && Array.isArray(r.episodes) ? r.episodes : [])) {
+    if (e && typeof e.id === 'string') eps.push({ id: e.id, status: transcodeStatusOf(e.status), progress: transcodeProgress(e.progress) })
+  }
+  return {
+    status: transcodeStatusOf(r && r.status), progress: transcodeProgress(r && r.progress),
+    done: count(r && r.done), total: count(r && r.total), episodes: eps,
+  }
+}
+
 export function failureText(status: number, served: string, onTvWithoutKey: boolean): string {
   if (served) return served
   if (status === 401) {
@@ -477,7 +539,7 @@ export class CompanionExtras implements Extras {
     if (!res.ok) {
       // 409 (already added, no defaults yet) carries a message meant for the user.
       let served = ''
-      if (res.status === 409 || (serverText404 && res.status === 404)) {
+      if (res.status === 409 || (serverText404 && (res.status === 404 || res.status === 502))) {
         try {
           const j = await res.json()
           if (j && typeof j.error === 'string') served = j.error
@@ -520,7 +582,7 @@ export class CompanionExtras implements Extras {
       const r = await this.call('GET', '/api/capabilities')
       return {
         delete: !!r.delete, trailers: !!r.trailers, recaps: !!r.recaps, autoRemove: !!r.autoRemove,
-        request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin,
+        request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin, transcode: !!r.transcode,
       }
     } catch (e) {
       // An older server without the endpoint simply has none of these. Logged, since on the TV a 401
@@ -573,6 +635,18 @@ export class CompanionExtras implements Extras {
     // A 404 says why (not in Radarr/Sonarr, gone from Jellyfin): show the server's text.
     const r = await this.call('POST', '/api/delete/' + encodeURIComponent(itemId) + '?scope=' + scope, undefined, true)
     return { deleted: (r && r.deleted) || 0, message: (r && r.message) || '' }
+  }
+
+  async refreshLibrary(): Promise<LibraryScan> {
+    return scanFromWire(await this.call('POST', '/api/library/refresh', undefined, true))
+  }
+
+  async libraryScan(): Promise<LibraryScan> {
+    return scanFromWire(await this.call('GET', '/api/library/refresh', undefined, true))
+  }
+
+  async transcodeStatus(itemId: string): Promise<TranscodeInfo> {
+    return transcodeFromWire(await this.call('GET', '/api/transcode/' + encodeURIComponent(itemId), undefined, true))
   }
 
   async pendingRemovals(): Promise<PendingRemoval[]> {
@@ -759,6 +833,18 @@ export class LocalExtras implements Extras {
 
   async deleteItem(): Promise<DeleteResult> {
     throw new UnsupportedError('Deleting')
+  }
+
+  async refreshLibrary(): Promise<LibraryScan> {
+    throw new UnsupportedError('Refreshing the library')
+  }
+
+  async libraryScan(): Promise<LibraryScan> {
+    throw new UnsupportedError('Refreshing the library')
+  }
+
+  async transcodeStatus(): Promise<TranscodeInfo> {
+    throw new UnsupportedError('Transcode status')
   }
 
   async pendingRemovals(): Promise<PendingRemoval[]> {

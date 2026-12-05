@@ -26,6 +26,9 @@ services:
       # Trailers and recaps through the yt-resolver sidecar:
       YT_RESOLVER_URL: ${YT_RESOLVER_URL:-}
       YT_RESOLVER_TOKEN: ${YT_RESOLVER_TOKEN:-}
+      # Transcode status from Unmanic (empty = off):
+      UNMANIC_URL: ${UNMANIC_URL:-}
+      TRANSCODE_TARGET_CODEC: ${TRANSCODE_TARGET_CODEC:-hevc}
       # PIN gate (empty TRANSIT_SECRET = off); the same values in every transit app:
       TRANSIT_SECRET: ${TRANSIT_SECRET:-}
       TRANSIT_DEVICE_KEY: ${TRANSIT_DEVICE_KEY:-}

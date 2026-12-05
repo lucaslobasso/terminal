@@ -105,6 +105,15 @@ public sealed class JellyfinApi(UpstreamHttp http, TerminalOptions opts)
         return await Http.ReadAsync(res, UpstreamJson.Default.ListJfUser, Service, ct);
     }
 
+    /// <summary>Jellyfin's visible scheduled tasks (the library scan is Key "RefreshLibrary").</summary>
+    public async Task<List<JfTask>> GetScheduledTasksAsync(string token, CancellationToken ct)
+    {
+        using var req = Request(HttpMethod.Get, "/ScheduledTasks?isHidden=false", token);
+        using var res = await Http.SendAsync(http.Api, req, Service, ct);
+        Http.EnsureOk(res, Service);
+        return await Http.ReadAsync(res, UpstreamJson.Default.ListJfTask, Service, ct);
+    }
+
     /// <summary>The user's Continue Watching (partly played) movies and episodes.</summary>
     public async Task<List<JfItem>> GetResumeAsync(string userId, string token, CancellationToken ct)
     {

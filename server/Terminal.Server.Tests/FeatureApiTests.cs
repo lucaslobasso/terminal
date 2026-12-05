@@ -138,6 +138,68 @@ public class UpstreamFeatureTests : IDisposable
         Up.Status(HttpMethod.Post, Jf + "/Library/Refresh", HttpStatusCode.NoContent);
     }
 
+    [Fact]
+    public async Task Library_scan_is_admin_only()
+    {
+        var alice = _app.As("tok-alice");
+        Assert.Equal(HttpStatusCode.Forbidden, (await alice.PostAsync("/api/library/refresh", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await alice.GetAsync("/api/library/refresh")).StatusCode);
+        Assert.Empty(Up.Calls);
+    }
+
+    [Fact]
+    public async Task Library_scan_start_calls_jellyfin_with_the_api_key()
+    {
+        var res = await _app.As("tok-admin").PostAsync("/api/library/refresh", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var body = await Body(res);
+        Assert.True(body.GetProperty("running").GetBoolean());
+        Assert.Equal(0, body.GetProperty("progress").GetInt32());
+        Assert.Equal("MediaBrowser Token=\"jf-key\"", Assert.Single(Up.CallsTo(HttpMethod.Post, Jf + "/Library/Refresh")).Auth);
+    }
+
+    [Fact]
+    public async Task Library_scan_start_is_502_when_jellyfin_refuses()
+    {
+        Up.Status(HttpMethod.Post, Jf + "/Library/Refresh", HttpStatusCode.InternalServerError);
+        var res = await _app.As("tok-admin").PostAsync("/api/library/refresh", null);
+        Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
+        Assert.Equal("Jellyfin did not start the scan", (await Body(res)).GetProperty("error").GetString());
+    }
+
+    [Theory]
+    [InlineData("Running", "42.6", true, 43)]
+    [InlineData("Cancelling", "10", true, 10)]
+    [InlineData("Idle", "null", false, null)]
+    public async Task Library_scan_status_maps_the_task(string state, string pct, bool running, int? progress)
+    {
+        Up.Get(Jf + "/ScheduledTasks?isHidden=false", $$"""
+            [{"Key":"Other","State":"Running","CurrentProgressPercentage":5},
+             {"Name":"Scan media library","State":"{{state}}","CurrentProgressPercentage":{{pct}},"Key":"RefreshLibrary","Id":"x"}]
+            """);
+        var body = await Body(await _app.As("tok-admin").GetAsync("/api/library/refresh"));
+        Assert.Equal(running, body.GetProperty("running").GetBoolean());
+        var p = body.GetProperty("progress");
+        if (progress is null) Assert.Equal(JsonValueKind.Null, p.ValueKind); else Assert.Equal(progress, p.GetInt32());
+        Assert.Equal("MediaBrowser Token=\"jf-key\"", Up.CallsTo(HttpMethod.Get, Jf + "/ScheduledTasks").Single().Auth);
+    }
+
+    [Fact]
+    public async Task Library_scan_status_without_the_task_is_idle()
+    {
+        Up.Get(Jf + "/ScheduledTasks?isHidden=false", """[{"Key":"Other","State":"Running"}]""");
+        var body = await Body(await _app.As("tok-admin").GetAsync("/api/library/refresh"));
+        Assert.False(body.GetProperty("running").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("progress").ValueKind);
+    }
+
+    [Fact]
+    public async Task Library_scan_status_is_502_when_jellyfin_fails()
+    {
+        Up.Json(HttpMethod.Get, Jf + "/ScheduledTasks?isHidden=false", "{}", HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.BadGateway, (await _app.As("tok-admin").GetAsync("/api/library/refresh")).StatusCode);
+    }
+
     private void Movie() =>
         Up.Get(Jf + "/Items/mov1?userId=admin&fields=ProviderIds,Path", """{"Id":"mov1","Name":"Heat","Type":"Movie","ProviderIds":{"Tmdb":"949","Imdb":"tt0113277"}}""");
 

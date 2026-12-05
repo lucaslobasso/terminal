@@ -3,7 +3,9 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { MediaItem, Page } from '../../api/types'
+import type { TranscodeInfo, TranscodeStatus } from '../../api/companion'
 import { youtubeIdFromUrl } from '../../api/youtube'
+import { rlog } from '../transit/src/shell/remote-log'
 import { ScreenFrame, useApp, useKeys } from '../app'
 import type { ActionsRequest } from '../app'
 import { isInProgress, recapSeason } from '../actions'
@@ -50,6 +52,43 @@ function seriesStarted(next: MediaItem | null): boolean {
   return !!next && (!!next.positionMs || (next.episodeNumber || 1) > 1 || (next.seasonNumber || 1) > 1)
 }
 
+const TC_POLL_MS = 5000
+
+function transcodeLabel(status: TranscodeStatus, progress: number | null): string {
+  return status === 'done' ? 'Transcoded'
+    : status === 'transcoding' ? 'Transcoding' + (progress != null ? ' ' + Math.round(progress) + '%' : '')
+    : status === 'queued' ? 'Queued for transcoding'
+    : status === 'failed' ? 'Transcode failed'
+    : 'Not transcoded yet'
+}
+
+/** The small marker on an episode card: nothing once it is transcoded. */
+function transcodeMark(status: TranscodeStatus, progress: number | null): string {
+  return status === 'done' ? ''
+    : status === 'transcoding' ? 'Transcoding' + (progress != null ? ' ' + Math.round(progress) + '%' : '')
+    : status === 'queued' ? 'Queued'
+    : status === 'failed' ? 'Transcode failed'
+    : 'Not transcoded'
+}
+
+function transcodeBusy(t: TranscodeInfo): boolean {
+  if (t.status === 'transcoding' || t.status === 'queued') return true
+  return t.episodes.some((e) => e.status === 'transcoding' || e.status === 'queued')
+}
+
+/** "Transcoded 12 / 20 episodes · 1 transcoding 42% · 3 queued". */
+function transcodeSummary(t: TranscodeInfo): string {
+  const run = t.episodes.filter((e) => e.status === 'transcoding')
+  const queued = t.episodes.filter((e) => e.status === 'queued').length
+  const failed = t.episodes.filter((e) => e.status === 'failed').length
+  return joinDot([
+    'Transcoded ' + t.done + ' / ' + t.total + (t.total === 1 ? ' episode' : ' episodes'),
+    run.length ? run.length + ' transcoding' + (run.length === 1 && run[0].progress != null ? ' ' + Math.round(run[0].progress) + '%' : '') : '',
+    queued ? queued + ' queued' : '',
+    failed ? failed + ' failed' : '',
+  ])
+}
+
 export function Detail(props: { active: boolean; id: string }) {
   const { api, extras, features, nav, toast, openActions } = useApp()
   const [chosenSeason, setSeasonId] = useState('')
@@ -58,6 +97,7 @@ export function Detail(props: { active: boolean; id: string }) {
   const [similar, setSimilar] = useState<MediaItem[]>([])
   const bgRef = useRef<HTMLDivElement>(null)
   const [dim, setDim] = useState(false)
+  const [tc, setTc] = useState<TranscodeInfo | null>(null)
 
   const st = useAsync<DetailData>(async () => {
     let item = await api.item(props.id)
@@ -86,6 +126,28 @@ export function Detail(props: { active: boolean; id: string }) {
     api.similar(itemId, 16).then((list) => { if (live) setSimilar(list) }, () => undefined)
     return () => { live = false }
   }, [itemId])
+
+  // Transcode state (Unmanic): fetched once, then every 5 s while something is transcoding or queued
+  // and the screen is active. Failures hide the status.
+  const tcOn = features.transcode
+  useEffect(() => {
+    if (!tcOn || !itemId || !props.active) return
+    let live = true
+    let timer = 0
+    const tick = () => {
+      extras.transcodeStatus(itemId).then((t) => {
+        if (!live) return
+        setTc(t)
+        if (transcodeBusy(t)) timer = window.setTimeout(tick, TC_POLL_MS)
+      }, (e) => {
+        if (!live) return
+        setTc(null)
+        rlog('detail', 'transcode status failed: ' + (e && (e as Error).message ? (e as Error).message : String(e)), 'warn')
+      })
+    }
+    tick()
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [tcOn, itemId, props.active, refresh])
 
   // The artwork dims once the page scrolls past the header, so rows stay readable over it.
   useEffect(() => {
@@ -258,6 +320,13 @@ export function Detail(props: { active: boolean; id: string }) {
   if (!isSeries && item.durationMs) chips.push({ text: item.positionMs ? remaining(item) : endsAt(item) })
   for (const g of (item.genres || []).slice(0, 3)) chips.push({ text: g, cls: 'chip-outline' })
 
+  const tcLine = tc && isSeries ? transcodeSummary(tc) : ''
+  const tcByEpisode: { [id: string]: { status: TranscodeStatus; progress: number | null } } = {}
+  if (tc) for (const e of tc.episodes) tcByEpisode[e.id] = e
+  if (tc && !isSeries) {
+    chips.push({ text: transcodeLabel(tc.status, tc.progress), cls: tc.status === 'done' ? 'chip-accent' : 'chip-outline' })
+  }
+
   const people = item.people || []
   const directors = people.filter((p) => p.kind === 'director').map((p) => p.name)
   const cast = people.filter((p) => p.kind === 'actor')
@@ -281,6 +350,7 @@ export function Detail(props: { active: boolean; id: string }) {
             {chips.map((c, i) => <span key={i} class={'chip' + (c.cls ? ' ' + c.cls : '')}>{c.text}</span>)}
           </div>
         ) : null}
+        {tcLine ? <p class="credits-line">{tcLine}</p> : null}
         {item.overview ? <p class="overview detail-overview">{item.overview}</p> : null}
         {credits ? <p class="credits-line">{credits}</p> : null}
         <div class="actions">{buttons}</div>
@@ -347,7 +417,10 @@ export function Detail(props: { active: boolean; id: string }) {
               item={ep}
               variant="thumb"
               title={(ep.episodeNumber != null ? ep.episodeNumber + '. ' : '') + ep.title}
-              subtitle={remaining(ep) || (ep.durationMs ? runtime(ep.durationMs) : '')}
+              subtitle={joinDot([
+                remaining(ep) || (ep.durationMs ? runtime(ep.durationMs) : ''),
+                tcByEpisode[ep.id] ? transcodeMark(tcByEpisode[ep.id].status, tcByEpisode[ep.id].progress) : '',
+              ])}
             />
           )}
           onSelect={nav.open}

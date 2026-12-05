@@ -129,6 +129,8 @@ The server reads environment variables. With Docker, set them in `docker/.env`; 
 | `TMDB_API_KEY` | empty | A TMDB v3 API key or v4 read access token (themoviedb.org > Settings > API). Adds trending, popular-anime and "Because you watched" rows, plus cast and trailers on the detail page of titles not in the library, and which streaming services carry a title in Argentina (TMDB, data from JustWatch; nothing is shown when unknown), for admins; needs Radarr or Sonarr. |
 | `YT_RESOLVER_URL` | empty | Address of the [yt-resolver](https://github.com/lucaslobasso/yt-resolver) sidecar. Turns on trailers and recaps. |
 | `YT_RESOLVER_TOKEN` | empty | Shared secret sent to yt-resolver as `X-Resolver-Token`, if it requires one. |
+| `UNMANIC_URL` | empty | Address of [Unmanic](https://github.com/Unmanic/unmanic), e.g. `http://unmanic:8888`. Turns on the transcode status (`/api/transcode/{id}`). |
+| `TRANSCODE_TARGET_CODEC` | `hevc` | Video codec Unmanic produces; a file with it counts as transcoded. |
 | `TRANSIT_SECRET` | empty (gate off) | Any long random string. Turns on the [PIN gate](#pin-gate-optional). The same value in every transit app. |
 | `TRANSIT_DEVICE_KEY` | empty | Key that the installed TV and Windows apps send to skip the PIN. |
 | `TRANSIT_USERS` | `/transit/users.json` | Path of the shared PIN users file. The compose file mounts `docker/transit/` at `/transit`. |
