@@ -242,6 +242,32 @@ authed.MapPost("/delete/{itemId}", async (HttpContext http, DeleteService delete
     }
 });
 
+// ---- Library scan (admins) ----
+
+authed.MapPost("/library/refresh", async (HttpContext http, JellyfinApi jf) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    return await jf.RefreshLibraryAsync(jf.ApiKey ?? Token(http), http.RequestAborted)
+        ? Results.Json(new LibraryScanResponse(true, 0), TerminalJson.Default.LibraryScanResponse)
+        : Error(502, "Jellyfin did not start the scan");
+});
+
+authed.MapGet("/library/refresh", async (HttpContext http, JellyfinApi jf) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    try
+    {
+        var task = (await jf.GetScheduledTasksAsync(jf.ApiKey ?? Token(http), http.RequestAborted)).FirstOrDefault(t => t.Key == "RefreshLibrary");
+        var running = task?.State is "Running" or "Cancelling";
+        int? progress = task?.CurrentProgressPercentage is { } p ? (int)Math.Clamp(Math.Round(p), 0, 100) : null;
+        return Results.Json(new LibraryScanResponse(running, progress), TerminalJson.Default.LibraryScanResponse);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
 // ---- Add movies and series through Radarr/Sonarr (admins) ----
 
 authed.MapGet("/discover/search", async (HttpContext http, RequestService requests, string? q) =>

@@ -12,7 +12,7 @@ import { filterHidden } from './hidden'
 import { pickByIds } from './provider-match'
 import {
   DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type WatchProvider, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
-  CompanionError, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
+  CompanionError, type LibraryScan, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
   type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry, type SeasonChoice, type DismissReason,
 } from './companion'
 import type { TrailerQuality } from './youtube'
@@ -586,6 +586,18 @@ export class MockExtras implements Extras {
   }
   async deleteItem(_itemId: string, scope: DeleteScope): Promise<DeleteResult> {
     return delay({ deleted: scope === 'item' ? 1 : 6, message: 'Pretended to delete (' + scope + ') — mock mode' }, 400)
+  }
+  private scanStart = 0
+  private scanState(): LibraryScan {
+    const t = Date.now() - this.scanStart
+    return this.scanStart && t < 6000 ? { running: true, progress: Math.round((t / 6000) * 100) } : { running: false, progress: null }
+  }
+  async refreshLibrary(): Promise<LibraryScan> {
+    this.scanStart = Date.now()
+    return delay({ running: true, progress: 0 }, 200)
+  }
+  async libraryScan(): Promise<LibraryScan> {
+    return delay(this.scanState(), 100)
   }
   async pendingRemovals(): Promise<PendingRemoval[]> {
     const day = (d: number) => new Date(Date.now() + d * DAY).toISOString()

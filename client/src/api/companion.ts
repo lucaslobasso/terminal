@@ -181,6 +181,12 @@ export interface DeleteResult {
   message: string
 }
 
+/** State of a Jellyfin library scan; `progress` is 0-100, or null when Jellyfin does not say. */
+export interface LibraryScan {
+  running: boolean
+  progress: number | null
+}
+
 export interface PendingRemoval {
   itemId: string
   title: string
@@ -250,6 +256,10 @@ export interface Extras {
   setKeep(itemId: string, on: boolean): Promise<void>
   /** Admin only; needs capabilities().delete. Unsupported without a companion. */
   deleteItem(itemId: string, scope: DeleteScope): Promise<DeleteResult>
+  /** Admin only. Starts a Jellyfin library scan. Unsupported without a companion. */
+  refreshLibrary(): Promise<LibraryScan>
+  /** Admin only. The scan in progress, if any. Unsupported without a companion. */
+  libraryScan(): Promise<LibraryScan>
   pendingRemovals(): Promise<PendingRemoval[]>
   removalLog(): Promise<RemovalLogEntry[]>
   trailers(itemId: string): Promise<TrailerInfo>
@@ -434,6 +444,11 @@ function dismissedFromWire(r: any): DismissedEntry[] {
  * and, with `serverText404`, a 404. A 401 on the TV without a device key means the installed app was
  * built before the PIN gate: every change (delete, keep, hide...) fails until it is reinstalled.
  */
+function scanFromWire(r: any): LibraryScan {
+  const p = r && typeof r.progress === 'number' ? Math.max(0, Math.min(100, r.progress)) : null
+  return { running: !!(r && r.running), progress: p }
+}
+
 export function failureText(status: number, served: string, onTvWithoutKey: boolean): string {
   if (served) return served
   if (status === 401) {
@@ -477,7 +492,7 @@ export class CompanionExtras implements Extras {
     if (!res.ok) {
       // 409 (already added, no defaults yet) carries a message meant for the user.
       let served = ''
-      if (res.status === 409 || (serverText404 && res.status === 404)) {
+      if (res.status === 409 || (serverText404 && (res.status === 404 || res.status === 502))) {
         try {
           const j = await res.json()
           if (j && typeof j.error === 'string') served = j.error
@@ -573,6 +588,14 @@ export class CompanionExtras implements Extras {
     // A 404 says why (not in Radarr/Sonarr, gone from Jellyfin): show the server's text.
     const r = await this.call('POST', '/api/delete/' + encodeURIComponent(itemId) + '?scope=' + scope, undefined, true)
     return { deleted: (r && r.deleted) || 0, message: (r && r.message) || '' }
+  }
+
+  async refreshLibrary(): Promise<LibraryScan> {
+    return scanFromWire(await this.call('POST', '/api/library/refresh', undefined, true))
+  }
+
+  async libraryScan(): Promise<LibraryScan> {
+    return scanFromWire(await this.call('GET', '/api/library/refresh', undefined, true))
   }
 
   async pendingRemovals(): Promise<PendingRemoval[]> {
@@ -759,6 +782,14 @@ export class LocalExtras implements Extras {
 
   async deleteItem(): Promise<DeleteResult> {
     throw new UnsupportedError('Deleting')
+  }
+
+  async refreshLibrary(): Promise<LibraryScan> {
+    throw new UnsupportedError('Refreshing the library')
+  }
+
+  async libraryScan(): Promise<LibraryScan> {
+    throw new UnsupportedError('Refreshing the library')
   }
 
   async pendingRemovals(): Promise<PendingRemoval[]> {

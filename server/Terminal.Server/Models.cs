@@ -32,6 +32,7 @@ public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays
 
 public sealed record HiddenEntry(string ItemId, string HiddenAt);
 public sealed record DeleteResponse(int Deleted, string Message);
+public sealed record LibraryScanResponse(bool Running, int? Progress);
 public sealed record PendingRemoval(string ItemId, string Title, string Kind, string WatchedAt, string RemoveAt, bool Kept);
 public sealed record RemovalLogEntry(string ItemId, string Title, string Kind, string RemovedAt, string Reason, string By);
 public sealed record TrailerRef(string Name, string YoutubeId);
@@ -98,6 +99,7 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(List<HiddenEntry>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(DeleteResponse))]
+[JsonSerializable(typeof(LibraryScanResponse))]
 [JsonSerializable(typeof(List<PendingRemoval>))]
 [JsonSerializable(typeof(List<RemovalLogEntry>))]
 [JsonSerializable(typeof(TrailersResponse))]
@@ -182,6 +184,13 @@ public sealed class JfUser
 {
     public string Id { get; set; } = "";
     public string? Name { get; set; }
+}
+
+public sealed class JfTask
+{
+    public string? Key { get; set; }
+    public string? State { get; set; }
+    public double? CurrentProgressPercentage { get; set; }
 }
 
 public sealed class RadarrMovie
@@ -351,6 +360,7 @@ public sealed class YtSearchResult
 [JsonSerializable(typeof(JfItemsResult))]
 [JsonSerializable(typeof(List<JfItem>))]
 [JsonSerializable(typeof(List<JfUser>))]
+[JsonSerializable(typeof(List<JfTask>))]
 [JsonSerializable(typeof(List<RadarrMovie>))]
 [JsonSerializable(typeof(List<SonarrSeries>))]
 [JsonSerializable(typeof(List<SonarrEpisode>))]

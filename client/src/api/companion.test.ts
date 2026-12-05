@@ -102,6 +102,8 @@ describe('LocalExtras', () => {
     expect(await x.recaps()).toEqual([])
     await expect(x.deleteItem()).rejects.toThrow(/Terminal server/)
     await expect(x.setKeep()).rejects.toThrow(/Terminal server/)
+    await expect(x.refreshLibrary()).rejects.toThrow(/Terminal server/)
+    await expect(x.libraryScan()).rejects.toThrow(/Terminal server/)
   })
 })
 
@@ -296,6 +298,45 @@ describe('deleting through the companion', () => {
     const err = await new CompanionExtras('http://x', 't').deleteItem('a', 'item').catch((e) => e)
     expect(err.status).toBe(401)
     expect(err.message).toBe('The Terminal server refused the request: sign in again')
+  })
+})
+
+describe('library scan through the companion', () => {
+  const g = globalThis as unknown as { fetch?: unknown }
+  const realFetch = g.fetch
+  afterEach(() => { g.fetch = realFetch })
+  const spy = (status: number, body: unknown) => {
+    const calls: { url: string; init: { method?: string; body?: unknown } }[] = []
+    g.fetch = async (url: string, init: { method?: string; body?: unknown }) => {
+      calls.push({ url, init })
+      return { ok: status < 400, status, json: async () => body }
+    }
+    return calls
+  }
+
+  it('starts a scan with a bodiless POST', async () => {
+    const calls = spy(200, { running: true, progress: 0 })
+    expect(await new CompanionExtras('http://tv:7335', 't').refreshLibrary()).toEqual({ running: true, progress: 0 })
+    expect(calls[0].url).toBe('http://tv:7335/api/library/refresh')
+    expect(calls[0].init.method).toBe('POST')
+    expect(calls[0].init.body).toBeUndefined()
+  })
+
+  it('reads the progress, null included, clamped to 0-100', async () => {
+    const calls = spy(200, { running: true, progress: 42.5 })
+    expect(await new CompanionExtras('http://x', 't').libraryScan()).toEqual({ running: true, progress: 42.5 })
+    expect(calls[0].init.method).toBe('GET')
+    spy(200, { running: true, progress: null })
+    expect(await new CompanionExtras('http://x', 't').libraryScan()).toEqual({ running: true, progress: null })
+    spy(200, { running: false, progress: 130 })
+    expect(await new CompanionExtras('http://x', 't').libraryScan()).toEqual({ running: false, progress: 100 })
+  })
+
+  it('shows the server text when Jellyfin refuses (502) and explains a 403', async () => {
+    spy(502, { error: 'Jellyfin refused the scan' })
+    expect((await new CompanionExtras('http://x', 't').refreshLibrary().catch((e) => e)).message).toBe('Jellyfin refused the scan')
+    spy(403, {})
+    expect((await new CompanionExtras('http://x', 't').refreshLibrary().catch((e) => e)).message).toBe('Only an administrator can do that')
   })
 })
 
