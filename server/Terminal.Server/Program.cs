@@ -32,6 +32,7 @@ builder.Services.AddSingleton<DeleteService>();
 builder.Services.AddSingleton<RequestService>();
 builder.Services.AddSingleton<AutoRemover>();
 builder.Services.AddSingleton<YtResolver>();
+builder.Services.AddSingleton<TranscodeService>();
 builder.Services.AddSingleton(_ => new RemoteLog());
 builder.Services.AddHostedService<AutoRemoveService>();
 
@@ -164,7 +165,7 @@ IResult Forbidden() => Error(403, "admin only");
 
 authed.MapGet("/capabilities", (HttpContext http) =>
     Results.Json(new CapabilitiesResponse(opts.CanDelete, opts.CanYouTube, opts.CanYouTube, opts.CanAutoRemove, User(http).IsAdmin,
-        opts.CanRequest, opts.CanTrending),
+        opts.CanRequest, opts.CanTrending, opts.CanTranscode),
         TerminalJson.Default.CapabilitiesResponse));
 
 // ---- Remote log from clients (TV diagnostics; RemoteLog.cs) ----
@@ -261,6 +262,23 @@ authed.MapGet("/library/refresh", async (HttpContext http, JellyfinApi jf) =>
         var running = task?.State is "Running" or "Cancelling";
         int? progress = task?.CurrentProgressPercentage is { } p ? (int)Math.Clamp(Math.Round(p), 0, 100) : null;
         return Results.Json(new LibraryScanResponse(running, progress), TerminalJson.Default.LibraryScanResponse);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+// ---- Transcode status (Unmanic) ----
+
+authed.MapGet("/transcode/{itemId}", async (HttpContext http, JellyfinApi jf, TranscodeService transcode, string itemId) =>
+{
+    if (!ValidId(itemId)) return Bad("invalid id");
+    if (!opts.CanTranscode) return Error(501, "UNMANIC_URL is not configured");
+    try
+    {
+        var result = await transcode.StatusAsync(itemId, jf.ApiKey ?? Token(http), http.RequestAborted);
+        return result is null ? Error(404, "Item not found in Jellyfin") : Results.Json(result, TerminalJson.Default.TranscodeResponse);
     }
     catch (UpstreamException e)
     {

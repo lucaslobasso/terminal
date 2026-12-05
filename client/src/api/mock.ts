@@ -11,7 +11,7 @@ import type {
 import { filterHidden } from './hidden'
 import { pickByIds } from './provider-match'
 import {
-  DEFAULT_SETTINGS, type Capabilities, type DiscoverItem, type WatchProvider, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
+  DEFAULT_SETTINGS, type Capabilities, type TranscodeEpisode, type TranscodeInfo, type TranscodeStatus, type DiscoverItem, type WatchProvider, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type LibraryScan, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
   type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry, type SeasonChoice, type DismissReason,
 } from './companion'
@@ -560,7 +560,7 @@ export class MockExtras implements Extras {
     this.prefs[libraryId] = prefs
   }
   async capabilities(): Promise<Capabilities> {
-    return delay({ delete: true, trailers: true, recaps: true, autoRemove: true, request: true, trending: true, isAdmin: true }, 60)
+    return delay({ delete: true, trailers: true, recaps: true, autoRemove: true, request: true, trending: true, isAdmin: true, transcode: true }, 60)
   }
   async settings(): Promise<ExtrasSettings> {
     return delay(Object.assign({}, this.s))
@@ -598,6 +598,30 @@ export class MockExtras implements Extras {
   }
   async libraryScan(): Promise<LibraryScan> {
     return delay(this.scanState(), 100)
+  }
+  private lib: Store | null = null
+  async transcodeStatus(itemId: string): Promise<TranscodeInfo> {
+    // Deterministic per id so every state shows up; "transcoding" ticks 0-100 over about a minute.
+    const one = (id: string): TranscodeEpisode => {
+      const h = hash(id)
+      const status = (['done', 'done', 'transcoding', 'queued', 'failed', 'pending'] as TranscodeStatus[])[h % 6]
+      return { id, status, progress: status === 'transcoding' ? Math.floor((Date.now() / 600 + h) % 100) : null }
+    }
+    const lib = this.lib || (this.lib = build())
+    const seasons = lib.seasons[itemId] || (lib.episodes[itemId] ? [itemId] : [])
+    const ids: string[] = []
+    for (const sid of seasons) for (const e of lib.episodes[sid] || []) ids.push(e)
+    if (!seasons.length) {
+      const x = one(itemId)
+      return delay({ status: x.status, progress: x.progress, done: x.status === 'done' ? 1 : 0, total: 1, episodes: [] }, 100)
+    }
+    const eps = ids.map(one)
+    const active = eps.filter((e) => e.status === 'transcoding')[0] || eps.filter((e) => e.status === 'queued')[0]
+    return delay({
+      status: active ? active.status : eps.every((e) => e.status === 'done') ? 'done' : 'pending',
+      progress: active ? active.progress : null,
+      done: eps.filter((e) => e.status === 'done').length, total: eps.length, episodes: eps,
+    }, 100)
   }
   async pendingRemovals(): Promise<PendingRemoval[]> {
     const day = (d: number) => new Date(Date.now() + d * DAY).toISOString()

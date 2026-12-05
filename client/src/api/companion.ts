@@ -26,6 +26,26 @@ export interface Capabilities {
   trending: boolean
   /** The signed-in user administers the media server. */
   isAdmin: boolean
+  /** Unmanic is configured, so the transcode state of items can be shown. */
+  transcode: boolean
+}
+
+export type TranscodeStatus = 'done' | 'transcoding' | 'queued' | 'failed' | 'pending'
+
+export interface TranscodeEpisode {
+  id: string
+  status: TranscodeStatus
+  /** 0-100 while transcoding, else null. */
+  progress: number | null
+}
+
+/** done / total count episodes with a file (1 for a movie or episode, whose `episodes` is empty). */
+export interface TranscodeInfo {
+  status: TranscodeStatus
+  progress: number | null
+  done: number
+  total: number
+  episodes: TranscodeEpisode[]
 }
 
 export interface ExtrasSettings {
@@ -225,7 +245,7 @@ export class UnsupportedError extends Error {
   }
 }
 
-export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false }
+export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false, transcode: false }
 
 export const DEFAULT_SETTINGS: ExtrasSettings = {
   autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '1080',
@@ -260,6 +280,8 @@ export interface Extras {
   refreshLibrary(): Promise<LibraryScan>
   /** Admin only. The scan in progress, if any. Unsupported without a companion. */
   libraryScan(): Promise<LibraryScan>
+  /** Needs capabilities().transcode. Whether a movie, show, season or episode has been re-encoded. */
+  transcodeStatus(itemId: string): Promise<TranscodeInfo>
   pendingRemovals(): Promise<PendingRemoval[]>
   removalLog(): Promise<RemovalLogEntry[]>
   trailers(itemId: string): Promise<TrailerInfo>
@@ -449,6 +471,31 @@ function scanFromWire(r: any): LibraryScan {
   return { running: !!(r && r.running), progress: p }
 }
 
+const TRANSCODE_STATUSES = ['done', 'transcoding', 'queued', 'failed', 'pending']
+
+function transcodeStatusOf(v: any): TranscodeStatus {
+  return TRANSCODE_STATUSES.indexOf(v) >= 0 ? v : 'pending'
+}
+
+function transcodeProgress(v: any): number | null {
+  return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(100, v)) : null
+}
+
+function count(v: any): number {
+  return typeof v === 'number' && isFinite(v) && v > 0 ? Math.floor(v) : 0
+}
+
+export function transcodeFromWire(r: any): TranscodeInfo {
+  const eps: TranscodeEpisode[] = []
+  for (const e of (r && Array.isArray(r.episodes) ? r.episodes : [])) {
+    if (e && typeof e.id === 'string') eps.push({ id: e.id, status: transcodeStatusOf(e.status), progress: transcodeProgress(e.progress) })
+  }
+  return {
+    status: transcodeStatusOf(r && r.status), progress: transcodeProgress(r && r.progress),
+    done: count(r && r.done), total: count(r && r.total), episodes: eps,
+  }
+}
+
 export function failureText(status: number, served: string, onTvWithoutKey: boolean): string {
   if (served) return served
   if (status === 401) {
@@ -535,7 +582,7 @@ export class CompanionExtras implements Extras {
       const r = await this.call('GET', '/api/capabilities')
       return {
         delete: !!r.delete, trailers: !!r.trailers, recaps: !!r.recaps, autoRemove: !!r.autoRemove,
-        request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin,
+        request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin, transcode: !!r.transcode,
       }
     } catch (e) {
       // An older server without the endpoint simply has none of these. Logged, since on the TV a 401
@@ -596,6 +643,10 @@ export class CompanionExtras implements Extras {
 
   async libraryScan(): Promise<LibraryScan> {
     return scanFromWire(await this.call('GET', '/api/library/refresh', undefined, true))
+  }
+
+  async transcodeStatus(itemId: string): Promise<TranscodeInfo> {
+    return transcodeFromWire(await this.call('GET', '/api/transcode/' + encodeURIComponent(itemId), undefined, true))
   }
 
   async pendingRemovals(): Promise<PendingRemoval[]> {
@@ -790,6 +841,10 @@ export class LocalExtras implements Extras {
 
   async libraryScan(): Promise<LibraryScan> {
     throw new UnsupportedError('Refreshing the library')
+  }
+
+  async transcodeStatus(): Promise<TranscodeInfo> {
+    throw new UnsupportedError('Transcode status')
   }
 
   async pendingRemovals(): Promise<PendingRemoval[]> {
