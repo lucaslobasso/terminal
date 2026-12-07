@@ -443,7 +443,7 @@ public static class LetterboxdEndpoints
                     break;
                 case "letterboxdList":
                     if (p.Value.ValueKind != JsonValueKind.String || !LetterboxdValues.ValidList(p.Value.GetString()?.Trim()))
-                        return "letterboxdList must be 1-80 lowercase letters, digits or dashes";
+                        return "letterboxdList must be 1-80 lowercase letters, digits, dashes or underscores";
                     s = s with { LetterboxdList = p.Value.GetString()!.Trim() };
                     break;
                 case "letterboxdEnabled":

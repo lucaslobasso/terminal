@@ -89,7 +89,7 @@ public static class LetterboxdValues
     public static bool ValidUser(string? s) => s is { Length: >= 1 and <= 40 } && s.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
     /// <summary>A Letterboxd list slug: 1-80 of a-z, 0-9 and dashes.</summary>
-    public static bool ValidList(string? s) => s is { Length: >= 1 and <= 80 } && s.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-');
+    public static bool ValidList(string? s) => s is { Length: >= 1 and <= 80 } && s.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-' || c == '_');
 
     public static bool ValidTmdb(int id) => id is >= 1 and <= 100000000;
 

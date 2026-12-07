@@ -86,6 +86,14 @@ internal static class LbFixtures
 
 public class LetterboxdLogicTests
 {
+    [Theory]
+    [InlineData("to-download", true)]
+    [InlineData("download_queue", true)]
+    [InlineData("Bad List", false)]
+    [InlineData("", false)]
+    [InlineData("../x", false)]
+    public void List_slugs_allow_dashes_and_underscores(string slug, bool ok) => Assert.Equal(ok, LetterboxdValues.ValidList(slug));
+
     [Fact]
     public void Rss_parses_films_and_skips_lists_and_tv()
     {
