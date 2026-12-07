@@ -7,8 +7,8 @@ function audio(index: number, language: string): AudioTrack {
   return { index, ordinal: index, language, label: language, codec: 'aac', isDefault: false }
 }
 
-function sub(index: number, language: string, label = language, isForced = false): SubtitleTrack {
-  return { index, language, label, codec: 'subrip', isText: true, isAss: false, isForced, isDefault: false }
+function sub(index: number, language: string, label = language, isForced = false, hi = /\b(SDH|CC)\b/.test(label)): SubtitleTrack {
+  return { index, language, label, codec: 'subrip', isText: true, isAss: false, isForced, isHearingImpaired: hi, isDefault: false }
 }
 
 describe('languageCode', () => {
@@ -155,5 +155,58 @@ describe('effectivePrefs + pickSubtitle (start of the next episode)', () => {
   it('the hand-picked choice wins over the library preference', () => {
     expect(start(saved({ subtitles: 'spa', subtitlesFull: true }), { audio: '', subtitles: 'off' })).toBe(8)
     expect(start(saved({ audio: 'eng' }), { audio: '', subtitles: 'spa' })).toBe(8)
+  })
+})
+
+describe('default: English subtitles, CC/SDH first', () => {
+  const plain = sub(1, 'eng', 'English - SUBRIP')
+  const sdh = sub(2, 'eng', 'English [SDH] - SUBRIP')
+  const signs = sub(3, 'eng', 'English - Signs & Songs')
+  const spa = sub(8, 'spa', 'European Spanish - SUBRIP')
+  const start = (tracks: SubtitleTrack[], saved: TrackChoice | null = null, lib: { audio: string; subtitles: string } | null = null,
+    audio = 'eng') => {
+    const prefs = effectivePrefs(saved, lib, tracks)
+    return pickSubtitle(tracks, prefs.subtitles || '', audio, -1, prefs.subtitlesFull, prefs.subtitlesHi !== false)
+  }
+
+  it('defaults to English full subtitles when nothing is set', () => {
+    expect(effectivePrefs(null, null, [])).toMatchObject({ subtitles: 'eng', subtitlesFull: true })
+    expect(effectivePrefs({ audio: 'jpn' }, { audio: '', subtitles: '' }, [])).toMatchObject({ audio: 'jpn', subtitles: 'eng', subtitlesFull: true })
+  })
+
+  it('picks English SDH even when the audio is English', () => {
+    expect(start([plain, sdh, spa])).toBe(2)
+    expect(start([plain, sdh, spa], null, null, 'jpn')).toBe(2)
+  })
+
+  it('ranks SDH, then other full, then signs', () => {
+    expect(start([signs, plain, sdh])).toBe(2)
+    expect(start([signs, plain])).toBe(1)
+    expect(start([signs])).toBe(3)
+  })
+
+  it('a saved non-SDH choice sticks', () => {
+    expect(start([sdh, plain], { subtitles: 'eng', subtitlesFull: true, subtitlesHi: false })).toBe(1)
+    expect(start([sdh, plain], { subtitles: 'eng', subtitlesFull: true, subtitlesHi: true })).toBe(2)
+  })
+
+  it('old saved choices without subtitlesHi prefer SDH', () => {
+    expect(start([plain, sdh], { subtitles: 'eng', subtitlesFull: true })).toBe(2)
+    expect(start([plain, sdh], { subtitles: 'eng' })).toBe(2)
+  })
+
+  it('saved or library off wins', () => {
+    expect(start([sdh], { subtitles: 'off' })).toBe(-1)
+    expect(start([sdh], null, { audio: '', subtitles: 'off' })).toBe(-1)
+  })
+
+  it('a library or saved other language wins', () => {
+    expect(start([sdh, spa], null, { audio: '', subtitles: 'spa' })).toBe(8)
+    expect(start([sdh, spa], { subtitles: 'spa', subtitlesFull: true })).toBe(8)
+  })
+
+  it('no English track means none', () => {
+    expect(start([spa])).toBe(-1)
+    expect(start([])).toBe(-1)
   })
 })

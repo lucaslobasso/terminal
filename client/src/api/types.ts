@@ -128,6 +128,8 @@ export interface SubtitleTrack {
   isText: boolean
   isAss: boolean
   isForced: boolean
+  /** SDH / CC: dialogue plus sound descriptions for the hearing impaired. */
+  isHearingImpaired: boolean
   isDefault: boolean
 }
 

@@ -455,8 +455,8 @@ const MOCK_AUDIO = [
   { index: 2, ordinal: 1, language: 'eng', label: 'English - AC3 - 5.1', codec: 'ac3', isDefault: false },
 ]
 const MOCK_SUBS = [
-  { index: 3, language: 'eng', label: 'English', codec: 'srt', isText: true, isAss: false, isForced: false, isDefault: false },
-  { index: 4, language: 'spa', label: 'Spanish', codec: 'srt', isText: true, isAss: false, isForced: false, isDefault: false },
+  { index: 3, language: 'eng', label: 'English', codec: 'srt', isText: true, isAss: false, isForced: false, isHearingImpaired: false, isDefault: false },
+  { index: 4, language: 'spa', label: 'Spanish', codec: 'srt', isText: true, isAss: false, isForced: false, isHearingImpaired: false, isDefault: false },
 ]
 
 const MOCK_ANIME = ['Signal Fire', 'Paper Town', 'Ember Court', 'Night Ferry', 'Kitsune Line', 'Moonlit Courier']

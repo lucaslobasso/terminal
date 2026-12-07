@@ -229,6 +229,16 @@ describe('mapAudio and mapSubtitles', () => {
     expect(s[2].label).toBe('fre')
     expect(mapSubtitles([{ Type: 'Subtitle', Index: 9, Codec: 'ssa' }])[0]).toMatchObject({ isAss: true, language: 'und', label: 'Subtitle 1' })
   })
+
+  it('flags hearing-impaired tracks from the flag or from SDH/CC in the title', () => {
+    const t = (o: object) => mapSubtitles([Object.assign({ Type: 'Subtitle', Index: 1, Language: 'eng', Codec: 'subrip' }, o)])[0].isHearingImpaired
+    expect(t({ IsHearingImpaired: true, DisplayTitle: 'English - SUBRIP' })).toBe(true)
+    expect(t({ DisplayTitle: 'English [SDH] - SUBRIP' })).toBe(true)
+    expect(t({ Title: 'English CC' })).toBe(true)
+    expect(t({ Title: 'English (Hearing Impaired)' })).toBe(true)
+    expect(t({ DisplayTitle: 'English - SUBRIP' })).toBe(false)
+    expect(t({ DisplayTitle: 'English - Accent' })).toBe(false)
+  })
 })
 
 describe('mapSegments', () => {

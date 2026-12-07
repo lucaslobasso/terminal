@@ -857,7 +857,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     m.wantSub = index
     setSubIdx(index)
     const t = findSub(p, index)
-    rememberChoice({ subtitles: t ? languageCode(t.language) : 'off', subtitlesFull: !!t && !isSignsTrack(t) })
+    rememberChoice({ subtitles: t ? languageCode(t.language) : 'off', subtitlesFull: !!t && !isSignsTrack(t), subtitlesHi: !!t && !isSignsTrack(t) ? t.isHearingImpaired : undefined })
     rlog('subs', 'chosen ' + (t ? subDesc(t) : 'off') + ' (menu)')
     // Text tracks are drawn here; only burned-in ones need a different stream.
     const needBurn = !!t && !t.isText
@@ -990,11 +990,11 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       const audio = pickAudio(base.audio, prefs.audio || '', base.audioIndex)
       const at = findAudio(base, audio)
       const sub = pickSubtitle(base.subtitles, prefs.subtitles || '', at ? at.language : '', base.defaultSubtitleIndex,
-        prefs.subtitlesFull)
+        prefs.subtitlesFull, prefs.subtitlesHi !== false)
       const st0 = findSub(base, sub)
       rlog('subs', 'start: ' + base.subtitles.length + ' tracks, pref "' + (prefs.subtitles || '') + '"'
         + (prefs.subtitlesFull ? ' full' : '') + ' (' + (saved && saved.subtitles ? 'saved for ' + (m.item && m.item.seriesId ? 'series' : 'item')
-        + (typeof saved.subtitlesFull === 'boolean' ? '' : ', old save') : lib && lib.subtitles ? 'library' : 'none') + '), audio ' + (at ? at.language : '?') + ', server default '
+        + (typeof saved.subtitlesFull === 'boolean' ? '' : ', old save') : lib && lib.subtitles ? 'library' : 'default English, CC first') + '), audio ' + (at ? at.language : '?') + ', server default '
         + base.defaultSubtitleIndex + ' -> ' + (st0 ? subDesc(st0) : 'none'))
       m.basePlan = base
       m.wantAudio = audio

@@ -1,5 +1,5 @@
 // Picks the audio and subtitle track to start with: what the viewer chose last time in this
-// series, else the library's preference, else whatever the server suggests.
+// series, else the library's preference, else English (CC/SDH first).
 
 import type { AudioTrack, SubtitleTrack } from '../api/types'
 
@@ -27,6 +27,9 @@ export interface TrackPrefs {
   subtitles: string
 }
 
+/** The subtitle language when neither the viewer nor the library says anything. */
+export const DEFAULT_SUBTITLES = 'eng'
+
 export const NO_PREFS: TrackPrefs = { audio: '', subtitles: '' }
 
 /** What the viewer picked by hand for a series (saved on this device). */
@@ -37,6 +40,8 @@ export interface TrackChoice extends Partial<TrackPrefs> {
    * English [SDH] for an English show would find them off again on the next episode.
    */
   subtitlesFull?: boolean
+  /** The full track picked was hearing-impaired (SDH/CC). false = prefer plain tracks; unset = prefer SDH/CC. */
+  subtitlesHi?: boolean
 }
 
 /** Normalises a language tag from a file ("ja", "JPN", "en-US") to a LANGUAGES code. */
@@ -73,6 +78,7 @@ export function isSignsTrack(t: SubtitleTrack): boolean {
  */
 export function pickSubtitle(
   tracks: SubtitleTrack[], pref: string, audioLanguage: string, serverDefault: number, wantFull?: boolean,
+  preferHi: boolean = true,
 ): number {
   if (pref === 'off') return -1
   if (!pref) {
@@ -83,13 +89,17 @@ export function pickSubtitle(
   const signs = sameLang.filter(isSignsTrack)
   const full = sameLang.filter((t) => signs.indexOf(t) < 0)
   if (languageCode(audioLanguage) === pref && !wantFull) return signs.length ? signs[0].index : -1
-  if (full.length) return full[0].index
+  if (full.length) {
+    // Hearing-impaired (SDH/CC) first unless the viewer picked a plain track before.
+    for (const t of full) if (t.isHearingImpaired === preferHi) return t.index
+    return full[0].index
+  }
   return signs.length ? signs[0].index : -1
 }
 
 /**
  * The preferences playback starts from: the viewer's own choice for the series (or movie)
- * over the library's preference over the server's defaults. `subtitlesFull` is only ever true
+ * over the library's preference over English subtitles (CC/SDH first). `subtitlesFull` is only ever true
  * for a hand-picked track; a library preference keeps the signs-only rule.
  *
  * Choices saved before `subtitlesFull` existed carry only the language. Someone who picked
@@ -106,9 +116,12 @@ export function effectivePrefs(
     if (saved && typeof saved.subtitlesFull === 'boolean') full = saved.subtitlesFull
     else full = !subtitles.some((t) => languageCode(t.language) === own && isSignsTrack(t))
   }
-  return {
-    audio: saved && saved.audio ? saved.audio : base.audio,
-    subtitles: own || base.subtitles,
-    subtitlesFull: full,
+  const lang = own || base.subtitles
+  if (!lang) {
+    // Nothing chosen anywhere: English dialogue subtitles, CC/SDH first, even with English audio.
+    return { audio: saved && saved.audio ? saved.audio : base.audio, subtitles: DEFAULT_SUBTITLES, subtitlesFull: true }
   }
+  const out: TrackChoice = { audio: saved && saved.audio ? saved.audio : base.audio, subtitles: lang, subtitlesFull: full }
+  if (own && saved && typeof saved.subtitlesHi === 'boolean') out.subtitlesHi = saved.subtitlesHi
+  return out
 }
