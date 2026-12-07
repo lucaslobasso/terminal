@@ -69,6 +69,17 @@ public class GateOnTests : IDisposable
     }
 
     [Fact]
+    public async Task Letterboxd_radarr_feed_passes_the_gate_with_its_own_token_only()
+    {
+        await AddKai(_app.CreateClient());
+        var token = _app.Services.GetRequiredService<Store>().GetOrCreateLetterboxdFeedToken();
+        var anon = _app.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await anon.GetAsync("/api/letterboxd/radarr-list?token=" + token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/letterboxd/radarr-list?token=nope")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/letterboxd/status")).StatusCode); // the rest stays gated
+    }
+
+    [Fact]
     public async Task Open_until_the_first_user_exists()
     {
         var c = _app.CreateClient();

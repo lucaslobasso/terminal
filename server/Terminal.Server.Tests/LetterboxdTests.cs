@@ -395,7 +395,7 @@ public class LetterboxdApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode); // no owner
         Assert.Contains("owner", (await Body(res)).GetProperty("error").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync("/api/letterboxd/settings", Json("""{"letterboxdUser":"a b"}"""))).StatusCode);
-        Assert.Empty(Up.Calls);
+        Assert.DoesNotContain(Up.Calls, c => c.Url.StartsWith(Jf, StringComparison.Ordinal)); // only the background scrape went out
     }
 
     [Fact]
@@ -553,5 +553,247 @@ public class LetterboxdApiTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync("/api/letterboxd/import", new ByteArrayContent([]))).StatusCode);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge,
             (await admin.PostAsync("/api/letterboxd/import", new ByteArrayContent(new byte[LetterboxdExport.MaxZipBytes + 1]))).StatusCode);
+    }
+}
+
+internal static class LbHtml
+{
+    public static string Grid(string user, string path, int lastPage, params string[] slugs)
+    {
+        var sb = new StringBuilder("<html><body><ul class=\"poster-list\">");
+        foreach (var s in slugs)
+            sb.Append($"<li class=\"poster-container\"><div class=\"react-component\" data-component-class=\"LazyPoster\" data-item-name=\"{s} (2000)\" data-item-slug=\"{s}\" data-item-link=\"/film/{s}/\"></div></li>");
+        sb.Append("</ul><div class=\"pagination\">");
+        for (var p = 2; p <= lastPage; p++) sb.Append($"<li class=\"paginate-page\"><a href=\"/{user}/{path}page/{p}/\">{p}</a></li>");
+        return sb.Append("</div></body></html>").ToString();
+    }
+
+    public static string Film(int tmdb, string type, string title, int year, string? rating, string? poster = null, string? imdb = null) => $$"""
+        <html><head>
+        <meta property="og:title" content="{{title}} ({{year}})" />
+        <meta name="twitter:label1" content="Directed by" /><meta name="twitter:data1" content="Someone" />
+        {{(rating is null ? "" : $"<meta name=\"twitter:label2\" content=\"Average rating\" /><meta name=\"twitter:data2\" content=\"{rating} out of 5\" />")}}
+        <script type="application/ld+json">{"@type":"Movie",{{(poster is null ? "" : $"\"image\":\"{poster}\",")}}"name":"{{title}}"}</script>
+        </head><body data-tmdb-id="{{tmdb}}" data-tmdb-type="{{type}}">
+        <span class="releasedate"><a href="/films/year/{{year}}/">{{year}}</a></span>
+        {{(imdb is null ? "" : $"<a href=\"http://www.imdb.com/title/{imdb}/maindetails\" data-track-action=\"IMDb\">IMDb</a>")}}
+        </body></html>
+        """;
+}
+
+public class LetterboxdHtmlTests
+{
+    [Fact]
+    public void Grid_reads_slugs_in_order_and_the_last_page()
+    {
+        var (slugs, last) = LetterboxdHtml.Grid(LbHtml.Grid("someone", "watchlist/", 20, "elsinore", "godzilla-minus-zero", "elsinore"));
+        Assert.Equal(["elsinore", "godzilla-minus-zero"], slugs);
+        Assert.Equal(20, last);
+        Assert.Equal(1, LetterboxdHtml.Grid("<html></html>").LastPage);
+        Assert.Empty(LetterboxdHtml.Grid("""<div data-item-slug="Bad Slug!"></div>""").Slugs);
+    }
+
+    [Fact]
+    public void Film_page_details()
+    {
+        var f = LetterboxdHtml.Film("avatar", LbHtml.Film(19995, "movie", "Avatar", 2009, "3.78",
+            "https://a.ltrbxd.com/resized/film-poster/avatar-0-600-0-900-crop.jpg?v=1", "tt0499549"));
+        Assert.Equal(new LetterboxdFilmInfo("avatar", 19995, "movie", "Avatar", 2009, 3.78,
+            "https://a.ltrbxd.com/resized/film-poster/avatar-0-600-0-900-crop.jpg?v=1", "tt0499549"), f);
+
+        var tv = LetterboxdHtml.Film("show", LbHtml.Film(1399, "tv", "Tom &amp; Jerry (Show)", 2011, null));
+        Assert.Equal("tv", tv.TmdbType);
+        Assert.Equal("Tom & Jerry (Show)", tv.Title);
+        Assert.Null(tv.AvgRating);
+        Assert.Null(tv.Poster);
+        Assert.Null(tv.ImdbId);
+
+        var none = LetterboxdHtml.Film("x", "<html>nothing</html>");
+        Assert.Null(none.TmdbId);
+        Assert.Null(none.TmdbType);
+        Assert.Equal(4.1, LetterboxdHtml.Film("y", "<script>{\"ratingValue\":4.1}</script>").AvgRating);
+    }
+
+    [Theory]
+    [InlineData("Avatar (2009)", "Avatar", 2009)]
+    [InlineData("Blade Runner 2049 (2017)", "Blade Runner 2049", 2017)]
+    [InlineData("No Year", "No Year", null)]
+    public void Name_and_year(string s, string title, int? year) => Assert.Equal((title, year), LetterboxdHtml.SplitNameYear(s));
+
+    private static LetterboxdFilmInfo F(string slug, int? tmdb, string type = "movie", double? rating = null) =>
+        new(slug, tmdb, tmdb is null ? null : type, slug, 2000, rating, null, tmdb is null ? null : "tt" + tmdb);
+
+    [Fact]
+    public void Watchlist_rows_sort_and_radarr_feed()
+    {
+        var films = new[] { F("a", 1, rating: 3.5), F("b", 2, "tv", 4.2), F("c", 3), F("d", null), F("e", 5, rating: 4.2) }.ToDictionary(f => f.Slug);
+        var rows = LetterboxdLists.Watchlist(["a", "b", "c", "d", "e", "missing"], ["c", "e", "b"], films, new HashSet<int> { 3, 2 });
+        Assert.Equal(["a", "b", "e"], rows.Select(r => r.Film.Slug)); // c logged, d no TMDB id; a logged tv id does not hide a series
+        Assert.Equal(["movie", "series", "movie"], rows.Select(r => r.Kind));
+        Assert.Equal([0, 1, 4], rows.Select(r => r.Rank));
+        Assert.Equal([false, true, true], rows.Select(r => r.OnList));
+
+        LetterboxdWatchItem W(string slug, double? rating, int rank) =>
+            new("movie", slug, null, null, null, 1, null, "none", null, false, slug, rating, rank, false, "", null);
+        var items = new[] { W("a", 3.5, 0), W("b", null, 1), W("e", 4.2, 4), W("f", 4.2, 2) };
+        Assert.Equal(["a", "b", "f", "e"], LetterboxdLists.Sort(items, "added").Select(i => i.Slug));
+        Assert.Equal(["f", "e", "a", "b"], LetterboxdLists.Sort(items, "rating").Select(i => i.Slug));
+
+        var feed = LetterboxdLists.Radarr(["c", "b", "d", "e", "c"], films);
+        Assert.Equal([3, 5], feed.Select(f => f.Id)); // tv and id-less films dropped, duplicates once
+        Assert.Equal(new RadarrListItem(3, "tt3", "c", "2000", "/film/c/", false), feed[0]);
+    }
+
+    [Fact]
+    public void Feed_token_compare()
+    {
+        var t = LetterboxdLists.NewFeedToken();
+        Assert.Equal(48, t.Length);
+        Assert.True(LetterboxdLists.SameToken(t, t));
+        Assert.False(LetterboxdLists.SameToken(t + "x", t));
+        Assert.False(LetterboxdLists.SameToken("", ""));
+        Assert.False(LetterboxdLists.SameToken(null, t));
+    }
+}
+
+public class LetterboxdScrapeApiTests : IDisposable
+{
+    private const string Lb = "https://letterboxd.com";
+    private const string Radarr = "http://radarr.test";
+    private const string V3Key = "0123456789abcdef0123456789abcdef";
+
+    private readonly TerminalApp _app = new(settings: new()
+    {
+        ["RADARR_URL"] = Radarr, ["RADARR_API_KEY"] = "radarr-key",
+        ["TMDB_API_KEY"] = V3Key,
+    });
+
+    public LetterboxdScrapeApiTests() => _app.Services.GetRequiredService<LetterboxdScraper>().Delay = TimeSpan.Zero;
+    public void Dispose() => _app.Dispose();
+
+    private FakeHttp Up => _app.Upstream;
+    private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
+    private static async Task<JsonElement> Body(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+    private void Html(string url, string html) =>
+        Up.On(HttpMethod.Get, url, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(html, Encoding.UTF8, "text/html") });
+
+    private void World()
+    {
+        Html(Lb + "/someone/watchlist/", LbHtml.Grid("someone", "watchlist/", 2, "heat", "the-bear"));
+        Html(Lb + "/someone/watchlist/page/2/", LbHtml.Grid("someone", "watchlist/", 2, "dark", "logged-one"));
+        Html(Lb + "/someone/list/to-download/", LbHtml.Grid("someone", "list/to-download/", 1, "the-bear", "dark", "only-list"));
+        Html(Lb + "/film/heat/", LbHtml.Film(949, "movie", "Heat", 1995, "4.31", "https://a.ltrbxd.com/heat.jpg", "tt0113277"));
+        Html(Lb + "/film/the-bear/", LbHtml.Film(2383, "movie", "The Bear", 1988, "3.89", null, "tt0095800"));
+        Html(Lb + "/film/dark/", LbHtml.Film(70523, "tv", "Dark", 2017, null));
+        Html(Lb + "/film/logged-one/", LbHtml.Film(777, "movie", "Logged", 2001, "2.5"));
+        Html(Lb + "/film/only-list/", LbHtml.Film(888, "movie", "Only List", 2002, "3.0"));
+        Up.Status(HttpMethod.Get, RequestService.TmdbBase + "/*", HttpStatusCode.NotFound); // other details: Letterboxd only
+        Up.Get(RequestService.TmdbBase + "/movie/2383?api_key=" + V3Key, """{"id":2383,"title":"The Bear","overview":"A bear.","poster_path":"/bear.jpg","imdb_id":"tt0095800","original_language":"fr","genres":[{"id":12}]}""");
+        Up.Get(Radarr + "/api/v3/movie", """[{"id":12,"title":"Heat","tmdbId":949,"hasFile":true}]""");
+        _app.Services.GetRequiredService<Store>().UpsertLetterboxdEntries([new LetterboxdEntry(777, "Logged", 2001, "2025-01-01", null, null, false, false, null, "rss")]);
+    }
+
+    private async Task Settings(string json) =>
+        Assert.Equal(HttpStatusCode.OK, (await _app.As("tok-admin").PutAsync("/api/letterboxd/settings", Json(json))).StatusCode);
+
+    [Fact]
+    public async Task Scrape_fills_watchlist_and_feed()
+    {
+        World();
+        await Settings("""{"letterboxdUser":"Someone","letterboxdList":"to-download"}""");
+        Assert.True(await _app.Services.GetRequiredService<LetterboxdScraper>().RunAsync(CancellationToken.None));
+        Assert.All(Up.Calls.Where(c => c.Url.StartsWith(Lb, StringComparison.Ordinal)), c => Assert.Null(c.ApiKey));
+
+        var status = await Body(await _app.As("tok-admin").GetAsync("/api/letterboxd/status"));
+        var scrape = status.GetProperty("scrape");
+        Assert.False(scrape.GetProperty("running").GetBoolean());
+        Assert.Equal("idle", scrape.GetProperty("phase").GetString());
+        Assert.Equal(5, scrape.GetProperty("done").GetInt32());
+        Assert.Equal(5, scrape.GetProperty("total").GetInt32());
+        Assert.Equal(JsonValueKind.Null, scrape.GetProperty("error").ValueKind);
+        Assert.Equal(4, status.GetProperty("watchlist").GetInt32());
+        Assert.Equal(3, status.GetProperty("list").GetInt32());
+        Assert.Equal("to-download", status.GetProperty("settings").GetProperty("letterboxdList").GetString());
+        var feedUrl = status.GetProperty("feedUrl").GetString()!;
+        Assert.StartsWith("/api/letterboxd/radarr-list?token=", feedUrl);
+
+        // Any signed-in user sees the watchlist: logged film gone, Radarr state, TMDB poster over none, Letterboxd poster kept.
+        var items = (await Body(await _app.As("tok-alice").GetAsync("/api/letterboxd/watchlist"))).GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(["heat", "the-bear", "dark"], items.Select(i => i.GetProperty("slug").GetString()));
+        var heat = items[0];
+        Assert.Equal("movie", heat.GetProperty("kind").GetString());
+        Assert.Equal(949, heat.GetProperty("tmdbId").GetInt32());
+        Assert.Equal("available", heat.GetProperty("state").GetString());
+        Assert.Equal(4.31, heat.GetProperty("letterboxdRating").GetDouble());
+        Assert.Equal("https://a.ltrbxd.com/heat.jpg", heat.GetProperty("posterUrl").GetString());
+        Assert.Equal("https://letterboxd.com/film/heat/", heat.GetProperty("letterboxdUri").GetString());
+        Assert.False(heat.GetProperty("onList").GetBoolean());
+        Assert.Equal(0, heat.GetProperty("addedRank").GetInt32());
+        Assert.Equal(JsonValueKind.Null, heat.GetProperty("jellyfinId").ValueKind);
+        var bear = items[1];
+        Assert.Equal("none", bear.GetProperty("state").GetString());
+        Assert.Equal("https://image.tmdb.org/t/p/w342/bear.jpg", bear.GetProperty("posterUrl").GetString());
+        Assert.Equal("A bear.", bear.GetProperty("overview").GetString());
+        Assert.True(bear.GetProperty("onList").GetBoolean());
+        Assert.Equal("series", items[2].GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, items[2].GetProperty("letterboxdRating").ValueKind);
+
+        var byRating = (await Body(await _app.As("tok-alice").GetAsync("/api/letterboxd/watchlist?sort=rating"))).GetProperty("items").EnumerateArray();
+        Assert.Equal(["heat", "the-bear", "dark"], byRating.Select(i => i.GetProperty("slug").GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _app.As("tok-alice").GetAsync("/api/letterboxd/watchlist?sort=name")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _app.As(null).GetAsync("/api/letterboxd/watchlist")).StatusCode);
+
+        // Radarr's feed: no Jellyfin token, the feed token only; movies of the list, in list order.
+        var radarr = _app.CreateClient();
+        var feed = await radarr.GetAsync(feedUrl);
+        Assert.Equal(HttpStatusCode.OK, feed.StatusCode);
+        var list = (await Body(feed)).EnumerateArray().ToList();
+        Assert.Equal([2383, 888], list.Select(i => i.GetProperty("id").GetInt32()));
+        Assert.Equal("tt0095800", list[0].GetProperty("imdb_id").GetString());
+        Assert.Equal("The Bear", list[0].GetProperty("title").GetString());
+        Assert.Equal("1988", list[0].GetProperty("release_year").GetString());
+        Assert.Equal("/film/the-bear/", list[0].GetProperty("clean_title").GetString());
+        Assert.False(list[0].GetProperty("adult").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, list[1].GetProperty("imdb_id").ValueKind);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await radarr.GetAsync("/api/letterboxd/radarr-list?token=wrong")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await radarr.GetAsync("/api/letterboxd/radarr-list")).StatusCode);
+
+        // A second run fetches no film page again (details are fresh).
+        var pages = Up.CallsTo(HttpMethod.Get, Lb + "/film/").Count();
+        Assert.True(await _app.Services.GetRequiredService<LetterboxdScraper>().RunAsync(CancellationToken.None));
+        Assert.Equal(pages, Up.CallsTo(HttpMethod.Get, Lb + "/film/").Count());
+    }
+
+    [Fact]
+    public async Task Missing_list_is_reported_and_feed_is_empty_before_a_token()
+    {
+        World();
+        Up.Status(HttpMethod.Get, Lb + "/someone/list/nope/", HttpStatusCode.NotFound);
+        await Settings("""{"letterboxdUser":"someone","letterboxdList":"nope"}""");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _app.CreateClient().GetAsync("/api/letterboxd/radarr-list?token=")).StatusCode);
+        Assert.True(await _app.Services.GetRequiredService<LetterboxdScraper>().RunAsync(CancellationToken.None));
+        var status = await Body(await _app.As("tok-admin").GetAsync("/api/letterboxd/status"));
+        Assert.Contains("nope", status.GetProperty("scrape").GetProperty("error").GetString());
+        Assert.Equal(0, status.GetProperty("list").GetInt32());
+        Assert.Equal(4, status.GetProperty("watchlist").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("""{"letterboxdList":"Bad List"}""")]
+    [InlineData("""{"letterboxdList":""}""")]
+    [InlineData("""{"letterboxdList":5}""")]
+    public async Task Bad_list_setting_is_400(string body) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await _app.As("tok-admin").PutAsync("/api/letterboxd/settings", Json(body))).StatusCode);
+
+    [Fact]
+    public async Task Sync_starts_the_scrape_in_the_background()
+    {
+        World();
+        await Settings("""{"letterboxdUser":"someone"}""");
+        var res = await _app.As("tok-admin").PostAsync("/api/letterboxd/sync", null);
+        Assert.Equal(HttpStatusCode.NotImplemented, res.StatusCode); // no JELLYFIN_API_KEY: no RSS part, the scrape still runs
+        var scraper = _app.Services.GetRequiredService<LetterboxdScraper>();
+        for (var i = 0; i < 200 && (scraper.Status.Running || scraper.Status.FinishedAt is null); i++) await Task.Delay(25);
+        Assert.Equal(4, _app.Services.GetRequiredService<Store>().GetLetterboxdMembership(list: false).Count);
     }
 }

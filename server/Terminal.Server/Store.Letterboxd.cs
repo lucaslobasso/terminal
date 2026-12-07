@@ -9,6 +9,9 @@ public sealed partial class Store
     private static void CreateLetterboxdTables(SqliteConnection c)
     {
         Exec(c, "CREATE TABLE IF NOT EXISTS letterboxd_entries(tmdb_id INTEGER PRIMARY KEY, title TEXT NOT NULL, year INTEGER, watched_date TEXT, rating REAL, review TEXT, rewatch INTEGER NOT NULL, liked INTEGER NOT NULL, letterboxd_uri TEXT, source TEXT NOT NULL, poster_url TEXT, jellyfin_id TEXT, marked_at INTEGER, updated_at INTEGER NOT NULL)");
+        Exec(c, "CREATE TABLE IF NOT EXISTS letterboxd_films(slug TEXT PRIMARY KEY, tmdb_id INTEGER, tmdb_type TEXT, title TEXT, year INTEGER, avg_rating REAL, poster TEXT, imdb_id TEXT, overview TEXT, anime INTEGER NOT NULL, fetched_at INTEGER NOT NULL)");
+        Exec(c, "CREATE TABLE IF NOT EXISTS letterboxd_watchlist(slug TEXT PRIMARY KEY, rank INTEGER NOT NULL, seen_at INTEGER NOT NULL)");
+        Exec(c, "CREATE TABLE IF NOT EXISTS letterboxd_list(slug TEXT PRIMARY KEY, rank INTEGER NOT NULL, seen_at INTEGER NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS letterboxd_unmatched(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, year INTEGER, letterboxd_uri TEXT, watched_date TEXT, rating REAL, reason TEXT NOT NULL)");
     }
 
@@ -175,13 +178,146 @@ public sealed partial class Store
     public LetterboxdSettings GetLetterboxdSettings()
     {
         var user = GetSetting("letterboxdUser");
-        return new LetterboxdSettings(LetterboxdValues.ValidUser(user) ? user! : "", GetSetting("letterboxdEnabled") == "1");
+        var list = GetSetting("letterboxdList");
+        return new LetterboxdSettings(LetterboxdValues.ValidUser(user) ? user! : "", GetSetting("letterboxdEnabled") == "1",
+            LetterboxdValues.ValidList(list) ? list! : LetterboxdSettings.DefaultList);
     }
 
     public void SetLetterboxdSettings(LetterboxdSettings s)
     {
         SetSetting("letterboxdUser", s.LetterboxdUser);
         SetSetting("letterboxdEnabled", s.LetterboxdEnabled ? "1" : "0");
+        SetSetting("letterboxdList", s.LetterboxdList);
+    }
+
+    /// <summary>The Radarr feed token (letterboxdFeedToken), created on first use.</summary>
+    public string GetOrCreateLetterboxdFeedToken()
+    {
+        var t = GetSetting("letterboxdFeedToken");
+        if (t is { Length: >= 32 }) return t;
+        t = LetterboxdLists.NewFeedToken();
+        SetSetting("letterboxdFeedToken", t);
+        return t;
+    }
+
+    /// <summary>The feed token, or null before an admin opened the status once.</summary>
+    public string? GetLetterboxdFeedToken() => GetSetting("letterboxdFeedToken") is { Length: >= 32 } t ? t : null;
+
+    // ---- Scraped watchlist / auto-download list and film details ----
+
+    private static string MemberTable(bool list) => list ? "letterboxd_list" : "letterboxd_watchlist";
+
+    /// <summary>Replaces the watchlist or list membership in one transaction; rank = page order (0 first).</summary>
+    public void ReplaceLetterboxdMembership(bool list, IReadOnlyList<string> slugs)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        using (var del = c.CreateCommand())
+        {
+            del.Transaction = tx;
+            del.CommandText = $"DELETE FROM {MemberTable(list)}";
+            del.ExecuteNonQuery();
+        }
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        for (var i = 0; i < slugs.Count; i++)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"INSERT INTO {MemberTable(list)}(slug, rank, seen_at) VALUES($s, $r, $t) ON CONFLICT(slug) DO NOTHING";
+            cmd.Parameters.AddWithValue("$s", slugs[i]);
+            cmd.Parameters.AddWithValue("$r", i);
+            cmd.Parameters.AddWithValue("$t", now);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    /// <summary>The slugs in rank order.</summary>
+    public List<string> GetLetterboxdMembership(bool list)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT slug FROM {MemberTable(list)} ORDER BY rank";
+        using var r = cmd.ExecuteReader();
+        var slugs = new List<string>();
+        while (r.Read()) slugs.Add(r.GetString(0));
+        return slugs;
+    }
+
+    public void UpsertLetterboxdFilm(LetterboxdFilmInfo f)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO letterboxd_films(slug, tmdb_id, tmdb_type, title, year, avg_rating, poster, imdb_id, overview, anime, fetched_at) " +
+                          "VALUES($s, $t, $ty, $ti, $y, $r, $p, $i, $o, $a, $f) ON CONFLICT(slug) DO UPDATE SET tmdb_id=$t, tmdb_type=$ty, title=$ti, year=$y, " +
+                          "avg_rating=$r, poster=$p, imdb_id=$i, overview=$o, anime=$a, fetched_at=$f";
+        cmd.Parameters.AddWithValue("$s", f.Slug);
+        cmd.Parameters.AddWithValue("$t", (object?)f.TmdbId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$ty", (object?)f.TmdbType ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$ti", (object?)f.Title ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$y", (object?)f.Year ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$r", (object?)f.AvgRating ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$p", (object?)f.Poster ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$i", (object?)f.ImdbId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$o", (object?)f.Overview ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$a", f.Anime ? 1 : 0);
+        cmd.Parameters.AddWithValue("$f", DateTimeOffset.TryParse(f.FetchedAt, out var at) ? at.ToUnixTimeSeconds() : DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        cmd.ExecuteNonQuery();
+    }
+
+    public Dictionary<string, LetterboxdFilmInfo> GetLetterboxdFilms()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT slug, tmdb_id, tmdb_type, title, year, avg_rating, poster, imdb_id, overview, anime, fetched_at FROM letterboxd_films";
+        using var r = cmd.ExecuteReader();
+        var films = new Dictionary<string, LetterboxdFilmInfo>();
+        while (r.Read())
+            films[r.GetString(0)] = new LetterboxdFilmInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetInt32(1), r.IsDBNull(2) ? null : r.GetString(2),
+                r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4), r.IsDBNull(5) ? null : r.GetDouble(5),
+                r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8),
+                r.GetInt32(9) != 0, Iso.Format(DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(10))));
+        return films;
+    }
+
+    /// <summary>
+    /// Slugs on the watchlist or list to fetch: every one without details (watchlist first, in rank order), then at
+    /// most <paramref name="staleCap"/> whose details are older than <paramref name="staleBefore"/>, oldest first.
+    /// </summary>
+    public List<string> LetterboxdFilmsToFetch(DateTimeOffset staleBefore, int staleCap)
+    {
+        using var c = Open();
+        var slugs = new List<string>();
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT m.slug FROM (SELECT slug, rank, 0 AS src FROM letterboxd_watchlist UNION ALL SELECT slug, rank, 1 FROM letterboxd_list) m " +
+                              "LEFT JOIN letterboxd_films f ON f.slug = m.slug WHERE f.slug IS NULL ORDER BY m.src, m.rank";
+            using var r = cmd.ExecuteReader();
+            var seen = new HashSet<string>();
+            while (r.Read()) if (seen.Add(r.GetString(0))) slugs.Add(r.GetString(0));
+        }
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT f.slug FROM letterboxd_films f WHERE f.fetched_at < $t AND (f.slug IN (SELECT slug FROM letterboxd_watchlist) " +
+                              "OR f.slug IN (SELECT slug FROM letterboxd_list)) ORDER BY f.fetched_at LIMIT $n";
+            cmd.Parameters.AddWithValue("$t", staleBefore.ToUnixTimeSeconds());
+            cmd.Parameters.AddWithValue("$n", staleCap);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) slugs.Add(r.GetString(0));
+        }
+        return slugs;
+    }
+
+    /// <summary>TMDB ids of the logged (watched) films.</summary>
+    public HashSet<int> LetterboxdLoggedTmdbIds()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT tmdb_id FROM letterboxd_entries";
+        using var r = cmd.ExecuteReader();
+        var set = new HashSet<int>();
+        while (r.Read()) set.Add(r.GetInt32(0));
+        return set;
     }
 
     public LetterboxdLastSync? GetLetterboxdLastSync()

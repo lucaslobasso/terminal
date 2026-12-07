@@ -21,6 +21,8 @@ builder.Services.AddTransitAuth(o =>
 {
     o.AppName = "Terminal";
     o.OpenPaths.Add("/api/health");
+    // Radarr's Letterboxd list feed: Radarr has no PIN session; the feed's own token guards it (LetterboxdService.cs).
+    o.OpenPaths.Add(LetterboxdEndpoints.FeedPath);
 });
 builder.Services.AddSingleton(opts);
 builder.Services.AddSingleton(new Store(opts.DataDir));
@@ -37,6 +39,7 @@ builder.Services.AddSingleton(_ => new RemoteLog());
 builder.Services.AddHostedService<AutoRemoveService>();
 // Letterboxd -> Terminal sync (LetterboxdService.cs).
 builder.Services.AddSingleton<LetterboxdSync>();
+builder.Services.AddSingleton<LetterboxdScraper>();
 builder.Services.AddHostedService<LetterboxdSyncService>();
 
 var app = builder.Build();
@@ -178,6 +181,7 @@ authed.MapRemoteLog();
 // ---- Letterboxd sync (LetterboxdService.cs; admin except GET /letterboxd/entry/{tmdbId}) ----
 
 authed.MapLetterboxd();
+api.MapLetterboxdFeed(); // no Jellyfin token: Radarr calls it with the feed token
 
 // ---- Settings (global; admins write) ----
 

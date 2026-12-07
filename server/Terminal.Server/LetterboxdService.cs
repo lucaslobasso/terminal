@@ -40,10 +40,8 @@ public sealed class LetterboxdSync(UpstreamHttp http, JellyfinApi jf, Store stor
         return await RunAsync("rss", async owner =>
         {
             List<LetterboxdEntry> entries;
-            using (var req = new HttpRequestMessage(HttpMethod.Get, $"{LetterboxdBase}/{user}/rss/"))
+            using (var req = LetterboxdLinks.Get($"{LetterboxdBase}/{user.ToLowerInvariant()}/rss/"))
             {
-                req.Headers.TryAddWithoutValidation("User-Agent", "Terminal/" + TerminalOptions.Version + " (self-hosted media companion)");
-                req.Headers.TryAddWithoutValidation("Accept", "application/rss+xml, application/xml, text/xml");
                 using var res = await Http.SendAsync(http.Api, req, "Letterboxd", ct);
                 if (res.StatusCode == HttpStatusCode.NotFound) throw new UpstreamException($"Letterboxd has no user '{user}'");
                 Http.EnsureOk(res, "Letterboxd");
@@ -208,31 +206,21 @@ public sealed class LetterboxdSync(UpstreamHttp http, JellyfinApi jf, Store stor
         return (null, calls);
     }
 
-    private async Task<TmdbMovieSearch> TmdbGetAsync(string pathAndQuery, CancellationToken ct)
-    {
-        const string service = "TMDB";
-        var key = opts.TmdbApiKey!;
-        var url = RequestService.TmdbBase + pathAndQuery;
-        var v3 = DiscoverMap.IsTmdbV3Key(key);
-        if (v3) url += (url.Contains('?') ? "&" : "?") + "api_key=" + Uri.EscapeDataString(key);
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        if (!v3) req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
-        req.Headers.TryAddWithoutValidation("Accept", "application/json");
-        using var res = await Http.SendAsync(http.Api, req, service, ct);
-        Http.EnsureOk(res, service);
-        return await Http.ReadAsync(res, LetterboxdUpstreamJson.Default.TmdbMovieSearch, service, ct);
-    }
+    private Task<TmdbMovieSearch> TmdbGetAsync(string pathAndQuery, CancellationToken ct) =>
+        LetterboxdTmdb.GetAsync(http, opts.TmdbApiKey!, pathAndQuery, LetterboxdUpstreamJson.Default.TmdbMovieSearch, ct);
 }
 
-/// <summary>Syncs the Letterboxd RSS feed every 3 hours (first about 3 minutes after start) when enabled with a username.</summary>
-public sealed class LetterboxdSyncService(LetterboxdSync sync, Store store, ILogger<LetterboxdSyncService> log) : BackgroundService
+/// <summary>
+/// Once a day (first about 3 minutes after start), when enabled with a username: the RSS sync (needs JELLYFIN_API_KEY and
+/// the owner profile), then the watchlist / auto-download list scrape and the film detail refresh.
+/// </summary>
+public sealed class LetterboxdSyncService(LetterboxdSync sync, LetterboxdScraper scraper, Store store, ILogger<LetterboxdSyncService> log) : BackgroundService
 {
     public static readonly TimeSpan FirstRun = TimeSpan.FromMinutes(3);
-    public static readonly TimeSpan Interval = TimeSpan.FromHours(3);
+    public static readonly TimeSpan Interval = TimeSpan.FromDays(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!sync.Available) return;
         try
         {
             await Task.Delay(FirstRun, stoppingToken);
@@ -240,15 +228,19 @@ public sealed class LetterboxdSyncService(LetterboxdSync sync, Store store, ILog
             do
             {
                 var s = store.GetLetterboxdSettings();
-                if (!s.LetterboxdEnabled || s.LetterboxdUser.Length == 0 || store.GetSettings().OwnerUserId is null) continue;
-                try
+                if (!s.LetterboxdEnabled || s.LetterboxdUser.Length == 0) continue;
+                if (sync.Available && store.GetSettings().OwnerUserId is not null)
                 {
-                    await sync.SyncRssAsync(stoppingToken);
+                    try
+                    {
+                        await sync.SyncRssAsync(stoppingToken);
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        log.LogWarning("Letterboxd sync failed: {Error}", e.Message);
+                    }
                 }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    log.LogWarning("Letterboxd sync failed: {Error}", e.Message);
-                }
+                await scraper.RunAsync(stoppingToken);
             } while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException)
@@ -262,12 +254,14 @@ public static class LetterboxdEndpoints
 {
     public static void MapLetterboxd(this RouteGroupBuilder authed)
     {
-        authed.MapGet("/letterboxd/status", (HttpContext http, Store store, LetterboxdSync sync) =>
+        authed.MapGet("/letterboxd/status", (HttpContext http, Store store, LetterboxdSync sync, LetterboxdScraper scraper) =>
         {
             if (!Admin(http)) return Fail(403, "admin only");
             var (total, rss, export, marked) = store.LetterboxdCounts();
+            var feed = FeedPath + "?token=" + store.GetOrCreateLetterboxdFeedToken();
             return Results.Json(new LetterboxdStatus(sync.Available, store.GetLetterboxdSettings(), store.GetSettings().OwnerUserId, sync.Running,
-                store.GetLetterboxdLastSync(), total, rss, export, marked, store.GetLetterboxdUnmatched(), sync.LastResult),
+                store.GetLetterboxdLastSync(), total, rss, export, marked, store.GetLetterboxdUnmatched(), sync.LastResult,
+                scraper.Status, store.GetLetterboxdMembership(list: false).Count, store.GetLetterboxdMembership(list: true).Count, feed),
                 LetterboxdJson.Default.LetterboxdStatus);
         });
 
@@ -280,10 +274,37 @@ public static class LetterboxdEndpoints
             return Results.Json(updated, LetterboxdJson.Default.LetterboxdSettings);
         });
 
-        authed.MapPost("/letterboxd/sync", async (HttpContext http, LetterboxdSync sync, IHostApplicationLifetime life) =>
+        // The RSS sync answers when done; the watchlist/list scrape (minutes) is started in the background whenever a
+        // username is set, even when the RSS part cannot run. GET /letterboxd/status shows its progress.
+        authed.MapPost("/letterboxd/sync", async (HttpContext http, Store store, LetterboxdSync sync, LetterboxdScraper scraper, IHostApplicationLifetime life) =>
         {
             if (!Admin(http)) return Fail(403, "admin only");
+            if (store.GetLetterboxdSettings().LetterboxdUser.Length > 0) scraper.Start();
             return await Run(() => sync.SyncRssAsync(life.ApplicationStopping));
+        });
+
+        authed.MapGet("/letterboxd/watchlist", async (HttpContext http, Store store, RequestService requests, JellyfinApi jf, TerminalOptions opts, string? sort) =>
+        {
+            sort ??= "added";
+            if (sort is not ("added" or "rating")) return Fail(400, "sort must be added or rating");
+            var films = store.GetLetterboxdFilms();
+            var rows = LetterboxdLists.Watchlist(store.GetLetterboxdMembership(list: false), store.GetLetterboxdMembership(list: true), films,
+                store.LetterboxdLoggedTmdbIds());
+            var titles = rows.Select(r => (r.Kind, new TmdbItem
+            {
+                Id = r.Film.TmdbId!.Value, Title = r.Film.Title, Name = r.Film.Title, Overview = r.Film.Overview,
+                ReleaseDate = r.Film.Year is { } y ? $"{y}-01-01" : null, FirstAirDate = r.Film.Year is { } y2 ? $"{y2}-01-01" : null,
+            })).ToList();
+            var enriched = await requests.EnrichTmdbAsync(titles, http.RequestAborted);
+            var jellyfin = await LibraryIdsAsync(store, jf, opts, http.RequestAborted);
+            var items = rows.Select((r, i) =>
+            {
+                var d = enriched[i];
+                return new LetterboxdWatchItem(d.Kind, d.Title, d.Year, d.Overview, r.Film.Poster ?? d.PosterUrl, d.TmdbId, d.TvdbId, d.State, d.Progress,
+                    d.Anime || r.Film.Anime, r.Film.Slug, r.Film.AvgRating, r.Rank, r.OnList, LetterboxdLinks.Film(r.Film.Slug),
+                    jellyfin.GetValueOrDefault((r.Kind, r.Film.TmdbId!.Value)));
+            });
+            return Results.Json(new LetterboxdWatchlistResponse(LetterboxdLists.Sort(items, sort)), LetterboxdScrapeJson.Default.LetterboxdWatchlistResponse);
         });
 
         authed.MapPost("/letterboxd/import", async (HttpContext http, LetterboxdSync sync, IHostApplicationLifetime life) =>
@@ -330,6 +351,43 @@ public static class LetterboxdEndpoints
             return Results.Json(new LetterboxdEntryResponse(e.TmdbId, e.Title, e.Year, e.WatchedDate, e.Rating, e.Review, e.Rewatch, e.Liked, e.LetterboxdUri),
                 LetterboxdJson.Default.LetterboxdEntryResponse);
         });
+    }
+
+    public const string FeedPath = "/api/letterboxd/radarr-list";
+
+    /// <summary>
+    /// GET /api/letterboxd/radarr-list?token=: the auto-download list's movies for Radarr (custom list, StevenLu format).
+    /// Mapped on the open /api group: Radarr has no Jellyfin token, so the feed token (letterboxdFeedToken) is the auth,
+    /// and Program.cs lists the path in the PIN gate's OpenPaths.
+    /// </summary>
+    public static void MapLetterboxdFeed(this RouteGroupBuilder api)
+    {
+        api.MapGet("/letterboxd/radarr-list", (Store store, string? token) =>
+        {
+            if (!LetterboxdLists.SameToken(token, store.GetLetterboxdFeedToken())) return Fail(401, "unauthorized");
+            return Results.Json(LetterboxdLists.Radarr(store.GetLetterboxdMembership(list: true), store.GetLetterboxdFilms()),
+                LetterboxdScrapeJson.Default.ListRadarrListItem);
+        });
+    }
+
+    /// <summary>The owner's Jellyfin movies and series by (kind, TMDB id). Empty without the API key, an owner, or Jellyfin.</summary>
+    private static async Task<Dictionary<(string Kind, int TmdbId), string>> LibraryIdsAsync(Store store, JellyfinApi jf, TerminalOptions opts, CancellationToken ct)
+    {
+        var ids = new Dictionary<(string, int), string>();
+        if (opts.JellyfinApiKey is not { } key || store.GetSettings().OwnerUserId is not { } owner) return ids;
+        try
+        {
+            var items = await jf.QueryItemsAsync($"userId={Uri.EscapeDataString(owner)}&recursive=true&includeItemTypes=Movie,Series" +
+                                                 "&fields=ProviderIds&enableUserData=false&enableImages=false", key, ct);
+            foreach (var it in items)
+                if (int.TryParse(it.Provider("Tmdb"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+                    ids.TryAdd((it.Type == "Series" ? "series" : "movie", id), it.Id);
+        }
+        catch (UpstreamException)
+        {
+            // no library links
+        }
+        return ids;
     }
 
     private static async Task<IResult> Run(Func<Task<LetterboxdSyncResult>> run)
@@ -382,6 +440,11 @@ public static class LetterboxdEndpoints
                     var user = p.Value.GetString()!.Trim();
                     if (user.Length > 0 && !LetterboxdValues.ValidUser(user)) return "letterboxdUser must be 1-40 letters, digits or underscores";
                     s = s with { LetterboxdUser = user };
+                    break;
+                case "letterboxdList":
+                    if (p.Value.ValueKind != JsonValueKind.String || !LetterboxdValues.ValidList(p.Value.GetString()?.Trim()))
+                        return "letterboxdList must be 1-80 lowercase letters, digits or dashes";
+                    s = s with { LetterboxdList = p.Value.GetString()!.Trim() };
                     break;
                 case "letterboxdEnabled":
                     if (p.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return "letterboxdEnabled must be true or false";

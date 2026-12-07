@@ -29,7 +29,11 @@ public sealed record LetterboxdFilm(string Name, int? Year, string? LetterboxdUr
 
 // ---- API shapes (camelCase) ----
 
-public sealed record LetterboxdSettings(string LetterboxdUser, bool LetterboxdEnabled);
+/// <summary>LetterboxdList: the slug of the owner's auto-download list (the Radarr feed).</summary>
+public sealed record LetterboxdSettings(string LetterboxdUser, bool LetterboxdEnabled, string LetterboxdList = LetterboxdSettings.DefaultList)
+{
+    public const string DefaultList = "to-download";
+}
 
 /// <summary>Result of the last RSS sync or export import. At is ISO UTC; Error null when it went fine.</summary>
 public sealed record LetterboxdLastSync(string At, string Source, int Read, int Added, int Updated, int Marked, int Dismissed,
@@ -37,7 +41,7 @@ public sealed record LetterboxdLastSync(string At, string Source, int Read, int 
 
 public sealed record LetterboxdStatus(bool Available, LetterboxdSettings Settings, string? OwnerUserId, bool Running,
     LetterboxdLastSync? LastSync, int Entries, int FromRss, int FromExport, int Marked, List<LetterboxdUnmatched> Unmatched,
-    LetterboxdSyncResult? LastResult);
+    LetterboxdSyncResult? LastResult, LetterboxdScrapeStatus Scrape, int Watchlist, int List, string? FeedUrl);
 
 /// <summary>What auto-remove would delete on its next run, with the films just marked played counted in.</summary>
 public sealed record AutoRemovePreview(bool Enabled, int Days, int Count, int FromLetterboxd, List<PendingRemoval> Items);
@@ -83,6 +87,9 @@ public static class LetterboxdValues
 {
     /// <summary>A Letterboxd username: 1-40 ASCII letters, digits or underscores.</summary>
     public static bool ValidUser(string? s) => s is { Length: >= 1 and <= 40 } && s.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    /// <summary>A Letterboxd list slug: 1-80 of a-z, 0-9 and dashes.</summary>
+    public static bool ValidList(string? s) => s is { Length: >= 1 and <= 80 } && s.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-');
 
     public static bool ValidTmdb(int id) => id is >= 1 and <= 100000000;
 
