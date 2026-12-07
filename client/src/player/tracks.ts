@@ -99,8 +99,8 @@ export function pickSubtitle(
 
 /**
  * The preferences playback starts from: the viewer's own choice for the series (or movie)
- * over the library's preference over English subtitles (CC/SDH first). `subtitlesFull` is only ever true
- * for a hand-picked track; a library preference keeps the signs-only rule.
+ * over the library's preference over English subtitles (CC/SDH first). A library language and the
+ * English default always mean full dialogue subtitles; only a hand-picked signs track stays signs-only.
  *
  * Choices saved before `subtitlesFull` existed carry only the language. Someone who picked
  * that language by hand wanted subtitles, so when the file has no signs/forced track in it
@@ -115,6 +115,9 @@ export function effectivePrefs(
   if (own && own !== 'off') {
     if (saved && typeof saved.subtitlesFull === 'boolean') full = saved.subtitlesFull
     else full = !subtitles.some((t) => languageCode(t.language) === own && isSignsTrack(t))
+  } else if (!own && base.subtitles && base.subtitles !== 'off') {
+    // A library language means dialogue subtitles in it, even when the audio is that language too.
+    full = true
   }
   const lang = own || base.subtitles
   if (!lang) {

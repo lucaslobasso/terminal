@@ -146,9 +146,9 @@ describe('effectivePrefs + pickSubtitle (start of the next episode)', () => {
     expect(start(saved({ subtitles: 'eng', subtitlesFull: false }))).toBe(-1)
   })
 
-  it('"off" stays off, and a library preference alone keeps the signs-only rule', () => {
+  it('"off" stays off, and a library language turns on full subtitles even with that audio', () => {
     expect(start(saved({ subtitles: 'off' }))).toBe(-1)
-    expect(start(null, { audio: '', subtitles: 'eng' })).toBe(-1)
+    expect(start(null, { audio: '', subtitles: 'eng' })).toBe(2)
     expect(start(null, { audio: '', subtitles: 'spa' })).toBe(8)
   })
 
