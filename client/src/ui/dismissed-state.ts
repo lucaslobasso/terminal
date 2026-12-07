@@ -1,8 +1,7 @@
-// The pure parts of recommendations and Watched it / Not interested (no DOM, no app context),
-// kept apart so they can be unit-tested: dismissed-title keys and list changes, and which
-// "Because you watched" rows to show.
+// The pure parts of Watched it / Not interested (no DOM, no app context), kept apart so they
+// can be unit-tested: dismissed-title keys and list changes.
 
-import type { DiscoverItem, DismissReason, DismissedEntry, RecommendRow } from '../api/companion'
+import type { DiscoverItem, DismissReason, DismissedEntry } from '../api/companion'
 
 /** The key of a dismissed title: kind and TMDB id (the server's own key). */
 export function dismissKey(kind: string, tmdbId: number): string {
@@ -55,22 +54,4 @@ export function mergeLoaded(server: DismissedEntry[], local: DismissedEntry[], r
   const known = dismissedKeys(server)
   const added = local.filter((e) => !known[dismissKey(e.kind, e.tmdbId)])
   return added.concat(server.filter((e) => !restored[dismissKey(e.kind, e.tmdbId)]))
-}
-
-/** The title of a recommendation row. */
-export function becauseTitle(row: RecommendRow): string {
-  return (row.reason === 'favorite' ? 'Because you liked ' : 'Because you watched ') + row.seed
-}
-
-/**
- * The rows to show: each row's items through `pick` (a kind filter) and without dismissed
- * titles; rows left with fewer than `min` items are dropped.
- */
-export function shownRows(rows: RecommendRow[], keys: { [key: string]: boolean }, pick: (items: DiscoverItem[]) => DiscoverItem[], min: number): RecommendRow[] {
-  const out: RecommendRow[] = []
-  for (const r of rows) {
-    const items = withoutDismissed(pick(r.items), keys)
-    if (items.length && items.length >= min) out.push({ seed: r.seed, seedKind: r.seedKind, reason: r.reason, items })
-  }
-  return out
 }

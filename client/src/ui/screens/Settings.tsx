@@ -15,7 +15,7 @@ import { ensureFocus } from '../focus'
 import { isTizen, isWindowsApp } from '../../platform'
 import { TvAppPanel } from '../update'
 import { AccountPanel, UsersPanel } from '../auth-ui'
-import { RecommendationsPanel } from '../recommend'
+import { DismissedPanel } from '../dismissed'
 import { createAuthClient } from '../transit/src/auth/auth'
 import { transitDeviceKey } from '../../auth'
 
@@ -352,7 +352,7 @@ export function SettingsScreen(props: { active: boolean }) {
             ) : null}
           </section> : null}
 
-          {status === 'ok' ? <RecommendationsPanel /> : null}
+          {status === 'ok' ? <DismissedPanel /> : null}
 
           {isWindowsApp ? (
             <section class="panel">

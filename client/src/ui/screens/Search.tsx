@@ -14,7 +14,6 @@ import { Button, CardContent, TextField, VirtualGrid } from '../components'
 import { DiscoverRow, shown, useAdd, useOpenDiscover } from '../discover'
 import { matchesDiscover } from '../discover-state'
 import { useDismissed } from '../dismissed'
-import { BecauseRows, useBecause } from '../recommend'
 
 const DEBOUNCE_MS = 400
 const MIN_CHARS = 2
@@ -43,7 +42,6 @@ export function Search(props: { active: boolean }) {
   const queryId = useRef(0)
   const add = useAdd(query, downloads)
   const openDiscover = useOpenDiscover()
-  const because = useBecause()
   const dismissed = useDismissed()
 
   const setFilter = (f: KindFilter) => {
@@ -173,12 +171,6 @@ export function Search(props: { active: boolean }) {
     footer = (
       <div>
         {row('Downloading', wanted(downloads), true)}
-        {canTrend ? (
-          <BecauseRows
-            rows={because} pick={(l) => wanted(l)} min={4}
-            stateOf={add.stateOf} progressOf={add.progressOf} onSelect={select} onMenu={menu}
-          />
-        ) : null}
         {canTrend && filter === 'anime' ? row('Popular anime', trending.anime) : null}
         {canTrend && (filter === 'all' || filter === 'movies') ? row('Trending movies', filter === 'all' ? trending.movies : wanted(trending.movies)) : null}
         {canTrend && (filter === 'all' || filter === 'shows') ? row('Trending shows', filter === 'all' ? trending.shows : wanted(trending.shows)) : null}

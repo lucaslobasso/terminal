@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DiscoverItem, DismissedEntry } from '../api/companion'
 import {
-  becauseTitle, dismissKey, dismissedKeys, entryOf, itemDismissKey, mergeLoaded, shownRows, withEntry, withoutDismissed, withoutKey,
+  dismissKey, dismissedKeys, entryOf, itemDismissKey, mergeLoaded, withEntry, withoutDismissed, withoutKey,
 } from './dismissed-state'
 
 const item = (o: Partial<DiscoverItem>): DiscoverItem => Object.assign(
@@ -43,22 +43,5 @@ describe('dismissed list changes', () => {
     const server = [entry({ tmdbId: 1 }), entry({ tmdbId: 2 })]
     const local = [entry({ tmdbId: 3 }), entry({ tmdbId: 1 })]
     expect(mergeLoaded(server, local, { 'movie:2': true }).map((e) => e.tmdbId)).toEqual([3, 1])
-  })
-})
-
-describe('recommendation rows', () => {
-  const row = (reason: 'watched' | 'favorite', items: DiscoverItem[]) => ({ seed: 'Seed', seedKind: 'series' as const, reason, items })
-
-  it('titles a row by its reason', () => {
-    expect(becauseTitle(row('watched', []))).toBe('Because you watched Seed')
-    expect(becauseTitle(row('favorite', []))).toBe('Because you liked Seed')
-  })
-
-  it('drops dismissed items and rows left too short', () => {
-    const four = [1, 2, 3, 4].map((n) => item({ tmdbId: n }))
-    const rows = [row('watched', four), row('favorite', four.slice(0, 3))]
-    expect(shownRows(rows, {}, (x) => x, 4).length).toBe(1)
-    expect(shownRows(rows, dismissedKeys([entry({ tmdbId: 4 })]), (x) => x, 4).length).toBe(0)
-    expect(shownRows(rows, {}, (x) => x.filter((i) => i.tmdbId !== 1), 1).map((r) => r.items.length)).toEqual([3, 2])
   })
 })

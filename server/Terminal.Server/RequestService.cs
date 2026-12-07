@@ -33,7 +33,6 @@ public sealed partial class RequestService
     {
         _http = http;
         _tmdbKey = opts.TmdbApiKey;
-        _jf = new JellyfinApi(http, opts);
         if (opts.CanYouTube) _yt = yt;
         if (opts.Radarr is { } r) _radarr = new ArrApi(http.Api, r, "Radarr");
         if (opts.Sonarr is { } s) _sonarr = new ArrApi(http.Api, s, "Sonarr");
@@ -77,13 +76,6 @@ public sealed partial class RequestService
     // ---- Trending (TMDB) ----
 
     /// <summary>Kind movie or series (this week's TMDB trending), or anime (popular Japanese animated series, as series items).</summary>
-    /// <summary>Called after a user's dismissals change. The recommendation unit clears its per-user seed cache here.</summary>
-    public void InvalidateUser(string userId)
-    {
-        // Trending is global and filtered per request; the recommendation seeds are per user.
-        InvalidateRecommendations(userId);
-    }
-
     public async Task<List<DiscoverItem>> TrendingAsync(string kind, CancellationToken ct)
     {
         var trending = await TmdbTrendingAsync(kind, ct);
