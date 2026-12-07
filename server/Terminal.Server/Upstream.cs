@@ -124,6 +124,30 @@ public sealed class JellyfinApi(UpstreamHttp http, TerminalOptions opts)
         return (await Http.ReadAsync(res, UpstreamJson.Default.JfItemsResult, Service, ct)).Items;
     }
 
+    /// <summary>
+    /// Marks an item played for a user at the given time (Letterboxd sync). Jellyfin 10.9+: POST /UserPlayedItems/{id}?userId=;
+    /// on a 404 the pre-10.9 route POST /Users/{userId}/PlayedItems/{id}. False when Jellyfin does not know the item.
+    /// </summary>
+    public async Task<bool> MarkPlayedAsync(string itemId, string userId, DateTimeOffset? playedAt, string token, CancellationToken ct)
+    {
+        var date = playedAt is { } at ? "datePlayed=" + Uri.EscapeDataString(at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)) : "";
+        var item = Uri.EscapeDataString(itemId);
+        var user = Uri.EscapeDataString(userId);
+        foreach (var path in new[]
+                 {
+                     $"/UserPlayedItems/{item}?userId={user}" + (date.Length > 0 ? "&" + date : ""),
+                     $"/Users/{user}/PlayedItems/{item}" + (date.Length > 0 ? "?" + date : ""),
+                 })
+        {
+            using var req = Request(HttpMethod.Post, path, token);
+            using var res = await Http.SendAsync(http.Api, req, Service, ct);
+            if (res.StatusCode == HttpStatusCode.NotFound) continue;
+            Http.EnsureOk(res, Service);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Asks Jellyfin to rescan its libraries so removed files disappear. Best effort.</summary>
     public async Task<bool> RefreshLibraryAsync(string token, CancellationToken ct)
     {

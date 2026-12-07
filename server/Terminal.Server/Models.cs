@@ -20,7 +20,7 @@ public sealed record LibraryPref(string Audio, string Subtitles);
 public sealed record PrefsResponse(Dictionary<string, LibraryPref> Libraries);
 public sealed record PrefBody(string? Audio, string? Subtitles);
 
-public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin, bool Request, bool Trending, bool Transcode);
+public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin, bool Request, bool Trending, bool Transcode, bool Letterboxd);
 
 /// <summary>Global settings. Also the GET/PUT /api/settings shape.</summary>
 public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality,
@@ -164,6 +164,10 @@ public sealed class JfItem
     public List<JfTrailer>? RemoteTrailers { get; set; }
     public int? LocalTrailerCount { get; set; }
     public List<JfMediaStream>? MediaStreams { get; set; }
+    // Letterboxd matching and the played-date guard (Letterboxd.cs).
+    public string? OriginalTitle { get; set; }
+    public int? ProductionYear { get; set; }
+    public DateTimeOffset? DateCreated { get; set; }
 
     /// <summary>Provider id by name (Tmdb, Imdb, Tvdb), ignoring case; null when missing or empty.</summary>
     public string? Provider(string name)

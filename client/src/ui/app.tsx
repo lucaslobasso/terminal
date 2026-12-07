@@ -33,6 +33,7 @@ import { LibraryScreen } from './screens/Library'
 import { PlayerScreen } from './screens/PlayerScreen'
 import { Search } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
+import { Watchlist } from './screens/Watchlist'
 import { TrailerScreen } from './screens/Trailer'
 import type { TrailerSource } from './screens/Trailer'
 import { DiscoverSheet } from './discover'
@@ -72,6 +73,7 @@ export type Route =
   | { name: 'home' }
   | { name: 'library'; id: string; title: string }
   | { name: 'search' }
+  | { name: 'watchlist' }
   | { name: 'detail'; id: string }
   /** A movie or show that may not be in the library yet (from Search's Add to library). */
   | { name: 'discover'; item: DiscoverItem; pickSeasons?: boolean }
@@ -554,7 +556,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   const openDiscoverMenu = (req: DiscoverMenuRequest) => setDiscoverMenu((m) => ({ req, n: m ? m.n + 1 : 1 }))
 
   // ---- shell nav: Search, Home, the libraries, Settings (the profile lives in Settings) ----
-  const navTabs = navItems(libraries)
+  const navTabs = navItems(libraries, features.letterboxd)
   const status: NavStatus = {
     online,
     text: online === true ? 'Server online' : online === false ? 'Server offline' : 'Connecting…',
@@ -591,6 +593,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
             if (r.name === 'home') return <Home key={e.key} active={active} />
             if (r.name === 'library') return <LibraryScreen key={e.key} active={active} id={r.id} title={r.title} />
             if (r.name === 'search') return <Search key={e.key} active={active} />
+            if (r.name === 'watchlist') return <Watchlist key={e.key} active={active} />
             if (r.name === 'detail') return <Detail key={e.key} active={active} id={r.id} />
             if (r.name === 'discover') return <DiscoverDetail key={e.key} active={active} item={r.item} pickSeasons={r.pickSeasons} />
             if (r.name === 'settings') return <SettingsScreen key={e.key} active={active} />

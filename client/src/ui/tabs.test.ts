@@ -12,6 +12,7 @@ describe('tabOf', () => {
     expect(tabOf({ name: 'home' })).toBe('home')
     expect(tabOf({ name: 'search' })).toBe('search')
     expect(tabOf({ name: 'settings' })).toBe('settings')
+    expect(tabOf({ name: 'watchlist' })).toBe('watchlist')
     expect(tabOf({ name: 'library', id: 's', title: 'Shows' })).toBe('lib:s')
   })
 
@@ -37,6 +38,20 @@ describe('navItems', () => {
     ])
     const n = navItems(libs)
     expect(n.items.filter((i) => i.only === 'rail').map((i) => i.id)).toEqual(['lib:h'])
+  })
+})
+
+describe('watchlist tab', () => {
+  it('comes right after Home and only when asked for', () => {
+    expect(navItems(LIBS, true).items.map((i) => i.id)).toEqual(['search', 'home', 'watchlist', 'lib:m', 'lib:s'])
+    expect(navItems(LIBS).items.some((i) => i.id === 'watchlist')).toBe(false)
+    expect(routeOfTab('watchlist', LIBS)).toEqual({ name: 'watchlist' })
+  })
+
+  it('takes a phone-bar slot from the libraries', () => {
+    const libs: Library[] = LIBS.concat([{ id: 'a', title: 'Anime', kind: 'series' }])
+    expect(navItems(libs, true).items.filter((i) => i.only === 'rail').map((i) => i.id)).toEqual(['lib:a'])
+    expect(barOrder(navItems(libs, true))).toEqual(['home', 'watchlist', 'lib:m', 'search', 'lib:s', 'settings'])
   })
 })
 

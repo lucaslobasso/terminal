@@ -13,8 +13,9 @@ import { pickByIds } from './provider-match'
 import {
   DEFAULT_SETTINGS, type Capabilities, type TranscodeEpisode, type TranscodeInfo, type TranscodeStatus, type DiscoverItem, type WatchProvider, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type LibraryScan, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
-  type CancelResult, type DiscoverDetail, type Progress, type DismissedEntry, type SeasonChoice, type DismissReason,
+  type CancelResult, type DiscoverDetail, type Progress, type DismissedEntry, type SeasonChoice, type DismissReason, type WatchlistItem,
 } from './companion'
+import type { LetterboxdEntry, LetterboxdSettings, LetterboxdStatus, SyncResult, WatchlistSort } from './letterboxd'
 import type { TrailerQuality } from './youtube'
 import type { ItemMarks, SkipData } from '../player/skip'
 import type { TrackPrefs } from '../player/tracks'
@@ -560,7 +561,7 @@ export class MockExtras implements Extras {
     this.prefs[libraryId] = prefs
   }
   async capabilities(): Promise<Capabilities> {
-    return delay({ delete: true, trailers: true, recaps: true, autoRemove: true, request: true, trending: true, isAdmin: true, transcode: true }, 60)
+    return delay({ delete: true, trailers: true, recaps: true, autoRemove: true, request: true, trending: true, isAdmin: true, transcode: true, letterboxd: true }, 60)
   }
   async settings(): Promise<ExtrasSettings> {
     return delay(Object.assign({}, this.s))
@@ -737,6 +738,101 @@ export class MockExtras implements Extras {
       series: { profiles: [{ id: 1, name: 'HD-1080p' }, { id: 4, name: 'WEB-720p' }], roots: [{ path: '/data/tv' }] },
       defaults: { movieProfileId: 1, movieRootFolder: '/data/movies', seriesProfileId: 1, seriesRootFolder: '/data/tv' },
     })
+  }
+
+  // ---- Letterboxd ----
+  private lb: LetterboxdStatus = {
+    available: true,
+    settings: { letterboxdUser: 'havsham', letterboxdEnabled: true, letterboxdList: 'to-download' },
+    ownerUserId: 'u-me', running: false,
+    lastSync: { at: new Date(Date.now() - 3 * 3600000).toISOString(), source: 'rss', read: 50, added: 2, updated: 1, marked: 3, dismissed: 2, unmatched: 2, error: null },
+    entries: 412, fromRss: 50, fromExport: 362, marked: 188,
+    unmatched: [
+      { name: 'Short Film Nobody Has', year: 2019, letterboxdUri: 'https://boxd.it/aaaa', watchedDate: '2025-11-02', rating: 3.5, reason: 'no TMDB match' },
+      { name: 'Obscure Documentary', year: null, letterboxdUri: null, watchedDate: null, rating: null, reason: 'no TMDB match' },
+    ],
+    lastResult: null,
+    scrape: { running: false, phase: 'idle', done: 0, total: 0, error: null, finishedAt: new Date(Date.now() - 3 * 3600000).toISOString() },
+    watchlist: 12, list: 4, feedUrl: '/api/letterboxd/radarr-list?token=mocktoken0123456789',
+  }
+  private scrapeStart = 0
+  private lbView(): LetterboxdStatus {
+    const t = Date.now() - this.scrapeStart
+    const running = this.scrapeStart > 0 && t < 8000
+    const scrape = running
+      ? (t < 2000
+        ? { running: true, phase: 'lists' as const, done: 0, total: 0, error: null, finishedAt: null }
+        : { running: true, phase: 'films' as const, done: Math.round(((t - 2000) / 6000) * 40), total: 40, error: null, finishedAt: null })
+      : this.lb.scrape
+    return Object.assign({}, this.lb, { scrape, unmatched: this.lb.unmatched.slice() })
+  }
+  private lbResult(source: 'rss' | 'export'): SyncResult {
+    return {
+      source, read: source === 'export' ? 412 : 50, added: 3, updated: 1, matched: 40, unmatched: 2, marked: 5, alreadyPlayed: 30,
+      notInLibrary: 300, skippedAddedLater: 2, dismissed: 6, errors: [],
+      autoRemoveWouldDelete: {
+        enabled: true, days: 7, count: 2, fromLetterboxd: 2,
+        items: [
+          { itemId: 'm2', title: 'Paper Satellites', kind: 'movie', watchedAt: iso(2), removeAt: new Date(Date.now() + DAY).toISOString(), kept: false },
+          { itemId: 'm6', title: 'Northbound', kind: 'movie', watchedAt: iso(3), removeAt: new Date(Date.now() + 2 * DAY).toISOString(), kept: false },
+        ],
+      },
+    }
+  }
+  async letterboxdStatus(): Promise<LetterboxdStatus> {
+    return delay(this.lbView(), 150)
+  }
+  async letterboxdSettings(partial: Partial<LetterboxdSettings>): Promise<LetterboxdSettings> {
+    if (partial.letterboxdUser !== undefined && !/^[A-Za-z0-9_]{0,40}$/.test(partial.letterboxdUser)) {
+      throw new CompanionError(400, 'letterboxdUser must be a Letterboxd username')
+    }
+    this.lb.settings = Object.assign({}, this.lb.settings, partial)
+    return delay(Object.assign({}, this.lb.settings), 200)
+  }
+  async letterboxdSync(): Promise<SyncResult> {
+    this.scrapeStart = Date.now()
+    this.lb.lastSync = { at: new Date().toISOString(), source: 'rss', read: 50, added: 3, updated: 1, marked: 5, dismissed: 6, unmatched: 2, error: null }
+    this.lb.lastResult = this.lbResult('rss')
+    return delay(this.lb.lastResult, 700)
+  }
+  async letterboxdImport(): Promise<SyncResult> {
+    this.lb.lastResult = this.lbResult('export')
+    return delay(this.lb.lastResult, 2500)
+  }
+  async letterboxdClearUnmatched(): Promise<void> {
+    this.lb.unmatched = []
+    return delay(undefined, 150)
+  }
+  async letterboxdEntry(tmdbId: number): Promise<LetterboxdEntry | null> {
+    const base = { watchedDate: null, review: null, rewatch: false, liked: false, letterboxdUri: 'https://boxd.it/mock' }
+    const entries: { [id: number]: Partial<LetterboxdEntry> & { title: string; year: number } } = {
+      1002: {
+        title: 'Northbound', year: 2024, watchedDate: '2026-02-14', rating: 4.5, liked: true,
+        review: 'A road movie that knows exactly how much to leave unsaid.\n\nThe second half is quieter than the first, and better for it. '
+          + 'The last shot stays with you for days.\n\nWatched it twice in one week; the second time the ending hurts more.',
+      },
+      1001: { title: 'Glass Harbor', year: 2025, watchedDate: '2025-12-30', rating: 3, rewatch: true },
+      1000: { title: 'Paper Satellites 2', year: 2026, watchedDate: '2026-03-01', rating: 0.5, review: 'Short and not sweet.' },
+    }
+    const e = entries[tmdbId]
+    if (!e) return delay(null, 150)
+    return delay(Object.assign({ tmdbId }, base, { rating: null }, e) as LetterboxdEntry, 150)
+  }
+  async letterboxdWatchlist(sort: WatchlistSort): Promise<WatchlistItem[]> {
+    this.tick()
+    const picks: [number, number | null, boolean][] = [
+      [0, 3.9, true], [1, 3.4, false], [2, 4.2, false], [3, 3.1, true], [4, null, false], [5, 3.7, false],
+      [7, 4.0, false], [8, 3.8, true], [9, 2.9, false], [12, 3.5, false], [16, 4.4, false], [17, 3.3, false],
+    ]
+    const items = picks.map((p, rank) => {
+      const d = this.discover[p[0]]
+      return Object.assign(this.view(d), {
+        letterboxdRating: p[1], addedRank: rank + 1, onList: p[2], letterboxdUri: 'https://boxd.it/mock' + p[0],
+        jellyfinId: d.state === 'available' ? (d.kind === 'movie' ? 'm6' : 's1') : null,
+      }) as WatchlistItem
+    })
+    if (sort === 'rating') items.sort((a, b) => (b.letterboxdRating || 0) - (a.letterboxdRating || 0))
+    return delay(items, 350)
   }
 
   ytStreamUrl(youtubeId: string, quality: TrailerQuality): string {

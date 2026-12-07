@@ -3,6 +3,7 @@
 // own page when it is already there); the long-press menu adds or cancels in one step.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
 import type { DiscoverItem, DiscoverState, DismissReason, Progress, SeasonChoice } from '../api/companion'
 import { useApp, useKeys } from './app'
 import { Button, Row, errorText, useMenuEvent } from './components'
@@ -21,6 +22,47 @@ function stateIcon(state: DiscoverState): IconName | null {
   return state === 'available' ? 'check' : state === 'none' ? 'plus' : null
 }
 
+/** The inside of an Add to library card (poster, badge, progress, title), without focus handling. `extra` goes on the poster. */
+export function DiscoverCardContent(props: {
+  item: DiscoverItem
+  state: DiscoverState
+  progress: Progress | null
+  extra?: ComponentChildren
+}) {
+  const { item, state, progress } = props
+  const [bad, setBad] = useState(false)
+  const src = item.posterUrl && !bad ? item.posterUrl : ''
+  const icon = stateIcon(state)
+  const prov = cardProviders(item.providers)
+  const percent = state === 'downloading' && progress && progress.percent != null ? Math.max(0, Math.min(100, progress.percent)) : null
+  return (
+    <div class="card-inner">
+      <div class="card-box card-box-poster">
+        {src
+          ? <img class="card-img" src={src} alt="" onError={() => setBad(true)} />
+          : <div class="card-fallback">{item.title}</div>}
+        {percent != null ? <div class="card-shade" /> : null}
+        {prov.logos.length ? (
+          <div class="card-providers">
+            {prov.logos.map((p) => <img key={p.name} class="provider-logo" src={p.logoUrl!} alt="" title={p.name} />)}
+            {prov.more ? <span class="provider-more">{'+' + prov.more}</span> : null}
+          </div>
+        ) : null}
+        <div class={'card-badge badge ' + stateClass(state)}>
+          {icon ? <Icon name={icon} /> : null}
+          {badgeLabel(state, progress)}
+        </div>
+        {props.extra}
+        {percent != null ? <div class="card-progress progress"><div class="progress-fill" style={{ width: percent + '%' }} /></div> : null}
+      </div>
+      <div class="card-meta">
+        <div class="card-title">{item.title}</div>
+        <div class="card-sub">{(item.kind === 'series' ? (item.anime ? 'Anime' : 'Show') : 'Movie') + (item.year ? ' · ' + item.year : '')}</div>
+      </div>
+    </div>
+  )
+}
+
 export function DiscoverCard(props: {
   item: DiscoverItem
   state: DiscoverState
@@ -29,15 +71,10 @@ export function DiscoverCard(props: {
   onMenu?: (item: DiscoverItem) => void
   first?: boolean
 }) {
-  const { item, state, progress } = props
-  const [bad, setBad] = useState(false)
+  const { item } = props
   const ref = useRef<HTMLDivElement>(null)
   const onMenu = props.onMenu
   useMenuEvent(ref, onMenu ? () => onMenu(item) : undefined)
-  const src = item.posterUrl && !bad ? item.posterUrl : ''
-  const icon = stateIcon(state)
-  const prov = cardProviders(item.providers)
-  const percent = state === 'downloading' && progress && progress.percent != null ? Math.max(0, Math.min(100, progress.percent)) : null
   return (
     <div
       ref={ref}
@@ -48,29 +85,7 @@ export function DiscoverCard(props: {
       tabIndex={-1}
       onClick={() => props.onSelect(item)}
     >
-      <div class="card-inner">
-        <div class="card-box card-box-poster">
-          {src
-            ? <img class="card-img" src={src} alt="" onError={() => setBad(true)} />
-            : <div class="card-fallback">{item.title}</div>}
-          {percent != null ? <div class="card-shade" /> : null}
-          {prov.logos.length ? (
-            <div class="card-providers">
-              {prov.logos.map((p) => <img key={p.name} class="provider-logo" src={p.logoUrl!} alt="" title={p.name} />)}
-              {prov.more ? <span class="provider-more">{'+' + prov.more}</span> : null}
-            </div>
-          ) : null}
-          <div class={'card-badge badge ' + stateClass(state)}>
-            {icon ? <Icon name={icon} /> : null}
-            {badgeLabel(state, progress)}
-          </div>
-          {percent != null ? <div class="card-progress progress"><div class="progress-fill" style={{ width: percent + '%' }} /></div> : null}
-        </div>
-        <div class="card-meta">
-          <div class="card-title">{item.title}</div>
-          <div class="card-sub">{(item.kind === 'series' ? (item.anime ? 'Anime' : 'Show') : 'Movie') + (item.year ? ' · ' + item.year : '')}</div>
-        </div>
-      </div>
+      <DiscoverCardContent item={item} state={props.state} progress={props.progress} />
     </div>
   )
 }
@@ -196,6 +211,8 @@ export interface DiscoverMenuRequest {
   onChoose?: () => void
   /** Watched it / Not interested: hides the title from the trending rows. */
   onDismiss?: (reason: DismissReason) => void
+  /** False hides Add, Choose seasons and Cancel (the signed-in user is not an administrator). */
+  canAdd?: boolean
 }
 
 /** The long-press menu of a card: add or cancel in one step, or open its page. */
@@ -226,12 +243,12 @@ export function DiscoverSheet(props: { req: DiscoverMenuRequest; onClose: () => 
   }, true)
 
   const entries: { key: string; icon: IconName; label: string; run: () => void; danger?: boolean }[] = []
-  if (req.state === 'none') entries.push({ key: 'add', icon: 'plus', label: 'Add to library', run: () => { props.onClose(); req.onAdd() } })
-  if (req.state === 'none' && req.item.kind === 'series' && req.onChoose) {
+  if (req.state === 'none' && req.canAdd !== false) entries.push({ key: 'add', icon: 'plus', label: 'Add to library', run: () => { props.onClose(); req.onAdd() } })
+  if (req.state === 'none' && req.canAdd !== false && req.item.kind === 'series' && req.onChoose) {
     const choose = req.onChoose
     entries.push({ key: 'seasons', icon: 'list-view', label: 'Choose seasons…', run: () => { props.onClose(); choose() } })
   }
-  if (req.state === 'downloading') entries.push({ key: 'cancel', icon: 'close', label: 'Cancel download', danger: true, run: () => setConfirm(true) })
+  if (req.state === 'downloading' && req.canAdd !== false) entries.push({ key: 'cancel', icon: 'close', label: 'Cancel download', danger: true, run: () => setConfirm(true) })
   const onDismiss = req.onDismiss
   const dismiss = (reason: DismissReason) => () => {
     // The card leaves its row: give the focus to the next card instead.

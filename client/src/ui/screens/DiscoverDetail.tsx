@@ -12,6 +12,7 @@ import { useDismissed } from '../dismissed'
 import { ensureFocus } from '../focus'
 import { SeasonSheet } from '../season-picker'
 import { providerLabel } from '../providers'
+import { LetterboxdBlock } from '../letterboxd'
 
 const POLL_MS = 5000
 const ARM_MS = 3000
@@ -289,6 +290,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
             ) : null}
             {state === 'downloading' && progress ? <ProgressPanel progress={progress} /> : null}
             <div class="actions">{buttons}</div>
+            {isSeries ? null : <LetterboxdBlock tmdbId={base.tmdbId} />}
           </div>
         </div>
         {cast.length ? (
