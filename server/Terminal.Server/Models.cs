@@ -168,6 +168,10 @@ public sealed class JfItem
     public List<JfTrailer>? RemoteTrailers { get; set; }
     public int? LocalTrailerCount { get; set; }
     public List<JfMediaStream>? MediaStreams { get; set; }
+    // Letterboxd matching and the played-date guard (Letterboxd.cs).
+    public string? OriginalTitle { get; set; }
+    public int? ProductionYear { get; set; }
+    public DateTimeOffset? DateCreated { get; set; }
 
     /// <summary>Provider id by name (Tmdb, Imdb, Tvdb), ignoring case; null when missing or empty.</summary>
     public string? Provider(string name)

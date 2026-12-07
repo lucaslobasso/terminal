@@ -35,6 +35,9 @@ builder.Services.AddSingleton<YtResolver>();
 builder.Services.AddSingleton<TranscodeService>();
 builder.Services.AddSingleton(_ => new RemoteLog());
 builder.Services.AddHostedService<AutoRemoveService>();
+// Letterboxd -> Terminal sync (LetterboxdService.cs).
+builder.Services.AddSingleton<LetterboxdSync>();
+builder.Services.AddHostedService<LetterboxdSyncService>();
 
 var app = builder.Build();
 var webFound = Directory.Exists(opts.WebDir);
@@ -171,6 +174,10 @@ authed.MapGet("/capabilities", (HttpContext http) =>
 // ---- Remote log from clients (TV diagnostics; RemoteLog.cs) ----
 
 authed.MapRemoteLog();
+
+// ---- Letterboxd sync (LetterboxdService.cs; admin except GET /letterboxd/entry/{tmdbId}) ----
+
+authed.MapLetterboxd();
 
 // ---- Settings (global; admins write) ----
 

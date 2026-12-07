@@ -44,7 +44,8 @@ public sealed class AutoRemover(JellyfinApi jf, DeleteService deleter, Store sto
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Null when auto-remove is not possible (no API key or *arr) or no owner is set.</summary>
-    public async Task<List<RemovalCandidate>?> PlanAsync(TerminalSettings settings, CancellationToken ct)
+    /// <param name="alsoPlayed">Items to count as played as given, over what Jellyfin answers (the Letterboxd preview).</param>
+    public async Task<List<RemovalCandidate>?> PlanAsync(TerminalSettings settings, CancellationToken ct, IReadOnlyCollection<JfItem>? alsoPlayed = null)
     {
         if (!opts.CanAutoRemove || settings.OwnerUserId is not { } owner) return null;
         var key = opts.JellyfinApiKey!;
@@ -52,6 +53,11 @@ public sealed class AutoRemover(JellyfinApi jf, DeleteService deleter, Store sto
         var played = await jf.QueryItemsAsync(
             $"userId={Uri.EscapeDataString(owner)}&recursive=true&includeItemTypes=Movie,Episode&isPlayed=true" +
             "&fields=ProviderIds,ParentId,Path&enableUserData=true&enableImages=false", key, ct);
+        if (alsoPlayed is { Count: > 0 })
+        {
+            var ids = alsoPlayed.Select(i => i.Id).ToHashSet();
+            played = played.Where(i => !ids.Contains(i.Id)).Concat(alsoPlayed).ToList();
+        }
 
         var inProgress = new HashSet<string>();
         foreach (var user in await jf.GetUsersAsync(key, ct))

@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 namespace Terminal.Server;
 
 /// <summary>SQLite storage. One pooled connection per operation; every statement is parameterised.</summary>
-public sealed class Store
+public sealed partial class Store
 {
     private readonly string _connectionString;
 
@@ -33,6 +33,7 @@ public sealed class Store
         Exec(c, "CREATE TABLE IF NOT EXISTS discover_dismissed(user_id TEXT NOT NULL, kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, reason TEXT NOT NULL, title TEXT NOT NULL, year INTEGER, poster_url TEXT, anime INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(user_id, kind, tmdb_id))");
         Exec(c, "CREATE TABLE IF NOT EXISTS keep(item_id TEXT PRIMARY KEY, kept_by TEXT NOT NULL, kept_at INTEGER NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS removal_log(id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, removed_at INTEGER NOT NULL, reason TEXT NOT NULL, removed_by TEXT NOT NULL)");
+        CreateLetterboxdTables(c); // Store.Letterboxd.cs
     }
 
     /// <summary>
