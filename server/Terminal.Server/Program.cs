@@ -171,7 +171,7 @@ IResult Forbidden() => Error(403, "admin only");
 
 authed.MapGet("/capabilities", (HttpContext http) =>
     Results.Json(new CapabilitiesResponse(opts.CanDelete, opts.CanYouTube, opts.CanYouTube, opts.CanAutoRemove, User(http).IsAdmin,
-        opts.CanRequest, opts.CanTrending, opts.CanTranscode),
+        opts.CanRequest, opts.CanTrending, opts.CanTranscode, opts.JellyfinApiKey is not null),
         TerminalJson.Default.CapabilitiesResponse));
 
 // ---- Remote log from clients (TV diagnostics; RemoteLog.cs) ----

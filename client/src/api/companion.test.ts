@@ -40,7 +40,7 @@ describe('LocalExtras', () => {
 
   it('reports no capabilities', async () => {
     expect(await new LocalExtras().capabilities()).toEqual({
-      delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false, transcode: false,
+      delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false, transcode: false, letterboxd: false,
     })
   })
 

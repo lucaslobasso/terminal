@@ -16,6 +16,7 @@ import { isTizen, isWindowsApp } from '../../platform'
 import { TvAppPanel } from '../update'
 import { AccountPanel, UsersPanel } from '../auth-ui'
 import { DismissedPanel } from '../dismissed'
+import { LetterboxdPanel } from '../letterboxd-settings'
 import { createAuthClient } from '../transit/src/auth/auth'
 import { transitDeviceKey } from '../../auth'
 
@@ -353,6 +354,8 @@ export function SettingsScreen(props: { active: boolean }) {
           </section> : null}
 
           {status === 'ok' ? <DismissedPanel /> : null}
+
+          <LetterboxdPanel />
 
           {isWindowsApp ? (
             <section class="panel">

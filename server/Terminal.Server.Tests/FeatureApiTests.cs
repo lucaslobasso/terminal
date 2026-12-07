@@ -19,7 +19,7 @@ public class FeatureApiTests : IDisposable
     public async Task Capabilities_are_off_without_config_and_report_admin()
     {
         var caps = await Body(await _app.As("tok-alice").GetAsync("/api/capabilities"));
-        foreach (var k in new[] { "delete", "trailers", "recaps", "autoRemove", "isAdmin" })
+        foreach (var k in new[] { "delete", "trailers", "recaps", "autoRemove", "isAdmin", "letterboxd" })
             Assert.False(caps.GetProperty(k).GetBoolean(), k);
         Assert.True((await Body(await _app.As("tok-admin").GetAsync("/api/capabilities"))).GetProperty("isAdmin").GetBoolean());
         Assert.Equal(HttpStatusCode.Unauthorized, (await _app.As(null).GetAsync("/api/capabilities")).StatusCode);
@@ -223,7 +223,7 @@ public class UpstreamFeatureTests : IDisposable
     public async Task Capabilities_all_on()
     {
         var caps = await Body(await _app.As("tok-alice").GetAsync("/api/capabilities"));
-        foreach (var k in new[] { "delete", "trailers", "recaps", "autoRemove" }) Assert.True(caps.GetProperty(k).GetBoolean(), k);
+        foreach (var k in new[] { "delete", "trailers", "recaps", "autoRemove", "letterboxd" }) Assert.True(caps.GetProperty(k).GetBoolean(), k);
     }
 
     [Fact]

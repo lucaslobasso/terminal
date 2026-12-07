@@ -16,24 +16,27 @@ export interface TabRoute {
 /** Slots on the phone bar (transit-ui's limit); Home, Search and Settings take three. */
 export const BAR_SLOTS = 6
 
-/** Tab ids: 'search', 'home', 'lib:<library id>' and 'settings'. */
+/** Tab ids: 'search', 'home', 'watchlist', 'lib:<library id>' and 'settings'. */
 export function tabOf(root: TabRoute): string {
   if (root.name === 'library' && root.id) return 'lib:' + root.id
-  return root.name === 'search' || root.name === 'settings' ? root.name : 'home'
+  return root.name === 'search' || root.name === 'settings' || root.name === 'watchlist' ? root.name : 'home'
 }
 
 /**
- * The nav, top to bottom: Search, Home, one item per Jellyfin library (Movies, Shows, Anime...;
+ * The nav, top to bottom: Search, Home, Watchlist (Letterboxd, when the server has it), one item per Jellyfin library (Movies, Shows, Anime...;
  * only real libraries from `api.libraries()`), then Settings in the footer. Libraries beyond the
  * phone bar's slots are rail-only; Home's rows still reach them there.
  */
-export function navItems(libraries: Library[]): { items: NavItem[]; foot: NavItem[] } {
+export function navItems(libraries: Library[], watchlist = false): { items: NavItem[]; foot: NavItem[] } {
   const items: NavItem[] = [
     { id: 'search', label: 'Search', icon: 'search' },
     { id: 'home', label: 'Home', icon: 'home' },
   ]
+  // The Letterboxd watchlist (only when the server has it) takes one phone-bar slot.
+  if (watchlist) items.push({ id: 'watchlist', label: 'Watchlist', icon: 'bookmark' })
+  const room = BAR_SLOTS - 3 - (watchlist ? 1 : 0)
   libraries.forEach((l, i) => {
-    items.push({ id: 'lib:' + l.id, label: l.title, icon: libraryIcon(l), only: i < BAR_SLOTS - 3 ? undefined : 'rail' })
+    items.push({ id: 'lib:' + l.id, label: l.title, icon: libraryIcon(l), only: i < room ? undefined : 'rail' })
   })
   return { items, foot: [{ id: 'settings', label: 'Settings', icon: 'settings' }] }
 }
@@ -46,7 +49,7 @@ export function barOrder(nav: { items: NavItem[]; foot: NavItem[] }): string[] {
 
 /** The root route of a tab id, or null for an unknown library. */
 export function routeOfTab(id: string, libraries: Library[]): TabRoute | null {
-  if (id === 'search' || id === 'settings' || id === 'home') return { name: id }
+  if (id === 'search' || id === 'settings' || id === 'home' || id === 'watchlist') return { name: id }
   if (id.indexOf('lib:') === 0) {
     const libId = id.slice(4)
     for (const l of libraries) if (l.id === libId) return { name: 'library', id: l.id, title: l.title }

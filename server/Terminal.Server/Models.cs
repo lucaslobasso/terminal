@@ -20,7 +20,7 @@ public sealed record LibraryPref(string Audio, string Subtitles);
 public sealed record PrefsResponse(Dictionary<string, LibraryPref> Libraries);
 public sealed record PrefBody(string? Audio, string? Subtitles);
 
-public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin, bool Request, bool Trending, bool Transcode);
+public sealed record CapabilitiesResponse(bool Delete, bool Trailers, bool Recaps, bool AutoRemove, bool IsAdmin, bool Request, bool Trending, bool Transcode, bool Letterboxd);
 
 /// <summary>Global settings. Also the GET/PUT /api/settings shape.</summary>
 public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays, string? OwnerUserId, string TrailerQuality,

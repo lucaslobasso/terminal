@@ -473,3 +473,23 @@ html.tv .detail-back { display: none; }
   .hero { height: 60vh; }
   .panel { padding: var(--s4) var(--s4) var(--s3); }
 }
+
+/* Letterboxd: rating and Auto tags on a watchlist poster (bottom left, above the download bar). */
+.card-tags { position: absolute; left: 0.6rem; bottom: 1.2rem; z-index: 2; display: flex; align-items: center; }
+.card-tags .badge { margin-right: 0.3rem; }
+
+/* Your Letterboxd on a movie page. */
+.lb { max-width: 62rem; margin: 0 0 var(--s4); }
+.lb-line { display: flex; flex-wrap: wrap; align-items: center; }
+.lb-line .chip { margin: 0 var(--s2) var(--s2) 0; }
+.lb-stars { margin: 0 var(--s3) var(--s2) 0; color: var(--accent-text); font-size: var(--fs-xl); letter-spacing: 0.1em; }
+.lb-review { margin: 0 0 var(--s2); color: var(--text); font-size: var(--fs-md); white-space: pre-line; }
+.lb-review-long { padding: var(--s2) var(--s3); border-radius: var(--r-lg); cursor: pointer; }
+.lb-review-long:focus { background: var(--surface-1); }
+.lb-review.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.lb-more { display: block; margin-top: var(--s1); color: var(--muted); font-size: var(--fs-sm); }
+.lb-review.is-clamped .lb-more { display: none; }
+.lb-warn { margin: var(--s3) 0; padding: var(--s3) var(--s4); border: 0.1rem solid var(--danger); border-radius: var(--r-lg); background: var(--surface-1); }
+.lb-warn-title { font-weight: 600; color: var(--danger); margin-bottom: var(--s2); }
+.lb-feed { margin: var(--s2) 0; word-break: break-all; }
+.lb-file { position: absolute; width: 0.1rem; height: 0.1rem; opacity: 0; pointer-events: none; }

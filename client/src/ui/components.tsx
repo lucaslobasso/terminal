@@ -439,14 +439,14 @@ function remVar(style: CSSStyleDeclaration, name: string): number {
  * stuck. The grid itself is the page's scroll container and renders `header` above the
  * cells. Cards have the same size as in rows (the --poster-w / --thumb-w variables).
  */
-export function VirtualGrid(props: {
-  fetchPage: (start: number, limit: number) => Promise<Page<MediaItem>>
+export function VirtualGrid<T = MediaItem>(props: {
+  fetchPage: (start: number, limit: number) => Promise<Page<T>>
   variant: CardVariant
   /** Visual content of a loaded cell; normally a CardContent. */
-  renderItem: (item: MediaItem, index: number) => VNode
-  onSelect: (item: MediaItem, index: number) => void
+  renderItem: (item: T, index: number) => VNode
+  onSelect: (item: T, index: number) => void
   /** Opens a cell's actions (long press, Tools key, right-click). */
-  onMenu?: (item: MediaItem, index: number) => void
+  onMenu?: (item: T, index: number) => void
   /** Changing it drops all data and scrolls back to the top. */
   resetKey: string
   /** Changing it reloads the visible pages in place (e.g. watched state after playback). */
@@ -466,7 +466,7 @@ export function VirtualGrid(props: {
   const onMenuRef = useRef(props.onMenu)
   onMenuRef.current = props.onMenu
 
-  const items = useRef<(MediaItem | undefined)[]>([])
+  const items = useRef<(T | undefined)[]>([])
   const pages = useRef<{ [page: number]: boolean }>({})
   const gen = useRef(0)
   const didAutoFocus = useRef(false)

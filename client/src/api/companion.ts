@@ -3,6 +3,10 @@
 // this device.
 
 import type { HiddenEntry, SegmentKind } from './types'
+import {
+  entryFromWire, settingsFromWire, statusFromWire, syncResultFromWire,
+  type LetterboxdEntry, type LetterboxdSettings, type LetterboxdStatus, type SyncResult, type WatchlistSort,
+} from './letterboxd'
 import { parseTrailerQuality, ytStreamUrl, type TrailerQuality } from './youtube'
 import type { ItemMarks, Range, SeasonTemplate, SkipData } from '../player/skip'
 import type { TrackPrefs } from '../player/tracks'
@@ -28,6 +32,8 @@ export interface Capabilities {
   isAdmin: boolean
   /** Unmanic is configured, so the transcode state of items can be shown. */
   transcode: boolean
+  /** The server has the Letterboxd sync (watchlist page, your log on movie pages). */
+  letterboxd: boolean
 }
 
 export type TranscodeStatus = 'done' | 'transcoding' | 'queued' | 'failed' | 'pending'
@@ -128,6 +134,19 @@ export interface Progress {
   message: string | null
   /** Series: episodes being downloaded. */
   episodes: number | null
+}
+
+/** A film on your Letterboxd watchlist: a discover card plus what Letterboxd adds. */
+export interface WatchlistItem extends DiscoverItem {
+  /** Letterboxd's average rating, 0-5. */
+  letterboxdRating: number | null
+  /** 1 = added most recently. */
+  addedRank: number
+  /** It is on the auto-download list too. */
+  onList: boolean
+  letterboxdUri: string
+  /** Set when the film is in the library. */
+  jellyfinId: string | null
 }
 
 export interface CastMember {
@@ -237,7 +256,7 @@ export class UnsupportedError extends Error {
   }
 }
 
-export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false, transcode: false }
+export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, recaps: false, autoRemove: false, request: false, trending: false, isAdmin: false, transcode: false, letterboxd: false }
 
 export const DEFAULT_SETTINGS: ExtrasSettings = {
   autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '1080',
@@ -302,6 +321,20 @@ export interface Extras {
   discoverRecaps(item: DiscoverItem, season?: number): Promise<Recap[]>
   /** Admin only. Stops a download that has no files yet; rejects (409) when it already has files. */
   cancelRequest(item: DiscoverItem): Promise<CancelResult>
+
+  /** Admin only. Sync state, counts, unmatched films and the Radarr feed path. */
+  letterboxdStatus(): Promise<LetterboxdStatus>
+  /** Admin only. Partial update; resolves to the saved values. Rejects with the server's text on a bad value. */
+  letterboxdSettings(partial: Partial<LetterboxdSettings>): Promise<LetterboxdSettings>
+  /** Admin only. Reads your RSS and starts the watchlist scrape in the background (poll letterboxdStatus). */
+  letterboxdSync(): Promise<SyncResult>
+  /** Admin only. Imports a Letterboxd export zip (can take minutes). */
+  letterboxdImport(file: File): Promise<SyncResult>
+  letterboxdClearUnmatched(): Promise<void>
+  /** What you logged for a film, null when it is not logged. Any signed-in user. */
+  letterboxdEntry(tmdbId: number): Promise<LetterboxdEntry | null>
+  /** Your watchlist, newest added first or by Letterboxd rating. Any signed-in user. */
+  letterboxdWatchlist(sort: WatchlistSort): Promise<WatchlistItem[]>
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -389,6 +422,21 @@ function discoverFromWire(r: any): DiscoverItem {
   if (providers.length) item.providers = providers
   else delete item.providers
   return item
+}
+
+export function watchlistFromWire(r: any): WatchlistItem[] {
+  const list = r && Array.isArray(r.items) ? r.items : []
+  return list.filter((x: any) => x && typeof x.title === 'string').map((x: any) => {
+    const base = discoverFromWire(x)
+    const rating = numOrNull(x.letterboxdRating)
+    return Object.assign(base, {
+      letterboxdRating: rating != null && rating > 0 ? rating : null,
+      addedRank: numOrNull(x.addedRank) || 0,
+      onList: !!x.onList,
+      letterboxdUri: typeof x.letterboxdUri === 'string' ? x.letterboxdUri : '',
+      jellyfinId: strOrNull(x.jellyfinId),
+    }) as WatchlistItem
+  })
 }
 
 function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {
@@ -508,18 +556,21 @@ export class CompanionExtras implements Extras {
   }
 
   /** `serverText404`: a 404 carries a message meant for the user too (the discover endpoints). */
-  private async call(method: string, path: string, body?: unknown, serverText404 = false): Promise<any> {
+  private async call(method: string, path: string, body?: unknown, serverText404: boolean | 'any' = false): Promise<any> {
     const headers: { [k: string]: string } = { ...companionAuthHeaders(), 'X-Terminal-Token': this.token }
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    // A FormData body (the Letterboxd import) sets its own multipart Content-Type.
+    const form = typeof FormData !== 'undefined' && body instanceof FormData
+    if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
     const res = await fetch(this.base + path, {
-      method, headers, credentials: companionCredentials(), body: body !== undefined ? JSON.stringify(body) : undefined,
+      method, headers, credentials: companionCredentials(),
+      body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
     })
     // The PIN gate (or the Jellyfin token) said no: have the gate look again.
     if (res.status === 401) notifyUnauthorized()
     if (!res.ok) {
       // 409 (already added, no defaults yet) carries a message meant for the user.
       let served = ''
-      if (res.status === 409 || (serverText404 && (res.status === 404 || res.status === 502))) {
+      if (res.status === 409 || serverText404 === 'any' || (serverText404 && (res.status === 404 || res.status === 502))) {
         try {
           const j = await res.json()
           if (j && typeof j.error === 'string') served = j.error
@@ -562,7 +613,7 @@ export class CompanionExtras implements Extras {
       const r = await this.call('GET', '/api/capabilities')
       return {
         delete: !!r.delete, trailers: !!r.trailers, recaps: !!r.recaps, autoRemove: !!r.autoRemove,
-        request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin, transcode: !!r.transcode,
+        request: !!r.request, trending: !!r.trending, isAdmin: !!r.isAdmin, transcode: !!r.transcode, letterboxd: !!r.letterboxd,
       }
     } catch (e) {
       // An older server without the endpoint simply has none of these. Logged, since on the TV a 401
@@ -705,6 +756,41 @@ export class CompanionExtras implements Extras {
     return { title: (r && r.title) || item.title, message: (r && r.message) || '' }
   }
 
+  async letterboxdStatus(): Promise<LetterboxdStatus> {
+    return statusFromWire(await this.call('GET', '/api/letterboxd/status', undefined, 'any'))
+  }
+
+  async letterboxdSettings(partial: Partial<LetterboxdSettings>): Promise<LetterboxdSettings> {
+    return settingsFromWire(await this.call('PUT', '/api/letterboxd/settings', partial, 'any'))
+  }
+
+  async letterboxdSync(): Promise<SyncResult> {
+    return resultOrThrow(await this.call('POST', '/api/letterboxd/sync', undefined, 'any'))
+  }
+
+  async letterboxdImport(file: File): Promise<SyncResult> {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return resultOrThrow(await this.call('POST', '/api/letterboxd/import', form, 'any'))
+  }
+
+  async letterboxdClearUnmatched(): Promise<void> {
+    await this.call('DELETE', '/api/letterboxd/unmatched', undefined, 'any')
+  }
+
+  async letterboxdEntry(tmdbId: number): Promise<LetterboxdEntry | null> {
+    try {
+      return entryFromWire(await this.call('GET', '/api/letterboxd/entry/' + tmdbId))
+    } catch (e) {
+      if (e instanceof CompanionError && e.status === 404) return null
+      throw e
+    }
+  }
+
+  async letterboxdWatchlist(sort: WatchlistSort): Promise<WatchlistItem[]> {
+    return watchlistFromWire(await this.call('GET', '/api/letterboxd/watchlist?sort=' + sort, undefined, 'any'))
+  }
+
   async requestOptions(): Promise<RequestOptions> {
     const r = await this.call('GET', '/api/request/options')
     const d = (r && r.defaults) || {}
@@ -724,6 +810,12 @@ export class CompanionExtras implements Extras {
     // A <video> sends no header: on the TV the media token (?tt=) passes the PIN gate.
     return companionMediaUrl(ytStreamUrl(this.base, youtubeId, quality, this.token))
   }
+}
+
+function resultOrThrow(r: any): SyncResult {
+  const out = syncResultFromWire(r)
+  if (!out) throw new CompanionError(502, 'The Terminal server sent no result')
+  return out
 }
 
 const HIDDEN_KEY = 'hidden'
@@ -885,5 +977,33 @@ export class LocalExtras implements Extras {
 
   async cancelRequest(): Promise<CancelResult> {
     throw new UnsupportedError('Cancelling downloads')
+  }
+
+  async letterboxdStatus(): Promise<LetterboxdStatus> {
+    throw new UnsupportedError('Letterboxd')
+  }
+
+  async letterboxdSettings(): Promise<LetterboxdSettings> {
+    throw new UnsupportedError('Letterboxd')
+  }
+
+  async letterboxdSync(): Promise<SyncResult> {
+    throw new UnsupportedError('Letterboxd')
+  }
+
+  async letterboxdImport(): Promise<SyncResult> {
+    throw new UnsupportedError('Letterboxd')
+  }
+
+  async letterboxdClearUnmatched(): Promise<void> {
+    throw new UnsupportedError('Letterboxd')
+  }
+
+  async letterboxdEntry(): Promise<LetterboxdEntry | null> {
+    return null
+  }
+
+  async letterboxdWatchlist(): Promise<WatchlistItem[]> {
+    throw new UnsupportedError('The Letterboxd watchlist')
   }
 }

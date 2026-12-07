@@ -14,6 +14,8 @@ import {
   remaining, runtime, useAsync, useReactivated,
 } from '../components'
 import { ensureFocus } from '../focus'
+import { LetterboxdBlock } from '../letterboxd'
+import { tmdbIdOf } from '../../api/letterboxd'
 import type { TrailerSource } from './Trailer'
 
 interface DetailData {
@@ -354,6 +356,7 @@ export function Detail(props: { active: boolean; id: string }) {
         {item.overview ? <p class="overview detail-overview">{item.overview}</p> : null}
         {credits ? <p class="credits-line">{credits}</p> : null}
         <div class="actions">{buttons}</div>
+        {isSeries ? null : <LetterboxdBlock tmdbId={tmdbIdOf(item.providerIds)} />}
       </div>
       {isSeries ? (
         <div>
