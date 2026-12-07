@@ -13,7 +13,7 @@ import { pickByIds } from './provider-match'
 import {
   DEFAULT_SETTINGS, type Capabilities, type TranscodeEpisode, type TranscodeInfo, type TranscodeStatus, type DiscoverItem, type WatchProvider, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type LibraryScan, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
-  type CancelResult, type DiscoverDetail, type Progress, type RecommendRow, type DismissedEntry, type SeasonChoice, type DismissReason,
+  type CancelResult, type DiscoverDetail, type Progress, type DismissedEntry, type SeasonChoice, type DismissReason,
 } from './companion'
 import type { TrailerQuality } from './youtube'
 import type { ItemMarks, SkipData } from '../player/skip'
@@ -678,15 +678,6 @@ export class MockExtras implements Extras {
   private dismissedList: DismissedEntry[] = []
   private isDismissed(d: DiscoverItem): boolean {
     return this.dismissedList.some((e) => e.kind === d.kind && e.tmdbId === d.tmdbId)
-  }
-  /** Two rows of titles not in the library: one for an anime that was watched, one for a liked show. */
-  async because(): Promise<RecommendRow[]> {
-    const pick = (f: (d: DiscoverItem) => boolean) =>
-      this.discover.filter((d) => d.state !== 'available' && !this.isDismissed(d) && f(d)).map((d) => this.view(d))
-    return delay([
-      { seed: 'Spirit Courier', seedKind: 'series', reason: 'watched', items: pick((d) => d.anime) },
-      { seed: 'The Cold Archive', seedKind: 'series', reason: 'favorite', items: pick((d) => d.kind === 'series' && !d.anime) },
-    ] as RecommendRow[], 300)
   }
   async dismissed(): Promise<DismissedEntry[]> {
     return delay(this.dismissedList.slice())

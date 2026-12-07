@@ -1,4 +1,4 @@
-// Titles the user took out of the recommendation and trending rows (Watched it / Not
+// Titles the user took out of the trending rows (Watched it / Not
 // interested). One list for the whole app, loaded once from the companion, so a card hidden on
 // one screen is gone from every row. Changes are optimistic: the card disappears at once and
 // comes back (with a toast) when the server says no.
@@ -7,6 +7,8 @@ import { useEffect, useState } from 'preact/hooks'
 import type { DiscoverItem, DismissReason, DismissedEntry, Extras } from '../api/companion'
 import { useApp } from './app'
 import { errorText } from './components'
+import { ensureFocus, focusEl } from './focus'
+import { Icon } from './transit/src/Icon'
 import { dismissKey, dismissedKeys, entryOf, itemDismissKey, mergeLoaded, withEntry, withoutKey } from './dismissed-state'
 
 export { dismissKey, withoutDismissed } from './dismissed-state'
@@ -69,7 +71,7 @@ export interface Dismissed {
 }
 
 /**
- * The dismissed list. Only loads when the companion can recommend (admin + TMDB), since only
+ * The dismissed list. Only loads when the companion has trending rows (admin + TMDB), since only
  * then are there rows to hide titles from; otherwise the list is empty.
  */
 export function useDismissed(): Dismissed {
@@ -150,4 +152,57 @@ export function neighborOf(el: HTMLElement | null): HTMLElement | null {
 /** "Marked as watched" / "Not interested" toast text after a dismiss. */
 export function dismissedText(reason: DismissReason, title: string): string {
   return (reason === 'watched' ? 'Marked as watched: ' : 'Not interested: ') + title + '. Restore it in Settings.'
+}
+
+const REASONS: { reason: DismissedEntry['reason']; title: string; empty: string }[] = [
+  { reason: 'watched', title: 'Watched', empty: 'Nothing marked as watched.' },
+  { reason: 'not_interested', title: 'Not interested', empty: 'Nothing marked as not interested.' },
+]
+
+/** Settings: the hidden titles by reason, each with Restore. Admin + TMDB only. */
+export function DismissedPanel() {
+  const { features, extras, toast } = useApp()
+  const dismissed = useDismissed()
+  const restore = (el: HTMLElement, e: DismissedEntry) => {
+    // The entry leaves the list: keep the focus in it (the next entry, else the panel).
+    if (!focusEl(neighborOf(el))) window.setTimeout(ensureFocus, 0)
+    dismissed.restore(e.kind, e.tmdbId).then((ok) => { if (ok) toast('Restored ' + e.title) })
+  }
+  if (!extras.shared || !features.trending || !features.isAdmin) return null
+  return (
+    <section class="panel">
+      <h2 class="panel-title">Hidden titles</h2>
+      <p class="panel-text">
+        Titles marked Watched it or Not interested stay out of the trending rows. Restore one to see it again.
+      </p>
+      {REASONS.map((g) => {
+        const list = dismissed.list.filter((e) => e.reason === g.reason)
+        return (
+          <div key={g.reason}>
+            <h3 class="section-title">{g.title}</h3>
+            <div class="list">
+              {!list.length ? <div class="list-empty">{g.empty}</div> : null}
+              {list.map((e) => (
+                <div
+                  key={e.kind + e.tmdbId}
+                  class="list-item"
+                  role="button"
+                  data-f=""
+                  tabIndex={-1}
+                  aria-label={'Restore ' + e.title}
+                  onClick={(ev) => restore(ev.currentTarget as HTMLElement, e)}
+                >
+                  <span class="list-main">
+                    <span class="list-title">{e.title}</span>
+                    <span class="list-sub">{(e.kind === 'series' ? (e.anime ? 'Anime' : 'Show') : 'Movie') + (e.year ? ' · ' + e.year : '')}</span>
+                  </span>
+                  <span class="list-side"><Icon name="undo" /> Restore</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
 }
