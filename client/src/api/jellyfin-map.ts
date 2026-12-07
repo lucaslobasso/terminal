@@ -208,6 +208,9 @@ export function mapAudio(streams: Dto[]): AudioTrack[] {
   return out
 }
 
+/** Files rarely set the hearing-impaired flag; the title usually says SDH or CC. */
+const HEARING_LABEL = /\b(SDH|CC)\b|hearing/i
+
 export function mapSubtitles(streams: Dto[]): SubtitleTrack[] {
   const out: SubtitleTrack[] = []
   for (const s of streams) {
@@ -222,6 +225,7 @@ export function mapSubtitles(streams: Dto[]): SubtitleTrack[] {
       isText,
       isAss: codec === 'ass' || codec === 'ssa',
       isForced: !!s.IsForced,
+      isHearingImpaired: !!s.IsHearingImpaired || HEARING_LABEL.test((s.DisplayTitle || '') + ' ' + (s.Title || '')),
       isDefault: !!s.IsDefault,
     })
   }

@@ -194,7 +194,7 @@ export interface DiscoverMenuRequest {
   onOpen: () => void
   /** Series: open the page with the season picker. */
   onChoose?: () => void
-  /** Watched it / Not interested: hides the title from the recommendation and trending rows. */
+  /** Watched it / Not interested: hides the title from the trending rows. */
   onDismiss?: (reason: DismissReason) => void
 }
 

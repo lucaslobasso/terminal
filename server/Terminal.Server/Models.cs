@@ -73,12 +73,9 @@ public sealed record DiscoverResponse(List<DiscoverItem> Items);
 /// <summary>Monitor (series only): all|first|latest|pick; Seasons only with pick. No Monitor = the saved SeriesMonitor.</summary>
 public sealed record RequestBody(string? Kind, int? TmdbId, int? TvdbId, string? Monitor = null, List<int>? Seasons = null);
 
-/// <summary>One "Because you watched {Seed}" row. SeedKind movie|series; Reason watched|favorite.</summary>
-public sealed record RecommendRow(string Seed, string SeedKind, string Reason, List<DiscoverItem> Items);
-public sealed record RecommendResponse(List<RecommendRow> Rows);
 /// <summary>PUT /api/discover/dismissed. Reason watched|not_interested.</summary>
 public sealed record DismissBody(string? Kind, int? TmdbId, string? Reason, string? Title, int? Year, string? PosterUrl, bool? Anime);
-/// <summary>A title the user took out of recommendation/trending rows. At is ISO UTC.</summary>
+/// <summary>A title the user took out of the trending rows. At is ISO UTC.</summary>
 public sealed record DismissedEntry(string Kind, int TmdbId, string Reason, string Title, int? Year, string? PosterUrl, bool Anime, string At);
 public sealed record RequestResponse(string Title, string State, string Message);
 public sealed record ProfileOption(int Id, string Name);
@@ -122,7 +119,6 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(CancelResponse))]
 [JsonSerializable(typeof(SeasonInfo))]
 [JsonSerializable(typeof(List<SeasonInfo>))]
-[JsonSerializable(typeof(RecommendResponse))]
 [JsonSerializable(typeof(DismissBody))]
 [JsonSerializable(typeof(List<DismissedEntry>))]
 internal sealed partial class TerminalJson : JsonSerializerContext;

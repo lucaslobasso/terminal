@@ -337,7 +337,7 @@ authed.MapGet("/discover/trending", async (HttpContext http, RequestService requ
 authed.MapGet("/discover/dismissed", (HttpContext http, Store store) =>
     Results.Json(store.GetDismissed(UserId(http)), TerminalJson.Default.ListDismissedEntry));
 
-authed.MapPut("/discover/dismissed", (HttpContext http, Store store, RequestService requests, DismissBody body) =>
+authed.MapPut("/discover/dismissed", (HttpContext http, Store store, DismissBody body) =>
 {
     if (body.Kind is not ("movie" or "series")) return Bad("kind must be movie or series");
     if (body.TmdbId is not (>= 1 and <= 100000000)) return Bad("tmdbId must be 1 to 100000000");
@@ -349,34 +349,16 @@ authed.MapPut("/discover/dismissed", (HttpContext http, Store store, RequestServ
     var uid = UserId(http);
     store.AddDismissed(uid, new DismissedEntry(body.Kind, body.TmdbId.Value, body.Reason, title, body.Year, poster, body.Anime ?? false,
         DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")));
-    requests.InvalidateUser(uid);
     return Results.NoContent();
 });
 
-authed.MapDelete("/discover/dismissed/{kind}/{tmdbId}", (HttpContext http, Store store, RequestService requests, string kind, int tmdbId) =>
+authed.MapDelete("/discover/dismissed/{kind}/{tmdbId}", (HttpContext http, Store store, string kind, int tmdbId) =>
 {
     if (kind is not ("movie" or "series")) return Bad("kind must be movie or series");
     if (tmdbId is < 1 or > 100000000) return Bad("tmdbId must be 1 to 100000000");
     var uid = UserId(http);
     store.RemoveDismissed(uid, kind, tmdbId);
-    requests.InvalidateUser(uid);
     return Results.NoContent();
-});
-
-// "Because you watched" rows from the caller's own Jellyfin history (RequestService.Recommend.cs).
-authed.MapGet("/discover/because", async (HttpContext http, Store store, RequestService requests) =>
-{
-    if (!User(http).IsAdmin) return Forbidden();
-    if (!opts.CanTrending) return Error(501, "Recommendations need TMDB_API_KEY and Radarr or Sonarr");
-    try
-    {
-        var rows = await requests.BecauseAsync(UserId(http), Token(http), store.GetDismissed(UserId(http)), http.RequestAborted);
-        return Results.Json(new RecommendResponse(rows), TerminalJson.Default.RecommendResponse);
-    }
-    catch (UpstreamException e)
-    {
-        return Error(502, e.Message);
-    }
 });
 
 // A title by kind and ids: null when valid, else the 400 message.

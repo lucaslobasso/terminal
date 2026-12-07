@@ -69,7 +69,7 @@ export type SeasonChoice = { monitor: SeriesMonitor } | { monitor: 'pick'; seaso
 
 export type DismissReason = 'watched' | 'not_interested'
 
-/** A title the user took out of the recommendation and trending rows. */
+/** A title the user took out of the trending rows. */
 export interface DismissedEntry {
   kind: 'movie' | 'series'
   tmdbId: number
@@ -80,14 +80,6 @@ export interface DismissedEntry {
   anime: boolean
   /** ISO UTC. */
   at: string
-}
-
-/** "Because you watched {seed}" (reason watched) or "Because you liked {seed}" (favorite). */
-export interface RecommendRow {
-  seed: string
-  seedKind: 'movie' | 'series'
-  reason: 'watched' | 'favorite'
-  items: DiscoverItem[]
 }
 
 export interface SeasonInfo {
@@ -295,11 +287,9 @@ export interface Extras {
   /** Admin only. Adds the item to Radarr/Sonarr with the saved defaults, in one step. `choice` (series only)
    *  picks the seasons; without it the saved seriesMonitor applies. */
   request(item: DiscoverItem, choice?: SeasonChoice): Promise<RequestResult>
-  /** Admin only; needs capabilities().trending. "Because you watched" rows, at most 3. */
-  because(): Promise<RecommendRow[]>
   /** Titles this user marked Watched / Not interested, newest first. */
   dismissed(): Promise<DismissedEntry[]>
-  /** Takes the title out of recommendation and trending rows for this user. Needs a tmdbId. */
+  /** Takes the title out of the trending rows for this user. Needs a tmdbId. */
   dismiss(item: DiscoverItem, reason: DismissReason): Promise<void>
   restore(kind: 'movie' | 'series', tmdbId: number): Promise<void>
   /** Admin only. Quality profiles and root folders to choose the defaults from. */
@@ -436,16 +426,6 @@ export function requestBody(item: DiscoverItem, choice?: SeasonChoice): { kind: 
     if (choice.monitor === 'pick') body.seasons = choice.seasons.slice()
   }
   return body
-}
-
-export function becauseFromWire(r: any): RecommendRow[] {
-  const rows = (r && Array.isArray(r.rows)) ? r.rows : []
-  return rows.filter((x: any) => x && typeof x.seed === 'string' && Array.isArray(x.items)).map((x: any) => ({
-    seed: x.seed,
-    seedKind: x.seedKind === 'movie' ? 'movie' : 'series',
-    reason: x.reason === 'favorite' ? 'favorite' : 'watched',
-    items: x.items.map(discoverFromWire),
-  }) as RecommendRow)
 }
 
 function dismissedFromWire(r: any): DismissedEntry[] {
@@ -686,10 +666,6 @@ export class CompanionExtras implements Extras {
     }
   }
 
-  async because(): Promise<RecommendRow[]> {
-    return becauseFromWire(await this.call('GET', '/api/discover/because'))
-  }
-
   async dismissed(): Promise<DismissedEntry[]> {
     return dismissedFromWire(await this.call('GET', '/api/discover/dismissed'))
   }
@@ -883,20 +859,16 @@ export class LocalExtras implements Extras {
     throw new UnsupportedError('Adding to the library')
   }
 
-  async because(): Promise<RecommendRow[]> {
-    return []
-  }
-
   async dismissed(): Promise<DismissedEntry[]> {
     return []
   }
 
   async dismiss(): Promise<void> {
-    throw new UnsupportedError('Hiding recommendations')
+    throw new UnsupportedError('Hiding titles')
   }
 
   async restore(): Promise<void> {
-    throw new UnsupportedError('Hiding recommendations')
+    throw new UnsupportedError('Hiding titles')
   }
 
   async downloads(): Promise<DiscoverItem[]> {

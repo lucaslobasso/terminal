@@ -15,7 +15,7 @@ import { ensureFocus } from '../focus'
 import { isTizen, isWindowsApp } from '../../platform'
 import { TvAppPanel } from '../update'
 import { AccountPanel, UsersPanel } from '../auth-ui'
-import { RecommendationsPanel } from '../recommend'
+import { DismissedPanel } from '../dismissed'
 import { createAuthClient } from '../transit/src/auth/auth'
 import { transitDeviceKey } from '../../auth'
 
@@ -29,8 +29,8 @@ const SEASON_MODES: { id: SeriesMonitor; label: string }[] = [
   { id: 'all', label: 'All' }, { id: 'first', label: 'First' }, { id: 'latest', label: 'Latest' },
 ]
 
-function optionLabel(code: string): string {
-  if (!code) return 'Auto'
+function optionLabel(code: string, auto = 'Auto'): string {
+  if (!code) return auto
   if (code === 'off') return 'Off'
   return languageLabel(code)
 }
@@ -225,7 +225,7 @@ export function SettingsScreen(props: { active: boolean }) {
                     Audio: {optionLabel(p.audio)}
                   </Button>
                   <Button class="btn-sm" onClick={() => savePrefs(l.id, { audio: p.audio, subtitles: nextOf(SUBTITLE_OPTIONS, p.subtitles) })}>
-                    Subtitles: {optionLabel(p.subtitles)}
+                    Subtitles: {optionLabel(p.subtitles, 'Default (English, CC first)')}
                   </Button>
                 </Setting>
               )
@@ -352,7 +352,7 @@ export function SettingsScreen(props: { active: boolean }) {
             ) : null}
           </section> : null}
 
-          {status === 'ok' ? <RecommendationsPanel /> : null}
+          {status === 'ok' ? <DismissedPanel /> : null}
 
           {isWindowsApp ? (
             <section class="panel">

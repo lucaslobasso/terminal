@@ -29,8 +29,10 @@ public sealed class MainForm : Form
     readonly NotifyIcon tray;
     readonly WindowChrome chrome;
     static readonly HttpClient Probe = new() { Timeout = TimeSpan.FromSeconds(5) };
+    readonly EventHandler displayChanged;
+    readonly RegisteredWaitHandle? showWait;
 
-    public MainForm(Settings settings)
+    public MainForm(Settings settings, EventWaitHandle? showSignal = null)
     {
         this.settings = settings;
         chrome = new WindowChrome(this, () => web.CoreWebView2);
@@ -49,7 +51,23 @@ public sealed class MainForm : Form
         tray = new NotifyIcon { Icon = TrayIcon() ?? Icon, Text = WindowTitle, Visible = true, ContextMenuStrip = menu };
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
 
+        // A second launch sets this event; a display going away re-checks the window.
+        if (showSignal is not null)
+            showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => { if (IsHandleCreated) BeginInvoke(ShowFromTray); }, null, -1, false);
+        displayChanged = (_, _) => { if (IsHandleCreated) BeginInvoke(EnsureOnScreen); };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += displayChanged;
+
         Load += async (_, _) => await Start();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= displayChanged;
+            showWait?.Unregister(null);
+        }
+        base.Dispose(disposing);
     }
 
     /// <summary>The tray glyph (tray.ico from transit-ui: 16/20/24/32 px), at the size the shell asks for.</summary>
@@ -61,7 +79,9 @@ public sealed class MainForm : Form
 
     void ShowFromTray()
     {
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        // Hidden or minimized windows are not moved when a monitor goes away: bring them back on a screen.
+        EnsureOnScreen();
+        if (WindowState == FormWindowState.Minimized) { WindowState = FormWindowState.Normal; EnsureOnScreen(); }
         Show();
         Activate();
     }
@@ -217,17 +237,52 @@ public sealed class MainForm : Form
         base.OnFormClosing(e);
     }
 
+    /// <summary>True when the window's top strip (title area) shows on some screen, enough to grab and drag.</summary>
+    static bool OnScreen(Rectangle r)
+    {
+        var strip = new Rectangle(r.X, r.Y, r.Width, 48);
+        foreach (var s in Screen.AllScreens)
+        {
+            var i = Rectangle.Intersect(strip, s.WorkingArea);
+            if (i.Width >= 120 && i.Height >= 24) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Centres a size (at most 90% of the area, never below the minimum) in the area under the cursor.</summary>
+    Rectangle CenteredOnCursorScreen(Size want)
+    {
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var w = Math.Max(MinimumSize.Width, Math.Min(want.Width, area.Width * 9 / 10));
+        var h = Math.Max(MinimumSize.Height, Math.Min(want.Height, area.Height * 9 / 10));
+        return new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+    }
+
+    /// <summary>Moves the window onto the screen under the cursor when it is off every screen (a monitor was switched off).</summary>
+    void EnsureOnScreen()
+    {
+        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        if (OnScreen(b)) return;
+        var target = CenteredOnCursorScreen(b.Size);
+        if (WindowState == FormWindowState.Maximized)
+        {
+            WindowState = FormWindowState.Normal;
+            Bounds = target;
+            WindowState = FormWindowState.Maximized;
+        }
+        else Bounds = target;
+    }
+
     void RestorePlacement()
     {
         var p = Placement.Load();
         var rect = p is null ? Rectangle.Empty : new Rectangle(p.X, p.Y, p.Width, p.Height);
-        if (p is null || rect.Width < 640 || rect.Height < 480 || !Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(rect)))
+        StartPosition = FormStartPosition.Manual;
+        if (p is null || rect.Width < 640 || rect.Height < 480 || !OnScreen(rect))
         {
-            Size = new Size(1280, 800);
-            StartPosition = FormStartPosition.CenterScreen;
+            Bounds = CenteredOnCursorScreen(new Size(1280, 800));
             return;
         }
-        StartPosition = FormStartPosition.Manual;
         Bounds = rect;
         if (p.Maximized) WindowState = FormWindowState.Maximized;
     }
