@@ -791,7 +791,7 @@ export class MockExtras implements Extras {
   // ---- Letterboxd ----
   private lb: LetterboxdStatus = {
     available: true,
-    settings: { letterboxdUser: 'havsham', letterboxdEnabled: true, letterboxdList: 'to-download' },
+    settings: { letterboxdUser: 'example_user', letterboxdEnabled: true, letterboxdList: 'to-download' },
     ownerUserId: 'u-me', running: false,
     lastSync: { at: new Date(Date.now() - 3 * 3600000).toISOString(), source: 'rss', read: 50, added: 2, updated: 1, marked: 3, dismissed: 2, unmatched: 2, error: null },
     entries: 412, fromRss: 50, fromExport: 362, marked: 188,

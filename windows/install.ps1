@@ -14,14 +14,18 @@
 
 .PARAMETER DeviceKey
   The PIN gate's device key (the server's TRANSIT_DEVICE_KEY), written to terminal.json as "deviceKey" so this
-  app skips the web sign-in. Without it the script reads TRANSIT_DEVICE_KEY from the personal-arr .env
-  (Documents\GitHub\personal-arr\.env, or the file named in $env:TRANSIT_ENV_FILE). The key is never printed;
-  every other value in terminal.json is kept. No key found: terminal.json is left as it is.
+  app skips the web sign-in. Looked up in this order: -DeviceKey, the environment variable TRANSIT_DEVICE_KEY,
+  then TRANSIT_DEVICE_KEY in the file given with -EnvFile (for example the .env of your Docker deployment).
+  The key is never printed; every other value in terminal.json is kept. No key found: terminal.json is left as it is.
+
+.PARAMETER EnvFile
+  Path of a .env file to read TRANSIT_DEVICE_KEY from, e.g. -EnvFile C:/path/to/docker/.env
 #>
 param(
   [switch]$DesktopShortcut,
   [switch]$Uninstall,
-  [string]$DeviceKey
+  [string]$DeviceKey,
+  [string]$EnvFile
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -55,14 +59,17 @@ Copy-Item -Recurse -Force (Join-Path $src '*') $dest -Exclude 'terminal.json'
 $json = Join-Path $data 'terminal.json'
 if (-not (Test-Path $json)) { Copy-Item (Join-Path $src 'terminal.json') $json }
 
-# PIN gate device key: from -DeviceKey, else TRANSIT_DEVICE_KEY in the personal-arr .env. Merged into terminal.json.
-if (-not $DeviceKey) {
-  $envFile = if ($env:TRANSIT_ENV_FILE) { $env:TRANSIT_ENV_FILE } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'GitHub\personal-arr\.env' }
-  if (Test-Path $envFile) {
-    $line = Get-Content $envFile | Where-Object { $_ -match '^\s*TRANSIT_DEVICE_KEY\s*=' } | Select-Object -Last 1
-    if ($line) { $DeviceKey = ($line -replace '^\s*TRANSIT_DEVICE_KEY\s*=\s*', '').Trim().Trim('"').Trim("'") }
-  }
+# Reads TRANSIT_DEVICE_KEY from a .env style file. Never printed.
+function Read-DeviceKeyFile([string]$file) {
+  if (-not (Test-Path -LiteralPath $file)) { throw "EnvFile not found: $file" }
+  $m = Select-String -LiteralPath $file -Pattern '^\s*TRANSIT_DEVICE_KEY\s*=\s*(.+?)\s*$' | Select-Object -Last 1
+  if ($m) { return $m.Matches[0].Groups[1].Value.Trim('"', "'") }
+  return $null
 }
+
+# PIN gate device key: -DeviceKey, else $env:TRANSIT_DEVICE_KEY, else the file named by -EnvFile. Merged into terminal.json.
+if (-not $DeviceKey) { $DeviceKey = $env:TRANSIT_DEVICE_KEY }
+if (-not $DeviceKey -and $EnvFile) { $DeviceKey = Read-DeviceKeyFile $EnvFile }
 if ($DeviceKey) {
   $cfg = [ordered]@{}
   $raw = Get-Content $json -Raw -ErrorAction SilentlyContinue
@@ -73,7 +80,7 @@ if ($DeviceKey) {
   }
   Write-Host 'PIN gate device key saved to terminal.json (not shown).'
 } else {
-  Write-Host 'No device key (-DeviceKey or TRANSIT_DEVICE_KEY): the app will show the web PIN screen if the server gate is on.' -ForegroundColor Yellow
+  Write-Host 'No device key (use -DeviceKey, $env:TRANSIT_DEVICE_KEY or -EnvFile <path>): the app shows the web PIN screen if the server gate is on.' -ForegroundColor Yellow
 }
 
 $shell = New-Object -ComObject WScript.Shell

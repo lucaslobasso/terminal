@@ -149,6 +149,8 @@ A small window that shows your Terminal server. It is only a client (WebView2): 
   pwsh windows/install.ps1 -DeviceKey <key>  # same, plus the PIN gate device key
   ```
 
+  With the PIN gate on, the key comes from `-DeviceKey <key>`, else the `TRANSIT_DEVICE_KEY` environment variable, else `-EnvFile <path>` (a `.env` file that holds `TRANSIT_DEVICE_KEY`, such as the one next to your compose file). It is never printed. For example: `pwsh windows/install.ps1 -EnvFile C:\path	o\docker\.env`.
+
   The installed app reads `%LOCALAPPDATA%\Terminal\terminal.json` (written once, never overwritten).
 
 `terminal.json`:

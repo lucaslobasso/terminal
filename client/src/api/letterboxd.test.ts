@@ -99,8 +99,8 @@ describe('sync result', () => {
 
 describe('status and settings', () => {
   it('fills defaults', () => {
-    const s = statusFromWire({ available: true, settings: { letterboxdUser: ' havsham ', letterboxdEnabled: true, letterboxdList: '' }, lastSync: null })
-    expect(s.settings).toEqual({ letterboxdUser: 'havsham', letterboxdEnabled: true, letterboxdList: 'to-download' })
+    const s = statusFromWire({ available: true, settings: { letterboxdUser: ' example_user ', letterboxdEnabled: true, letterboxdList: '' }, lastSync: null })
+    expect(s.settings).toEqual({ letterboxdUser: 'example_user', letterboxdEnabled: true, letterboxdList: 'to-download' })
     expect(s.unmatched).toEqual([])
     expect(s.scrape.phase).toBe('idle')
     expect(s.feedUrl).toBe('')
