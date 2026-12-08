@@ -317,6 +317,7 @@ export class MockApi implements MediaApi {
     const ids = (this.s.byLibrary[libraryId] || []).slice()
     if (sort === 'name') ids.sort((a, b) => this.s.items[a].title.localeCompare(this.s.items[b].title))
     else if (sort === 'added') ids.sort((a, b) => this.s.added[b] - this.s.added[a])
+    else if (sort === 'rating') ids.sort((a, b) => (this.s.items[b].rating || 0) - (this.s.items[a].rating || 0))
     else ids.sort((a, b) => (this.s.items[b].year || 0) - (this.s.items[a].year || 0))
     return delay({ items: this.list(ids.slice(start, start + limit)), total: ids.length })
   }
@@ -507,6 +508,7 @@ const MOCK_DISCOVER: DiscoverItem[] = ([
   // A few titles are on the user's Netflix: flagged on the card, and Add asks "add anyway?".
   streamingOn: i % 5 === 1 || i === 0 ? ['Netflix'] : [],
   letterboxdRating: i % 4 === 3 ? null : Math.round(mockRating(1000 + i) * 10) / 10,
+  tmdbRating: r[0] === 'series' ? Math.round(mockRating(3000 + i) * 20) / 10 : Math.round(mockRating(1000 + i) * 20) / 10,
 }))
 
 /** Starting progress of the mock downloads, by title (the rest start by searching). */
@@ -760,7 +762,8 @@ export class MockExtras implements Extras {
       // Every fifth title has no rating on the first ask, as when the server is still fetching it.
       const pending = x.tmdbId % 5 === 0 && this.asked[key] < 2
       return {
-        kind: x.kind, tmdbId: x.tmdbId, letterboxdRating: pending ? null : Math.round(mockRating(x.tmdbId) * 10) / 10,
+        kind: x.kind, tmdbId: x.tmdbId, letterboxdRating: x.kind === 'series' || pending ? null : Math.round(mockRating(x.tmdbId) * 10) / 10,
+        tmdbRating: Math.round(mockRating(x.tmdbId) * 20) / 10,
         streamingOn: x.tmdbId % 4 === 0 ? ['Netflix'] : [],
       }
     })

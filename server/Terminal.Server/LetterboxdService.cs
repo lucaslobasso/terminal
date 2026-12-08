@@ -306,12 +306,13 @@ public static class LetterboxdEndpoints
             var enriched = await requests.EnrichTmdbAsync(titles, http.RequestAborted);
             var jellyfin = await LibraryIdsAsync(store, jf, opts, http.RequestAborted);
             var streaming = await requests.StreamingOnCachedAsync(rows.Select(r => (r.Kind, r.Film.TmdbId!.Value)).ToList(), http.RequestAborted);
+            var tmdbRatings = requests.TmdbRatingsCached(rows.Select(r => (r.Kind, r.Film.TmdbId!.Value)).ToList(), warm: true);
             var items = rows.Select((r, i) =>
             {
                 var d = enriched[i];
                 return new LetterboxdWatchItem(d.Kind, d.Title, d.Year, d.Overview, r.Film.Poster ?? d.PosterUrl, d.TmdbId, d.TvdbId, d.State, d.Progress,
                     d.Anime || r.Film.Anime, r.Film.Slug, r.Film.AvgRating, r.Rank, r.OnList, LetterboxdLinks.Film(r.Film.Slug),
-                    jellyfin.GetValueOrDefault((r.Kind, r.Film.TmdbId!.Value))) { StreamingOn = streaming[i] };
+                    jellyfin.GetValueOrDefault((r.Kind, r.Film.TmdbId!.Value))) { StreamingOn = streaming[i], TmdbRating = d.TmdbRating ?? tmdbRatings[i] };
             });
             return Results.Json(new LetterboxdWatchlistResponse(LetterboxdLists.Sort(items, sort)), LetterboxdScrapeJson.Default.LetterboxdWatchlistResponse);
         });

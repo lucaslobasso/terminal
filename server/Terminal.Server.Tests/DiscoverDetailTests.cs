@@ -129,6 +129,18 @@ public class ProgressMapTests
     private static (string, string?) Pair(DownloadProgress p) => (p.Status, p.Message);
 
     [Fact]
+    public void Rating_fields_come_from_arr_and_tmdb_data()
+    {
+        var movie = new ArrMedia { Id = 1, Title = "M", TmdbId = 5, Ratings = new ArrRatings { Tmdb = new ArrRating { Value = 7.84 }, Value = 1 } };
+        Assert.Equal(7.8, DiscoverMap.FromRadarr(movie).TmdbRating);
+        Assert.Null(DiscoverMap.FromRadarr(new ArrMedia { Title = "M", Ratings = new ArrRatings { Tmdb = new ArrRating { Value = 0 } } }).TmdbRating);
+        Assert.Equal(8.2, DiscoverMap.FromSonarr(new ArrMedia { Title = "S", Ratings = new ArrRatings { Value = 8.15 } }).TmdbRating);
+        Assert.Null(DiscoverMap.FromSonarr(new ArrMedia { Title = "S" }).TmdbRating);
+        Assert.Equal(6.7, DiscoverMap.FromTmdb(new TmdbItem { Id = 9, Title = "T", VoteAverage = 6.66 }, "movie", []).TmdbRating);
+        Assert.Null(DiscoverMap.FromTmdb(new TmdbItem { Id = 9, Title = "T" }, "movie", []).TmdbRating);
+    }
+
+    [Fact]
     public void For_only_titles_in_arr_without_files()
     {
         Assert.Null(ProgressMap.For("movie", new ArrMedia { Id = 0 }, [], Now));
@@ -150,9 +162,16 @@ public class ProgressMapTests
             new() { Id = 5, Title = "Unmonitored", TmdbId = 5, Added = Now.AddDays(-1), Monitored = false },
             new() { Id = 6, Title = "Upcoming", TmdbId = 6, Added = Now.AddDays(-2), IsAvailable = false },
             new() { Id = 7, Title = "Upgrade", TmdbId = 7, Added = Now.AddDays(-100), HasFile = true },
+            new() { Id = 8, Title = "Old upcoming", TmdbId = 8, Added = Now.AddDays(-200), Monitored = true, IsAvailable = false },
+            new() { Id = 9, Title = "Old upcoming unmonitored", TmdbId = 9, Added = Now.AddDays(-200), Monitored = false, IsAvailable = false },
+            new() { Id = 10, Title = "Old released", TmdbId = 10, Added = Now.AddDays(-200), Monitored = true, IsAvailable = true },
         };
         var list = ProgressMap.Downloads("movie", library, [Rec("downloading", movieId: 1), Rec("queued", id: 2, movieId: 7)], Now);
-        Assert.Equal(["Queued old", "Searching", "Upcoming", "Upgrade"], list.Select(x => x.Item.Title));
+        Assert.Equal(["Queued old", "Searching", "Upcoming", "Upgrade", "Old upcoming"], list.Select(x => x.Item.Title));
+        Assert.Equal("waiting", list[4].Item.Progress!.Status);
+        Assert.Equal("Waiting for release", list[4].Item.Progress!.Message);
+        // Series have no release wait: an old monitored series without files stays out.
+        Assert.Empty(ProgressMap.Downloads("series", [new ArrMedia { Id = 1, Title = "Old", Added = Now.AddDays(-200), Monitored = true, IsAvailable = false }], [], Now));
         Assert.Equal("downloading", list[0].Item.State);
         Assert.Equal("downloading", list[0].Item.Progress!.Status);
         Assert.Equal("searching", list[1].Item.Progress!.Status);

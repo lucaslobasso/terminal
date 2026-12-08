@@ -157,6 +157,9 @@ public static class ProgressMap
         return new DownloadProgress("searching", null, null, null, null, "Looking for a release", null);
     }
 
+    /// <summary>A monitored movie that is not out yet ("Waiting for release"); listed whenever it was added.</summary>
+    private static bool IsUnreleased(string kind, ArrMedia m) => kind == "movie" && m.Monitored != false && m.IsAvailable == false;
+
     private static bool HasFiles(string kind, ArrMedia m) => kind == "movie" ? m.HasFile : m.Statistics?.EpisodeFileCount > 0;
 
     private static List<ArrQueueRecord> RecordsOf(string kind, int id, IEnumerable<ArrQueueRecord> queue) =>
@@ -171,7 +174,7 @@ public static class ProgressMap
 
     /// <summary>
     /// Everything in progress for one app: titles with queue records (also ones that already have files: an upgrade or
-    /// new episodes; their state stays "available"), plus monitored titles without files added in the last 14 days.
+    /// new episodes; their state stays "available"), plus monitored titles without files added in the last 14 days, and monitored movies not yet released (any age).
     /// </summary>
     public static List<(DateTimeOffset Added, DiscoverItem Item)> Downloads(string kind, IEnumerable<ArrMedia> library,
         IReadOnlyList<ArrQueueRecord> queue, DateTimeOffset now)
@@ -183,7 +186,7 @@ public static class ProgressMap
             var records = RecordsOf(kind, m.Id, queue);
             DownloadProgress? progress;
             if (records.Count > 0) progress = Aggregate(records, kind != "movie");
-            else if (!HasFiles(kind, m) && m.Monitored != false && m.Added is { } a && a.Year > 1900 && now - a <= RecentWindow)
+            else if (!HasFiles(kind, m) && m.Monitored != false && (IsUnreleased(kind, m) || (m.Added is { } a && a.Year > 1900 && now - a <= RecentWindow)))
                 progress = Missing(kind, m, now);
             else continue;
             var item = kind == "movie" ? DiscoverMap.FromRadarr(m) : DiscoverMap.FromSonarr(m);

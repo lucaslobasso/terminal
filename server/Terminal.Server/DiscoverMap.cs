@@ -18,10 +18,16 @@ public static class DiscoverMap
     private static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     public static DiscoverItem FromRadarr(ArrMedia m) => new("movie", Text(m.Title) ?? "Untitled", Positive(m.Year), Text(m.Overview),
-        PosterUrl(m.Images, m.RemotePoster), Positive(m.TmdbId), null, State(m.Id > 0, m.HasFile), null, IsAnime(m));
+        PosterUrl(m.Images, m.RemotePoster), Positive(m.TmdbId), null, State(m.Id > 0, m.HasFile), null, IsAnime(m))
+    {
+        TmdbRating = DetailMap.Rating(m.Ratings?.Tmdb?.Value ?? m.Ratings?.Value),
+    };
 
     public static DiscoverItem FromSonarr(ArrMedia s) => new("series", Text(s.Title) ?? "Untitled", Positive(s.Year), Text(s.Overview),
-        PosterUrl(s.Images, s.RemotePoster), Positive(s.TmdbId), Positive(s.TvdbId), State(s.Id > 0, s.Statistics?.EpisodeFileCount > 0), null, IsAnime(s));
+        PosterUrl(s.Images, s.RemotePoster), Positive(s.TmdbId), Positive(s.TvdbId), State(s.Id > 0, s.Statistics?.EpisodeFileCount > 0), null, IsAnime(s))
+    {
+        TmdbRating = DetailMap.Rating(s.Ratings?.Value),
+    };
 
     // ---- Anime detection (Movies / Shows / Anime filter on Search) ----
 
@@ -61,7 +67,10 @@ public static class DiscoverMap
         var hasFiles = match is not null && (movie ? match.HasFile : match.Statistics?.EpisodeFileCount > 0);
         return new DiscoverItem(kind, Text(movie ? t.Title : t.Name) ?? Text(t.Title ?? t.Name) ?? "Untitled",
             Year(movie ? t.ReleaseDate : t.FirstAirDate), Text(t.Overview), TmdbPoster(t.PosterPath), Positive(t.Id), null,
-            State(match is not null, hasFiles), null, IsAnime(t) || (match is not null && IsAnime(match)));
+            State(match is not null, hasFiles), null, IsAnime(t) || (match is not null && IsAnime(match)))
+        {
+            TmdbRating = DetailMap.Rating(t.VoteAverage),
+        };
     }
 
     /// <summary>Year from an ISO date ("2021-10-22"), or null.</summary>

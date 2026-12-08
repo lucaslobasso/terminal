@@ -238,7 +238,6 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
     if (!isSeries && detail.runtimeMinutes) chips.push({ text: runtime(detail.runtimeMinutes * 60000) })
     if (isSeries && detail.seasonCount) chips.push({ text: detail.seasonCount + (detail.seasonCount === 1 ? ' season' : ' seasons') })
     for (const c of ratingChips(detail.tmdbRating != null ? detail.tmdbRating : detail.rating, detail.letterboxdRating)) chips.push(c)
-    if (detail.certification) chips.push({ text: detail.certification, cls: 'chip-outline' })
     for (const g of detail.genres.slice(0, 3)) chips.push({ text: g, cls: 'chip-outline' })
     const maker = isSeries ? detail.network : detail.studio
     if (maker) chips.push({ text: maker, cls: 'chip-outline' })

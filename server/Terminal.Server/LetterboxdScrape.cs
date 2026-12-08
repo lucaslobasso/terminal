@@ -30,6 +30,8 @@ public sealed record LetterboxdWatchItem(string Kind, string Title, int? Year, s
 {
     /// <summary>See <see cref="DiscoverItem.StreamingOn"/> (from the provider cache; misses fill in on a later load).</summary>
     public IReadOnlyList<string> StreamingOn { get; init; } = [];
+    /// <summary>See <see cref="DiscoverItem.TmdbRating"/> (cache only; misses fill in on a later load).</summary>
+    public double? TmdbRating { get; init; }
 }
 
 public sealed record LetterboxdWatchlistResponse(List<LetterboxdWatchItem> Items);

@@ -1,9 +1,11 @@
 // Pure rules for the "Add to library" cards and the discover detail page: badge text, progress
 // wording, sizes, and matching a TMDB/TVDB title against library items by their provider ids.
 
-import type { DiscoverItem, DiscoverState, ExtrasSettings, Progress, SeasonChoice, SeriesMonitor } from '../api/companion'
+import type { DiscoverItem, DiscoverState, ExtrasSettings, Progress, ProgressStatus, SeasonChoice, SeriesMonitor } from '../api/companion'
 import { matchesIds, pickByIds } from '../api/provider-match'
 import type { MediaItem } from '../api/types'
+import { filterLibrary, passesFilter } from '../api/anime'
+import type { KindFilter } from '../api/anime'
 
 export { matchesIds, pickByIds }
 
@@ -115,4 +117,65 @@ export function togglePicked(list: number[], n: number): number[] {
   const has = list.indexOf(n) >= 0
   const next = has ? list.filter((x) => x !== n) : list.concat([n])
   return next.filter((x, i) => next.indexOf(x) === i).sort((a, b) => a - b)
+}
+
+export type QueueFilter = 'all' | ProgressStatus
+
+/** Chip order and labels of the Queue filter (statuses it has no items for are left out). */
+export const QUEUE_STATUSES: { id: ProgressStatus; label: string }[] = [
+  { id: 'downloading', label: 'Downloading' },
+  { id: 'waiting', label: 'Waiting for release' },
+  { id: 'searching', label: 'Searching' },
+  { id: 'queued', label: 'Queued' },
+  { id: 'importing', label: 'Importing' },
+  { id: 'stalled', label: 'Stalled' },
+  { id: 'failed', label: 'Failed' },
+]
+
+/** The status of a Queue item (an item without progress counts as downloading). */
+export function queueStatus(it: { progress: Progress | null }): ProgressStatus {
+  return it.progress ? it.progress.status : 'downloading'
+}
+
+/** The Queue chips: All, then one per status present, with counts. */
+export function queueFilters(items: { progress: Progress | null }[]): { id: QueueFilter; label: string; count: number }[] {
+  const counts: { [s: string]: number } = {}
+  for (const it of items) counts[queueStatus(it)] = (counts[queueStatus(it)] || 0) + 1
+  const out: { id: QueueFilter; label: string; count: number }[] = [{ id: 'all', label: 'All', count: items.length }]
+  for (const s of QUEUE_STATUSES) if (counts[s.id]) out.push({ id: s.id, label: s.label, count: counts[s.id] })
+  return out
+}
+
+/** The chosen filter, or All when it is unknown or has no items now. */
+export function effectiveQueueFilter(chosen: string | null | undefined, items: { progress: Progress | null }[]): QueueFilter {
+  for (const f of queueFilters(items)) if (f.id === chosen) return f.id
+  return 'all'
+}
+
+export function filterQueue<T extends { progress: Progress | null }>(items: T[], filter: QueueFilter): T[] {
+  return filter === 'all' ? items : items.filter((it) => queueStatus(it) === filter)
+}
+
+/** One cell of the Search grid: a library match, or a title to add. */
+export type SearchCell = { t: 'lib'; item: MediaItem } | { t: 'add'; item: DiscoverItem }
+
+/**
+ * The Search grid of one tab. With a query: library matches, then (when `canAdd`) the titles to add
+ * that are not already among them. Without one: the tab's trending list (minus dismissed titles).
+ */
+export function searchCells(
+  tab: KindFilter, query: string, library: MediaItem[], found: DiscoverItem[],
+  trending: { movies: DiscoverItem[]; shows: DiscoverItem[]; anime: DiscoverItem[] },
+  canAdd: boolean, canTrend: boolean, hidden: (d: DiscoverItem) => boolean,
+): SearchCell[] {
+  const wanted = (l: DiscoverItem[]) => l.filter((d) => passesFilter(tab, d.kind, d.anime))
+  if (query) {
+    const lib = filterLibrary(library, tab)
+    const out: SearchCell[] = lib.map((item) => ({ t: 'lib', item }))
+    if (canAdd) for (const d of wanted(found)) if (!lib.some((m) => matchesDiscover(m, d))) out.push({ t: 'add', item: d })
+    return out
+  }
+  if (!canTrend) return []
+  const list = tab === 'anime' ? trending.anime : tab === 'shows' ? trending.shows : trending.movies
+  return wanted(list).filter((d) => !hidden(d)).map((item) => ({ t: 'add', item }))
 }

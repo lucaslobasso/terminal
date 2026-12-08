@@ -4,7 +4,7 @@ import { DEBOUNCE_MS, LookupStore, MAX_BATCH, RETRY_MS, tmdbRefOf } from './titl
 import type { MediaItem } from './types'
 
 const item = (o: Partial<MediaItem>): MediaItem => Object.assign({ id: 'x', kind: 'movie', title: 'T' }, o) as MediaItem
-const answer = (id: number, rating: number | null, on: string[] = []): TitleLookup => ({ kind: 'movie', tmdbId: id, letterboxdRating: rating, streamingOn: on })
+const answer = (id: number, rating: number | null, on: string[] = []): TitleLookup => ({ kind: 'movie', tmdbId: id, letterboxdRating: rating, tmdbRating: null, streamingOn: on })
 
 describe('tmdbRefOf', () => {
   it('needs a movie or show with a TMDB id', () => {

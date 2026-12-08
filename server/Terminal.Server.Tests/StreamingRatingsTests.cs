@@ -323,6 +323,43 @@ public class StreamingApiTests : IDisposable
         Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/tv/1396/watch/providers"));
     }
 
+    [Fact]
+    public async Task Lookup_fills_tmdbRating_in_the_background_and_persists_it()
+    {
+        Up.Get(K("/movie/550"), """{"vote_average":8.4379,"original_language":"EN"}""");
+        Up.Get(K("/tv/1396"), """{"vote_average":0,"original_language":"en"}""");
+        var body = """{"items":[{"kind":"movie","tmdbId":550},{"kind":"series","tmdbId":1396}]}""";
+        var first = (await Body(await _app.As("tok-alice").PostAsync("/api/titles/lookup", Json(body)))).EnumerateArray().ToArray();
+        Assert.Equal(JsonValueKind.Null, first[0].GetProperty("tmdbRating").ValueKind); // unknown: fetched in the background
+        JsonElement[] again = [];
+        for (var i = 0; i < 100; i++)
+        {
+            again = (await Body(await _app.As("tok-alice").PostAsync("/api/titles/lookup", Json(body)))).EnumerateArray().ToArray();
+            if (again[0].GetProperty("tmdbRating").ValueKind == JsonValueKind.Number) break;
+            await Task.Delay(20);
+        }
+        Assert.Equal(8.4, again[0].GetProperty("tmdbRating").GetDouble());
+        Assert.Equal(JsonValueKind.Null, again[1].GetProperty("tmdbRating").ValueKind); // 0 votes = no rating, still cached
+        for (var i = 0; i < 100 && !Store.GetTitleTmdb("series", 1396, DateTimeOffset.UtcNow - RequestService.VoteTtl).Known; i++) await Task.Delay(20);
+        Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/movie/550"));
+
+        // Persisted: the SQLite row answers within the TTL, and a stale cut-off ignores it.
+        var row = Store.GetTitleTmdb("movie", 550, DateTimeOffset.UtcNow - RequestService.VoteTtl);
+        Assert.Equal((true, 8.4, "en"), (row.Known, row.Vote, row.Language));
+        Assert.True(Store.GetTitleTmdb("series", 1396, DateTimeOffset.UtcNow - RequestService.VoteTtl).Known);
+        Assert.False(Store.GetTitleTmdb("movie", 550, DateTimeOffset.UtcNow.AddMinutes(1)).Known);
+    }
+
+    [Fact]
+    public async Task Lookup_uses_a_stored_tmdb_rating_without_asking_tmdb()
+    {
+        Store.SetTitleTmdb("movie", 603, 8.2, "en", DateTimeOffset.UtcNow);
+        var body = """{"items":[{"kind":"movie","tmdbId":603}]}""";
+        var item = (await Body(await _app.As("tok-alice").PostAsync("/api/titles/lookup", Json(body)))).EnumerateArray().Single();
+        Assert.Equal(8.2, item.GetProperty("tmdbRating").GetDouble());
+        Assert.Empty(Up.CallsTo(HttpMethod.Get, Tmdb + "/movie/603"));
+    }
+
     [Theory]
     [InlineData("""{"items":[{"kind":"episode","tmdbId":1}]}""")]
     [InlineData("""{"items":[{"kind":"movie","tmdbId":0}]}""")]
