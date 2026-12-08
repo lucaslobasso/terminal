@@ -1,6 +1,6 @@
 // Your Letterboxd watchlist as a grid of posters: add one in a press (administrators), see its
-// download, open it in the library, and hide titles you do not want. Sorted by when you added
-// them or by the Letterboxd rating.
+// download, open it in the library, and hide titles you do not want. Sorted like the library pages:
+// recently added, A-Z, release year or the Letterboxd rating.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { WatchlistItem } from '../../api/companion'
@@ -14,14 +14,18 @@ import { useDismissed } from '../dismissed'
 
 const POLL_MS = 10000
 
+// Same chips and order as the library pages. Rating = the Letterboxd average; release date = the year.
 export const SORTS: { id: WatchlistSort; label: string }[] = [
-  { id: 'added', label: 'Latest added' },
-  { id: 'rating', label: 'Letterboxd rating' },
+  { id: 'added', label: 'Recently added' },
+  { id: 'name', label: 'A–Z' },
+  { id: 'released', label: 'Release date' },
+  { id: 'rating', label: 'Rating' },
 ]
 
 function storedSort(): WatchlistSort {
   const v = loadJson<string>('watchlistSort')
-  return v === 'rating' ? 'rating' : 'added'
+  for (const s of SORTS) if (s.id === v) return s.id
+  return 'added'
 }
 
 /** What the grid says when there is nothing to show. */

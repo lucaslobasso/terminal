@@ -110,7 +110,7 @@ export interface LetterboxdEntry {
   letterboxdUri: string | null
 }
 
-export type WatchlistSort = 'added' | 'rating'
+export type WatchlistSort = 'added' | 'name' | 'released' | 'rating'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function num(v: any, d = 0): number {

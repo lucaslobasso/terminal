@@ -879,7 +879,10 @@ export class MockExtras implements Extras {
         jellyfinId: d.state === 'available' ? (d.kind === 'movie' ? 'm6' : 's1') : null,
       }) as WatchlistItem
     })
-    if (sort === 'rating') items.sort((a, b) => (b.letterboxdRating || 0) - (a.letterboxdRating || 0))
+    const rateOf = (i: WatchlistItem) => i.letterboxdRating != null ? i.letterboxdRating : i.tmdbRating != null ? i.tmdbRating / 2 : -1
+    if (sort === 'rating') items.sort((a, b) => rateOf(b) - rateOf(a))
+    else if (sort === 'name') items.sort((a, b) => a.title.localeCompare(b.title))
+    else if (sort === 'released') items.sort((a, b) => (b.year || 0) - (a.year || 0))
     return delay(items, 350)
   }
 

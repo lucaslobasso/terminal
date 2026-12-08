@@ -646,6 +646,12 @@ public class LetterboxdHtmlTests
         var items = new[] { W("a", 3.5, 0), W("b", null, 1), W("e", 4.2, 4), W("f", 4.2, 2) };
         Assert.Equal(["a", "b", "f", "e"], LetterboxdLists.Sort(items, "added").Select(i => i.Slug));
         Assert.Equal(["f", "e", "a", "b"], LetterboxdLists.Sort(items, "rating").Select(i => i.Slug));
+        Assert.Equal(items.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.AddedRank).Select(i => i.Slug),
+            LetterboxdLists.Sort(items, "name").Select(i => i.Slug));
+        Assert.Equal(items.OrderByDescending(i => i.Year ?? -1).ThenBy(i => i.AddedRank).Select(i => i.Slug),
+            LetterboxdLists.Sort(items, "released").Select(i => i.Slug));
+        Assert.True(LetterboxdLists.IsSort("released"));
+        Assert.False(LetterboxdLists.IsSort("year"));
 
         var feed = LetterboxdLists.Radarr(["c", "b", "d", "e", "c"], films);
         Assert.Equal([3, 5], feed.Select(f => f.Id)); // tv and id-less films dropped, duplicates once
@@ -748,7 +754,7 @@ public class LetterboxdScrapeApiTests : IDisposable
 
         var byRating = (await Body(await _app.As("tok-alice").GetAsync("/api/letterboxd/watchlist?sort=rating"))).GetProperty("items").EnumerateArray();
         Assert.Equal(["heat", "the-bear", "dark"], byRating.Select(i => i.GetProperty("slug").GetString()));
-        Assert.Equal(HttpStatusCode.BadRequest, (await _app.As("tok-alice").GetAsync("/api/letterboxd/watchlist?sort=name")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _app.As("tok-alice").GetAsync("/api/letterboxd/watchlist?sort=year")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _app.As(null).GetAsync("/api/letterboxd/watchlist")).StatusCode);
 
         // Radarr's feed: no Jellyfin token, the feed token only; movies of the list, in list order.

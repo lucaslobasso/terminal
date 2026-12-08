@@ -381,10 +381,20 @@ public static class LetterboxdLists
         return rows;
     }
 
-    /// <summary>Sort added (Letterboxd order, newest added first) or rating (Letterboxd average, unrated last).</summary>
-    public static List<LetterboxdWatchItem> Sort(IEnumerable<LetterboxdWatchItem> items, string sort) => sort == "rating"
-        ? items.OrderByDescending(i => i.LetterboxdRating ?? -1).ThenBy(i => i.AddedRank).ToList()
-        : items.OrderBy(i => i.AddedRank).ToList();
+    /// <summary>
+    /// Sort added (Letterboxd order, newest added first), rating (Letterboxd average, unrated last), name (A-Z) or
+    /// released (newest year first, unknown last). Ties keep the added order.
+    /// </summary>
+    public static List<LetterboxdWatchItem> Sort(IEnumerable<LetterboxdWatchItem> items, string sort) => sort switch
+    {
+        // Letterboxd for films, TMDB (0-10, halved onto the same 0-5 scale) when Letterboxd has none (shows).
+        "rating" => items.OrderByDescending(i => i.LetterboxdRating ?? (i.TmdbRating is { } t ? t / 2 : -1)).ThenBy(i => i.AddedRank).ToList(),
+        "name" => items.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.AddedRank).ToList(),
+        "released" => items.OrderByDescending(i => i.Year ?? -1).ThenBy(i => i.AddedRank).ToList(),
+        _ => items.OrderBy(i => i.AddedRank).ToList(),
+    };
+
+    public static bool IsSort(string sort) => sort is "added" or "rating" or "name" or "released";
 
     /// <summary>The TMDB ids of the auto-download list's movies, in list order, each once.</summary>
     public static List<int> RadarrMovieIds(IReadOnlyList<string> list, IReadOnlyDictionary<string, LetterboxdFilmInfo> films) =>

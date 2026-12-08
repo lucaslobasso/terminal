@@ -294,7 +294,7 @@ public static class LetterboxdEndpoints
         authed.MapGet("/letterboxd/watchlist", async (HttpContext http, Store store, RequestService requests, JellyfinApi jf, TerminalOptions opts, string? sort) =>
         {
             sort ??= "added";
-            if (sort is not ("added" or "rating")) return Fail(400, "sort must be added or rating");
+            if (!LetterboxdLists.IsSort(sort)) return Fail(400, "sort must be added, rating, name or released");
             var films = store.GetLetterboxdFilms();
             var rows = LetterboxdLists.Watchlist(store.GetLetterboxdMembership(list: false), store.GetLetterboxdMembership(list: true), films,
                 store.LetterboxdLoggedTmdbIds());

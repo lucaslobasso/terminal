@@ -4,6 +4,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { LibraryScan } from '../../api/companion'
 import type { MediaItem, SortKey } from '../../api/types'
+import type { TitleLookup } from '../../api/companion'
+import { pageOf } from '../../api/anime'
+import { lookupKey, sortByRating } from '../rating-sort'
 import { ScreenFrame, useApp } from '../app'
 import { Button, CardContent, VirtualGrid, errorText, useReactivated } from '../components'
 
@@ -18,7 +21,40 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
   const { api, extras, features, libraries, nav, openActions, toast } = useApp()
   const [sort, setSort] = useState<SortKey>('added')
   const [refresh, setRefresh] = useState(0)
-  const reload = () => { setRefresh((n) => n + 1) }
+  const reload = () => { rated.current = null; setRefresh((n) => n + 1) }
+
+  // Rating order: the whole library once, rated like its cards (Letterboxd for films, TMDB for shows),
+  // sorted here and paged in memory. Titles the companion has not rated yet fall back to the server's rating.
+  const rated = useRef<{ id: string; p: Promise<MediaItem[]> } | null>(null)
+  const ratedItems = (): Promise<MediaItem[]> => {
+    if (!rated.current || rated.current.id !== props.id) {
+      const entry = {
+        id: props.id,
+        p: (async () => {
+          const all: MediaItem[] = []
+          for (;;) {
+            const page = await api.libraryItems(props.id, all.length, 500, 'rating')
+            for (const it of page.items) all.push(it)
+            if (!page.items.length || all.length >= page.total) break
+          }
+          const keys = all.map(lookupKey).filter((k): k is { kind: 'movie' | 'series'; tmdbId: number } => !!k)
+          const answers: TitleLookup[] = []
+          for (let i = 0; i < keys.length; i += 200) {
+            try {
+              const got = await extras.titleLookup(keys.slice(i, i + 200))
+              for (const a of got) answers.push(a)
+            } catch (e) {
+              break // No companion (or it failed): the server's own rating order.
+            }
+          }
+          return sortByRating(all, answers)
+        })(),
+      }
+      entry.p.catch(() => { if (rated.current === entry) rated.current = null })
+      rated.current = entry
+    }
+    return rated.current.p
+  }
 
   useReactivated(props.active, reload)
 
@@ -99,7 +135,9 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
   return (
     <ScreenFrame active={props.active} class="ui">
       <VirtualGrid
-        fetchPage={(start, limit) => api.libraryItems(props.id, start, limit, sort)}
+        fetchPage={sort === 'rating'
+          ? async (start, limit) => pageOf(await ratedItems(), start, limit)
+          : (start, limit) => api.libraryItems(props.id, start, limit, sort)}
         variant="poster"
         renderItem={(item: MediaItem) => <CardContent item={item} variant="poster" />}
         onSelect={nav.open}
