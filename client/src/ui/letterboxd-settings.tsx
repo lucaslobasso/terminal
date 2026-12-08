@@ -13,7 +13,6 @@ import { useApp } from './app'
 import { Button, Spinner, TextField, errorText } from './components'
 
 const POLL_MS = 2000
-const SUGGESTED_USER = 'havsham'
 
 function Row(props: { name: string; hint?: string; children: preact.ComponentChildren }) {
   return (
@@ -45,10 +44,10 @@ export function LetterboxdPanel() {
     (s) => {
       setStatus(s)
       setFailed('')
-      // The fields start from the saved values (the suggested user when none is set); later polls keep what is typed.
+      // The fields start from the saved values; later polls keep what is typed.
       if (!seeded.current) {
         seeded.current = true
-        setUser(s.settings.letterboxdUser || SUGGESTED_USER)
+        setUser(s.settings.letterboxdUser || '')
         setList(s.settings.letterboxdList || DEFAULT_LIST)
       }
     },
