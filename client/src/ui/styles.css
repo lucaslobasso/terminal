@@ -474,8 +474,10 @@ html.tv .detail-back { display: none; }
   .panel { padding: var(--s4) var(--s4) var(--s3); }
 }
 
-/* Rating, streaming-service and Auto tags on a poster (bottom left, above the download bar). */
-.card-tags { position: absolute; left: 0.6rem; right: 3.2rem; top: 0.6rem; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; }
+/* Rating, streaming-service and Auto tags on a poster (top left; the state badge or watched tick sits top right). */
+.card-tags { position: absolute; left: 0.6rem; right: 0.6rem; top: 0.6rem; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; }
+.card-badge:not(.card-tick) ~ .card-tags { top: 2.7rem; } /* below a wide state badge (In library, 42%) */
+.card-tick ~ .card-tags { right: 3rem; }
 .card-tags .badge { margin: 0 0.3rem 0.2rem 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Your Letterboxd on a movie page. */

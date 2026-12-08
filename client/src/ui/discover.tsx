@@ -45,10 +45,12 @@ export function DiscoverCardContent(props: {
           ? <img class="card-img" src={src} alt="" onError={() => setBad(true)} />
           : <div class="card-fallback">{item.title}</div>}
         {percent != null ? <div class="card-shade" /> : null}
-        <div class={'card-badge badge ' + stateClass(state)}>
-          {icon ? <Icon name={icon} /> : null}
-          {badgeLabel(state, progress)}
-        </div>
+        {state !== 'none' ? (
+          <div class={'card-badge badge ' + stateClass(state)}>
+            {icon ? <Icon name={icon} /> : null}
+            {badgeLabel(state, progress)}
+          </div>
+        ) : null /* No "Add" mark on posters: it looked like a button and wasn't one. Add lives on the detail page. */}
         <CardTags rating={item.letterboxdRating} streamingOn={item.streamingOn}>{props.tags}</CardTags>
         {percent != null ? <div class="card-progress progress"><div class="progress-fill" style={{ width: percent + '%' }} /></div> : null}
       </div>
