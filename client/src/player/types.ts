@@ -1,5 +1,14 @@
 export type PlayerState = 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'
 
+/** Reported when the browser's decoder refuses the stream; the screen may retry without HEVC. */
+export const CODEC_ERROR = 'The browser cannot decode this video format'
+
+/** hls.js error details that mean the codecs are not playable here (retrying cannot help). */
+export function isCodecErrorDetails(details: string): boolean {
+  return details === 'bufferAddCodecError' || details === 'bufferIncompatibleCodecsError'
+    || details === 'manifestIncompatibleCodecsError'
+}
+
 export interface PlayerEvents {
   onState(state: PlayerState, message?: string): void
   onTime(positionMs: number): void
