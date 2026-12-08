@@ -32,9 +32,9 @@ describe('CardTags', () => {
     expect(s[0].props.children).toBe('★ 3.8')
   })
   it('falls back to the TMDB rating', () => {
-    expect(ratingTagText(null, 7.43)).toBe('TMDB 7.4')
-    expect(ratingTagText(undefined, 8)).toBe('TMDB 8.0')
-    expect(spans(CardTags({ rating: null, tmdbRating: 6.1 }))[0].props.children).toBe('TMDB 6.1')
+    expect(ratingTagText(null, 7.43)).toBe('★ 3.7')
+    expect(ratingTagText(undefined, 8)).toBe('★ 4.0')
+    expect(spans(CardTags({ rating: null, tmdbRating: 6.1 }))[0].props.children).toBe('★ 3.0')
   })
   it('never shows a streaming flag, and puts extra tags after the rating', () => {
     const extra = { type: 'span', props: { class: 'badge badge-secondary', children: 'Auto' } } as unknown as VNode

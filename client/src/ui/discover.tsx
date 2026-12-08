@@ -51,7 +51,7 @@ export function DiscoverCardContent(props: {
             {badgeLabel(state, progress)}
           </div>
         ) : null /* No "Add" mark on posters: it looked like a button and wasn't one. Add lives on the detail page. */}
-        <CardTags rating={item.letterboxdRating} tmdbRating={item.tmdbRating}>{props.tags}</CardTags>
+        <CardTags rating={item.letterboxdRating} tmdbRating={item.tmdbRating} raised={percent != null}>{props.tags}</CardTags>
         {percent != null ? <div class="card-progress progress"><div class="progress-fill" style={{ width: percent + '%' }} /></div> : null}
       </div>
       <div class="card-meta">

@@ -13,15 +13,16 @@ export function streamingConfirmText(names: string[]): string {
 export function ratingTagText(letterboxd: number | null | undefined, tmdb: number | null | undefined): string | null {
   const avg = averageText(letterboxd == null ? null : letterboxd)
   if (avg) return avg
-  return typeof tmdb === 'number' && isFinite(tmdb) && tmdb > 0 ? 'TMDB ' + tmdb.toFixed(1) : null
+  // Shows: TMDB's 0-10 halved onto Letterboxd's 0-5, so every poster pill reads the same ("★ 3.7").
+  return typeof tmdb === 'number' && isFinite(tmdb) && tmdb > 0 ? averageText(tmdb / 2) : null
 }
 
 /** Bottom-left tags of a poster. `children` (e.g. the Watchlist's "Auto" tag) go after the rating. */
-export function CardTags(props: { rating?: number | null; tmdbRating?: number | null; children?: ComponentChildren }) {
+export function CardTags(props: { rating?: number | null; tmdbRating?: number | null; raised?: boolean; children?: ComponentChildren }) {
   const text = ratingTagText(props.rating, props.tmdbRating)
   if (!text && !props.children) return null
   return (
-    <div class="card-tags">
+    <div class={'card-tags' + (props.raised ? ' is-raised' : '')}>
       {text ? <span class="badge badge-scrim no-liga">{text}</span> : null}
       {props.children}
     </div>

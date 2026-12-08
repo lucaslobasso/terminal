@@ -291,6 +291,8 @@ html:not(.tv) .hero.is-clickable { cursor: pointer; }
   white-space: nowrap;
 }
 .filters .btn { margin-right: var(--s2); }
+.filters.filters-wide { max-width: none; }
+.filters .btn.toolbar-end { margin-left: auto; margin-right: 0; } /* a toggle at the row's right edge, like Refresh */
 /* State badge on an Add to library card: icon and text side by side. */
 .card-badge .icon { width: 1.1em; height: 1.1em; margin: -0.2rem 0.35rem 0 -0.1rem; }
 /* On artwork the translucent success badge washes out: solid, with the dark on-accent text. */
@@ -476,8 +478,9 @@ html.tv .detail-back { display: none; }
 }
 
 /* Rating and Auto tags on a poster (bottom left). */
-.card-tags { position: absolute; left: 0.6rem; right: 0.6rem; bottom: 1.2rem; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; }
-.card-tags .badge { margin: 0 0.3rem 0.2rem 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-tags { position: absolute; left: 0.6rem; right: 0.6rem; bottom: 0.6rem; z-index: 2; display: flex; flex-wrap: wrap-reverse; align-items: center; }
+.card-tags.is-raised { bottom: 1.2rem; } /* above the progress bar */
+.card-tags .badge { margin: 0.2rem 0.3rem 0 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Your Letterboxd on a movie page. */
 .lb { max-width: 62rem; margin: 0 0 var(--s4); }
