@@ -46,10 +46,10 @@ jobs:
         run: docker build -f docker/Dockerfile -t terminal:ci .
       - name: Smoke test
         run: |
-          docker run -d --name t -p 7335:7335 -e JELLYFIN_URL=http://jellyfin.invalid:8096 terminal:ci
+          docker run -d --name terminal-ci -p 7335:7335 -e JELLYFIN_URL=http://jellyfin.invalid:8096 terminal:ci
           for i in $(seq 1 60); do curl -sf localhost:7335/api/health && break; sleep 2; done
           echo
-          docker logs t
+          docker logs terminal-ci
           curl -sf localhost:7335/api/health > /dev/null || { echo "health check failed"; exit 1; }
           curl -sf localhost:7335/ | grep -q '<div id="app">' || { echo "web client not served"; exit 1; }
       - name: Push to GHCR
