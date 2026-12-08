@@ -1,5 +1,5 @@
 // Title search across all libraries, with a Movies / Shows / Anime filter. Admins also get
-// "Add to library" results, what is downloading now, and trending rows.
+// "Add to library" results and trending rows (what is downloading lives on the Queue page).
 
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -17,7 +17,6 @@ import { useDismissed } from '../dismissed'
 
 const DEBOUNCE_MS = 400
 const MIN_CHARS = 2
-const DOWNLOADS_POLL_MS = 10000
 
 function storedFilter(): KindFilter {
   const v = loadJson<string>('searchFilter')
@@ -34,13 +33,11 @@ export function Search(props: { active: boolean }) {
 
   const canRequest = features.request && features.isAdmin
   const canTrend = features.trending && features.isAdmin
-  const canDownloads = features.isAdmin && (features.request || features.trending)
   const [found, setFound] = useState<DiscoverItem[]>([])
   const [library, setLibrary] = useState<MediaItem[]>([])
-  const [downloads, setDownloads] = useState<DiscoverItem[]>([])
   const [trending, setTrending] = useState<{ movies: DiscoverItem[]; shows: DiscoverItem[]; anime: DiscoverItem[] }>({ movies: [], shows: [], anime: [] })
   const queryId = useRef(0)
-  const add = useAdd(query, downloads)
+  const add = useAdd(query)
   const openDiscover = useOpenDiscover()
   const dismissed = useDismissed()
 
@@ -93,24 +90,6 @@ export function Search(props: { active: boolean }) {
       (e) => { animeLoaded.current = false; console.warn('trending anime failed', e) },
     )
   }, [canTrend, filter])
-
-  // What is downloading, refreshed every 10 s while this screen is in view with no query.
-  useEffect(() => {
-    if (!canDownloads || !props.active || query) return
-    let live = true
-    let timer = 0
-    const tick = () => {
-      extras.downloads().then(
-        (items) => { if (live) setDownloads(items) },
-        (e) => { console.warn('downloads failed', e) },
-      ).then(() => { if (live) timer = window.setTimeout(tick, DOWNLOADS_POLL_MS) })
-    }
-    tick()
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-  }, [canDownloads, props.active, query])
 
   const normalized = (t: string) => (t.trim().length >= MIN_CHARS ? t.trim() : '')
 
@@ -167,10 +146,9 @@ export function Search(props: { active: boolean }) {
     const shownLibrary = filterLibrary(library, filter)
     const toAdd = wanted(found).filter((d) => !shownLibrary.some((m) => matchesDiscover(m, d)))
     footer = canRequest ? row('Add to library', toAdd, true) : null
-  } else if (canTrend || canDownloads) {
+  } else if (canTrend) {
     footer = (
       <div>
-        {row('Downloading', wanted(downloads), true)}
         {canTrend && filter === 'anime' ? row('Popular anime', trending.anime) : null}
         {canTrend && (filter === 'all' || filter === 'movies') ? row('Trending movies', filter === 'all' ? trending.movies : wanted(trending.movies)) : null}
         {canTrend && (filter === 'all' || filter === 'shows') ? row('Trending shows', filter === 'all' ? trending.shows : wanted(trending.shows)) : null}

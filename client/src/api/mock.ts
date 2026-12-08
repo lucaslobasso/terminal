@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS, type Capabilities, type TranscodeEpisode, type TranscodeInfo, type TranscodeStatus, type DiscoverItem, type WatchProvider, type RequestOptions, type RequestResult, type DeleteResult, type DeleteScope, type Extras, type ExtrasSettings,
   CompanionError, type LibraryScan, type PendingRemoval, type Recap, type RemovalLogEntry, type TrailerInfo,
   type CancelResult, type DiscoverDetail, type Progress, type DismissedEntry, type SeasonChoice, type DismissReason, type WatchlistItem,
+  type StreamingService, type TitleInfo, type TitleLookup,
 } from './companion'
 import type { LetterboxdEntry, LetterboxdSettings, LetterboxdStatus, SyncResult, WatchlistSort } from './letterboxd'
 import type { TrailerQuality } from './youtube'
@@ -178,7 +179,7 @@ function build(): Store {
       poster: i === 13 ? undefined : posterArt(title, title), backdrop: backdropArt(title), thumb: backdropArt(title + 't'),
       logo: i % 3 === 0 ? logoArt(title) : undefined,
       tagline: i % 2 === 0 ? 'Some maps lead home. This one leads further.' : undefined,
-      studios: ['Northlight Pictures'],
+      studios: ['Northlight Pictures'], providerIds: { tmdb: String(5000 + i) },
     }
     if (i === 3) it.genres = ['Animation', 'Anime']
     if (i === 1 || i === 6) { it.positionMs = it.durationMs! * 0.42; it.progress = 0.42; it.lastPlayedAt = iso(1 + i) }
@@ -197,7 +198,7 @@ function build(): Store {
       officialRating: 'TV-14', genres: anime ? ['Animation', 'Anime'] : [GENRES[h % GENRES.length], 'Drama'],
       poster: posterArt(title, title), backdrop: backdropArt(title), thumb: backdropArt(title + 't'),
       logo: i % 2 === 0 ? logoArt(title) : undefined, tagline: i === 0 ? 'The end was only the beginning.' : undefined,
-      unplayedCount: 0,
+      unplayedCount: 0, providerIds: { tmdb: String(6000 + i) },
     }
     s.items[id] = series
     s.byLibrary[lib].push(id)
@@ -466,13 +467,24 @@ const MOCK_ANIME = ['Signal Fire', 'Paper Town', 'Ember Court', 'Night Ferry', '
 function mockLogo(letter: string, fill: string): string {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="92" height="92"><rect width="92" height="92" fill="' + fill + '"/><text x="46" y="62" font-size="48" font-family="sans-serif" font-weight="700" text-anchor="middle" fill="#fff">' + letter + '</text></svg>')
 }
+const MOCK_NETFLIX: WatchProvider = { id: 8, name: 'Netflix', logoUrl: mockLogo('N', '#b20710'), kind: 'stream' }
 const MOCK_PROVIDERS: WatchProvider[] = [
-  { name: 'HBO Max', logoUrl: mockLogo('H', '#5a2ca0'), kind: 'stream' },
-  { name: 'Movistar TV', logoUrl: mockLogo('M', '#1a73e8'), kind: 'stream' },
-  { name: 'Disney Plus', logoUrl: mockLogo('D', '#0c2d6b'), kind: 'stream' },
-  { name: 'Pluto TV', logoUrl: mockLogo('P', '#c9a400'), kind: 'free' },
-  { name: 'Tubi', logoUrl: null, kind: 'ads' },
+  { id: 384, name: 'HBO Max', logoUrl: mockLogo('H', '#5a2ca0'), kind: 'stream' },
+  { id: 100, name: 'Movistar TV', logoUrl: mockLogo('M', '#1a73e8'), kind: 'stream' },
+  { id: 337, name: 'Disney Plus', logoUrl: mockLogo('D', '#0c2d6b'), kind: 'stream' },
+  { id: 300, name: 'Pluto TV', logoUrl: mockLogo('P', '#c9a400'), kind: 'free' },
+  { id: 73, name: 'Tubi', logoUrl: null, kind: 'ads' },
 ]
+/** The services the mock admin can pick in Settings (Netflix is picked at first, as the fixtures flag it). */
+const MOCK_SERVICES: StreamingService[] = [MOCK_NETFLIX].concat(MOCK_PROVIDERS.filter((p) => p.logoUrl)).concat([
+  { id: 119, name: 'Amazon Prime Video', logoUrl: mockLogo('A', '#00a8e1'), kind: 'stream' },
+  { id: 531, name: 'Paramount Plus', logoUrl: mockLogo('P', '#0064ff'), kind: 'stream' },
+] as WatchProvider[]).map((p) => ({ id: p.id, name: p.name, logoUrl: p.logoUrl }))
+
+/** Letterboxd average of a mock title: none for every fifth id on the first ask (the server is still fetching it). */
+function mockRating(tmdbId: number): number {
+  return 2.6 + ((tmdbId * 7) % 20) / 10
+}
 
 const MOCK_DISCOVER: DiscoverItem[] = ([
   ['movie', 'Paper Satellites 2', 2026, 'none'], ['movie', 'Glass Harbor', 2025, 'none'], ['movie', 'Northbound', 2024, 'available'],
@@ -489,7 +501,12 @@ const MOCK_DISCOVER: DiscoverItem[] = ([
   posterUrl: i === 3 ? null : posterArt(r[1], r[1]), tmdbId: 1000 + i, tvdbId: r[0] === 'series' ? 2000 + i : null,
   state: r[3] as DiscoverItem['state'], progress: null, anime: MOCK_ANIME.indexOf(r[1]) >= 0,
   // Some titles have no data on purpose: nothing is shown for them.
-  providers: i % 3 === 0 ? undefined : i % 3 === 1 ? MOCK_PROVIDERS : MOCK_PROVIDERS.slice(0, 1),
+  providers: i % 5 === 1 || i === 0
+    ? [MOCK_NETFLIX].concat(i % 3 === 1 ? MOCK_PROVIDERS : MOCK_PROVIDERS.slice(0, 1))
+    : i % 3 === 0 ? undefined : i % 3 === 1 ? MOCK_PROVIDERS : MOCK_PROVIDERS.slice(0, 1),
+  // A few titles are on the user's Netflix: flagged on the card, and Add asks "add anyway?".
+  streamingOn: i % 5 === 1 || i === 0 ? ['Netflix'] : [],
+  letterboxdRating: i % 4 === 3 ? null : Math.round(mockRating(1000 + i) * 10) / 10,
 }))
 
 /** Starting progress of the mock downloads, by title (the rest start by searching). */
@@ -539,7 +556,8 @@ const MOCK_CAST = [
 /** Companion features, all switched on, kept in memory. Deleting only pretends. */
 export class MockExtras implements Extras {
   readonly shared = true
-  private s: ExtrasSettings = Object.assign({}, DEFAULT_SETTINGS, { autoRemoveEnabled: true })
+  private s: ExtrasSettings = Object.assign({}, DEFAULT_SETTINGS, { autoRemoveEnabled: true, streamingServices: [8] })
+  private asked: { [key: string]: number } = {}
   private hiddenList: HiddenEntry[] = []
   private kept: string[] = ['m6']
   private prefs: { [id: string]: TrackPrefs } = {}
@@ -708,7 +726,7 @@ export class MockExtras implements Extras {
       backdropUrl: odd ? null : backdropArt(d.title),
       genres: ['Drama', 'Mystery', 'Sci-Fi'],
       runtimeMinutes: d.kind === 'movie' ? 118 : 52,
-      rating: 7.4, certification: d.kind === 'movie' ? 'PG-13' : 'TV-14',
+      rating: 7.4, tmdbRating: 7.4, certification: d.kind === 'movie' ? 'PG-13' : 'TV-14',
       network: d.kind === 'series' ? 'Northlight' : null, studio: d.kind === 'movie' ? 'Foghorn Pictures' : null,
       seasonCount: d.kind === 'series' ? 3 : null, status: d.kind === 'series' ? 'Continuing' : 'Released',
       releaseDate: (d.year || 2025) + '-03-14',
@@ -731,6 +749,33 @@ export class MockExtras implements Extras {
     d.state = 'none'
     d.progress = null
     return delay({ title: d.title, message: 'Cancelled ' + d.title }, 400)
+  }
+  async streamingServices(): Promise<StreamingService[]> {
+    return delay(MOCK_SERVICES.slice(), 200)
+  }
+  async titleLookup(items: { kind: 'movie' | 'series'; tmdbId: number }[]): Promise<TitleLookup[]> {
+    const out: TitleLookup[] = items.map((x) => {
+      const key = x.kind + ':' + x.tmdbId
+      this.asked[key] = (this.asked[key] || 0) + 1
+      // Every fifth title has no rating on the first ask, as when the server is still fetching it.
+      const pending = x.tmdbId % 5 === 0 && this.asked[key] < 2
+      return {
+        kind: x.kind, tmdbId: x.tmdbId, letterboxdRating: pending ? null : Math.round(mockRating(x.tmdbId) * 10) / 10,
+        streamingOn: x.tmdbId % 4 === 0 ? ['Netflix'] : [],
+      }
+    })
+    return delay(out, 150)
+  }
+  async titleInfo(kind: 'movie' | 'series', tmdbId: number): Promise<TitleInfo> {
+    const net = tmdbId % 4 === 0
+    return delay({
+      providers: (net ? [MOCK_NETFLIX] : []).concat(tmdbId % 3 === 0 ? [] : MOCK_PROVIDERS.slice(0, 3)),
+      tmdbRating: 7.4,
+      letterboxdRating: Math.round(mockRating(tmdbId) * 10) / 10,
+      letterboxdUri: 'https://boxd.it/mock' + kind + tmdbId,
+      streamingOn: net ? ['Netflix'] : [],
+      originalLanguage: tmdbId % 2 === 0 ? 'ja' : 'en',
+    }, 200)
   }
   async requestOptions(): Promise<RequestOptions> {
     return delay({

@@ -66,6 +66,8 @@ export interface ExtrasSettings {
   seriesRootFolder: string | null
   /** Seasons a one-press series add monitors. */
   seriesMonitor: SeriesMonitor
+  /** TMDB provider ids of the user's streaming services (Argentina). Titles on them are flagged. */
+  streamingServices: number[]
 }
 
 export type SeriesMonitor = 'all' | 'first' | 'latest'
@@ -96,6 +98,8 @@ export interface SeasonInfo {
 
 /** A streaming service a title is on in Argentina (TMDB / JustWatch). stream = subscription. */
 export interface WatchProvider {
+  /** TMDB provider id; 0 from an older server. */
+  id: number
   name: string
   logoUrl: string | null
   kind: 'stream' | 'free' | 'ads'
@@ -120,6 +124,36 @@ export interface DiscoverItem {
   progress: Progress | null
   /** Where it streams in Argentina; absent when unknown (never guessed). */
   providers?: WatchProvider[]
+  /** Names of the user's streaming services that carry it; empty when none (or unknown). */
+  streamingOn: string[]
+  /** Letterboxd's average rating, 0-5; null when unknown. */
+  letterboxdRating: number | null
+}
+
+/** A streaming service the admin can pick in Settings. */
+export interface StreamingService {
+  id: number
+  name: string
+  logoUrl: string | null
+}
+
+/** What POST /api/titles/lookup knows about one library title. */
+export interface TitleLookup {
+  kind: 'movie' | 'series'
+  tmdbId: number
+  letterboxdRating: number | null
+  streamingOn: string[]
+}
+
+/** GET /api/titles/{kind}/{tmdbId}: the library detail page's extras. */
+export interface TitleInfo {
+  providers: WatchProvider[]
+  tmdbRating: number | null
+  letterboxdRating: number | null
+  letterboxdUri: string | null
+  streamingOn: string[]
+  /** TMDB original_language (ISO 639-1, e.g. "ja"); the audio the player starts with. */
+  originalLanguage: string | null
 }
 
 export type ProgressStatus = 'searching' | 'waiting' | 'queued' | 'downloading' | 'importing' | 'stalled' | 'failed'
@@ -138,8 +172,6 @@ export interface Progress {
 
 /** A film on your Letterboxd watchlist: a discover card plus what Letterboxd adds. */
 export interface WatchlistItem extends DiscoverItem {
-  /** Letterboxd's average rating, 0-5. */
-  letterboxdRating: number | null
   /** 1 = added most recently. */
   addedRank: number
   /** It is on the auto-download list too. */
@@ -166,6 +198,8 @@ export interface DiscoverDetail extends DiscoverItem {
   genres: string[]
   runtimeMinutes: number | null
   rating: number | null
+  /** TMDB's vote average, 0-10; null when unknown. */
+  tmdbRating: number | null
   certification: string | null
   network: string | null
   studio: string | null
@@ -261,6 +295,7 @@ export const NO_CAPABILITIES: Capabilities = { delete: false, trailers: false, r
 export const DEFAULT_SETTINGS: ExtrasSettings = {
   autoRemoveEnabled: false, autoRemoveDays: 7, ownerUserId: null, trailerQuality: '1080',
   movieProfileId: null, movieRootFolder: null, seriesProfileId: null, seriesRootFolder: null, seriesMonitor: 'all',
+  streamingServices: [],
 }
 
 export interface Extras {
@@ -321,6 +356,12 @@ export interface Extras {
   discoverRecaps(item: DiscoverItem, season?: number): Promise<Recap[]>
   /** Admin only. Stops a download that has no files yet; rejects (409) when it already has files. */
   cancelRequest(item: DiscoverItem): Promise<CancelResult>
+  /** Admin only. The Argentina flatrate/free services to pick from in Settings. */
+  streamingServices(): Promise<StreamingService[]>
+  /** Letterboxd rating and streaming flag for library titles (cache-first; misses fill in on a later call). */
+  titleLookup(items: { kind: 'movie' | 'series'; tmdbId: number }[]): Promise<TitleLookup[]>
+  /** Providers, TMDB + Letterboxd rating of one library title. */
+  titleInfo(kind: 'movie' | 'series', tmdbId: number): Promise<TitleInfo>
 
   /** Admin only. Sync state, counts, unmatched films and the Radarr feed path. */
   letterboxdStatus(): Promise<LetterboxdStatus>
@@ -411,13 +452,26 @@ export function providersFromWire(list: any): WatchProvider[] {
   for (const p of list) {
     if (!p || typeof p.name !== 'string' || !p.name) continue
     const logo = typeof p.logoUrl === 'string' && p.logoUrl.indexOf('https://') === 0 ? p.logoUrl : null
-    out.push({ name: p.name, logoUrl: logo, kind: p.kind === 'free' || p.kind === 'ads' ? p.kind : 'stream' })
+    out.push({ id: typeof p.id === 'number' ? p.id : 0, name: p.name, logoUrl: logo, kind: p.kind === 'free' || p.kind === 'ads' ? p.kind : 'stream' })
   }
   return out
 }
 
-function discoverFromWire(r: any): DiscoverItem {
-  const item = Object.assign({}, r, { anime: !!(r && r.anime), progress: progressFromWire(r && r.progress) }) as DiscoverItem
+/** A Letterboxd average: 0-5, null when absent or 0. */
+export function ratingFromWire(v: any): number | null {
+  const n = numOrNull(v)
+  return n != null && n > 0 ? n : null
+}
+
+export function namesFromWire(v: any): string[] {
+  return Array.isArray(v) ? v.filter((x: any) => typeof x === 'string' && x) : []
+}
+
+export function discoverFromWire(r: any): DiscoverItem {
+  const item = Object.assign({}, r, {
+    anime: !!(r && r.anime), progress: progressFromWire(r && r.progress),
+    streamingOn: namesFromWire(r && r.streamingOn), letterboxdRating: ratingFromWire(r && r.letterboxdRating),
+  }) as DiscoverItem
   const providers = providersFromWire(r && r.providers)
   if (providers.length) item.providers = providers
   else delete item.providers
@@ -428,9 +482,7 @@ export function watchlistFromWire(r: any): WatchlistItem[] {
   const list = r && Array.isArray(r.items) ? r.items : []
   return list.filter((x: any) => x && typeof x.title === 'string').map((x: any) => {
     const base = discoverFromWire(x)
-    const rating = numOrNull(x.letterboxdRating)
     return Object.assign(base, {
-      letterboxdRating: rating != null && rating > 0 ? rating : null,
       addedRank: numOrNull(x.addedRank) || 0,
       onList: !!x.onList,
       letterboxdUri: typeof x.letterboxdUri === 'string' ? x.letterboxdUri : '',
@@ -446,6 +498,7 @@ function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {
     genres: (r && r.genres) || [],
     runtimeMinutes: numOrNull(r && r.runtimeMinutes),
     rating: numOrNull(r && r.rating),
+    tmdbRating: ratingFromWire(r && r.tmdbRating),
     certification: strOrNull(r && r.certification),
     network: strOrNull(r && r.network),
     studio: strOrNull(r && r.studio),
@@ -456,6 +509,37 @@ function detailFromWire(r: any, fallback: DiscoverItem): DiscoverDetail {
     trailers: (r && r.trailers) || [],
     seasons: seasonsFromWire(r && r.seasons),
   })
+}
+
+export function servicesFromWire(v: any): StreamingService[] {
+  if (!Array.isArray(v)) return []
+  const out: StreamingService[] = []
+  for (const s of v) {
+    if (!s || typeof s.id !== 'number' || typeof s.name !== 'string' || !s.name) continue
+    out.push({ id: s.id, name: s.name, logoUrl: typeof s.logoUrl === 'string' && s.logoUrl.indexOf('https://') === 0 ? s.logoUrl : null })
+  }
+  return out
+}
+
+export function lookupFromWire(v: any): TitleLookup[] {
+  if (!Array.isArray(v)) return []
+  const out: TitleLookup[] = []
+  for (const x of v) {
+    if (!x || typeof x.tmdbId !== 'number' || (x.kind !== 'movie' && x.kind !== 'series')) continue
+    out.push({ kind: x.kind, tmdbId: x.tmdbId, letterboxdRating: ratingFromWire(x.letterboxdRating), streamingOn: namesFromWire(x.streamingOn) })
+  }
+  return out
+}
+
+export function titleInfoFromWire(r: any): TitleInfo {
+  return {
+    providers: providersFromWire(r && r.providers),
+    tmdbRating: ratingFromWire(r && r.tmdbRating),
+    letterboxdRating: ratingFromWire(r && r.letterboxdRating),
+    letterboxdUri: strOrNull(r && r.letterboxdUri),
+    streamingOn: namesFromWire(r && r.streamingOn),
+    originalLanguage: strOrNull(r && r.originalLanguage),
+  }
 }
 
 function seasonsFromWire(v: any): SeasonInfo[] {
@@ -635,6 +719,7 @@ export class CompanionExtras implements Extras {
       seriesProfileId: typeof r.seriesProfileId === 'number' ? r.seriesProfileId : null,
       seriesRootFolder: r.seriesRootFolder || null,
       seriesMonitor: r.seriesMonitor === 'first' || r.seriesMonitor === 'latest' ? r.seriesMonitor : 'all',
+      streamingServices: Array.isArray(r.streamingServices) ? r.streamingServices.filter((x: any) => typeof x === 'number') : [],
     }
   }
 
@@ -754,6 +839,19 @@ export class CompanionExtras implements Extras {
     if (item.tvdbId != null) body.tvdbId = item.tvdbId
     const r = await this.call('POST', '/api/request/cancel', body, true)
     return { title: (r && r.title) || item.title, message: (r && r.message) || '' }
+  }
+
+  async streamingServices(): Promise<StreamingService[]> {
+    return servicesFromWire(await this.call('GET', '/api/streaming/services', undefined, true))
+  }
+
+  async titleLookup(items: { kind: 'movie' | 'series'; tmdbId: number }[]): Promise<TitleLookup[]> {
+    if (!items.length) return []
+    return lookupFromWire(await this.call('POST', '/api/titles/lookup', { items: items.slice(0, 200) }))
+  }
+
+  async titleInfo(kind: 'movie' | 'series', tmdbId: number): Promise<TitleInfo> {
+    return titleInfoFromWire(await this.call('GET', '/api/titles/' + kind + '/' + tmdbId))
   }
 
   async letterboxdStatus(): Promise<LetterboxdStatus> {
@@ -977,6 +1075,18 @@ export class LocalExtras implements Extras {
 
   async cancelRequest(): Promise<CancelResult> {
     throw new UnsupportedError('Cancelling downloads')
+  }
+
+  async streamingServices(): Promise<StreamingService[]> {
+    throw new UnsupportedError('Streaming services')
+  }
+
+  async titleLookup(): Promise<TitleLookup[]> {
+    return []
+  }
+
+  async titleInfo(): Promise<TitleInfo> {
+    throw new UnsupportedError('Title details')
   }
 
   async letterboxdStatus(): Promise<LetterboxdStatus> {

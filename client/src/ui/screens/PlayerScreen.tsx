@@ -19,7 +19,8 @@ import { startStyledSubs } from '../../player/styled-subs'
 import type { StyledSubs } from '../../player/styled-subs'
 import { cuesAt, parseAssPlain, parseTrackEvents } from '../../player/subtitles'
 import type { Cue } from '../../player/subtitles'
-import { effectivePrefs, isSignsTrack, languageCode, languageLabel, pickAudio, pickSubtitle } from '../../player/tracks'
+import { effectivePrefs, isSignsTrack, languageCode, languageLabel, pickAudio, pickSubtitle, startAudio } from '../../player/tracks'
+import { tmdbIdOf } from '../../api/letterboxd'
 import type { TrackChoice } from '../../player/tracks'
 import { flushRemoteLog, rlog } from '../transit/src/shell/remote-log'
 import { CODEC_ERROR } from '../../player/types'
@@ -47,6 +48,8 @@ const TOAST_MS = 3000
 const SUBS_SLOW_MS = 1500
 /** Library preferences are nice to have; playback does not wait longer than this for them. */
 const EXTRAS_TIMEOUT_MS = 4000
+/** The original-language lookup must not hold up the start of playback for long. */
+const ORIGINAL_TIMEOUT_MS = 1500
 /** A credits range ending this close to the end of the file leads straight into the next episode. */
 const CREDITS_TO_END_MS = 5000
 
@@ -1000,6 +1003,15 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
           setNext(n)
         }, () => undefined)
       }
+      // The title's original language (TMDB, via the companion): the audio to start with when
+      // the viewer has not picked one for this series. Episodes ask with the series' TMDB id.
+      // Only asked when the file has a choice to make (Unmanic leaves one track once encoded).
+      const originalOf = (): Promise<string | null> => within(
+        (it.kind === 'episode' && it.seriesId ? api.item(it.seriesId) : Promise.resolve(it)).then((t) => {
+          const id = tmdbIdOf(t.providerIds)
+          return id ? extras.titleInfo(it.kind === 'episode' ? 'series' : 'movie', id).then((i) => i.originalLanguage) : null
+        }),
+        ORIGINAL_TIMEOUT_MS, null as string | null)
       const libPrefs = within(
         Promise.all([api.libraryOf(it.id), extras.libraryPrefs()]).then(([lib, all]) => (lib && all[lib]) || null),
         EXTRAS_TIMEOUT_MS, null)
@@ -1012,18 +1024,19 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
         return
       }
       const lib = await libPrefs
+      const saved = loadTrackChoice(m.seriesKey)
+      const orig = base.audio.length > 1 && !(saved && saved.audio) ? await originalOf() : null
       if (m.dead) return
 
-      const saved = loadTrackChoice(m.seriesKey)
       const prefs = effectivePrefs(saved, lib, base.subtitles)
-      const audio = pickAudio(base.audio, prefs.audio || '', base.audioIndex)
+      const audio = pickAudio(base.audio, startAudio(saved, lib, orig), base.audioIndex)
       const at = findAudio(base, audio)
       const sub = pickSubtitle(base.subtitles, prefs.subtitles || '', at ? at.language : '', base.defaultSubtitleIndex,
         prefs.subtitlesFull, prefs.subtitlesHi !== false)
       const st0 = findSub(base, sub)
       rlog('subs', 'start: ' + base.subtitles.length + ' tracks, pref "' + (prefs.subtitles || '') + '"'
         + (prefs.subtitlesFull ? ' full' : '') + ' (' + (saved && saved.subtitles ? 'saved for ' + (m.item && m.item.seriesId ? 'series' : 'item')
-        + (typeof saved.subtitlesFull === 'boolean' ? '' : ', old save') : lib && lib.subtitles ? 'library' : 'default English, CC first') + '), audio ' + (at ? at.language : '?') + ', server default '
+        + (typeof saved.subtitlesFull === 'boolean' ? '' : ', old save') : lib && lib.subtitles ? 'library' : 'default English, CC first') + '), audio ' + (at ? at.language : '?') + ' (original ' + (orig || '?') + ')' + ', server default '
         + base.defaultSubtitleIndex + ' -> ' + (st0 ? subDesc(st0) : 'none'))
       m.basePlan = base
       m.wantAudio = audio

@@ -11,7 +11,8 @@ import { bytesText, discoverKey, etaText, progressMessage } from '../discover-st
 import { useDismissed } from '../dismissed'
 import { ensureFocus } from '../focus'
 import { SeasonSheet } from '../season-picker'
-import { providerLabel } from '../providers'
+import { ratingChips } from '../ratings'
+import { WhereToWatch } from '../where-to-watch'
 import { LetterboxdBlock } from '../letterboxd'
 
 const POLL_MS = 5000
@@ -236,7 +237,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
   if (detail) {
     if (!isSeries && detail.runtimeMinutes) chips.push({ text: runtime(detail.runtimeMinutes * 60000) })
     if (isSeries && detail.seasonCount) chips.push({ text: detail.seasonCount + (detail.seasonCount === 1 ? ' season' : ' seasons') })
-    if (detail.rating) chips.push({ text: '★ ' + detail.rating.toFixed(1), cls: 'chip-accent' })
+    for (const c of ratingChips(detail.tmdbRating != null ? detail.tmdbRating : detail.rating, detail.letterboxdRating)) chips.push(c)
     if (detail.certification) chips.push({ text: detail.certification, cls: 'chip-outline' })
     for (const g of detail.genres.slice(0, 3)) chips.push({ text: g, cls: 'chip-outline' })
     const maker = isSeries ? detail.network : detail.studio
@@ -256,7 +257,6 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
   )
 
   const cast = detail ? detail.cast : []
-  const providers = (detail && detail.providers) || []
   return (
     <ScreenFrame active={props.active} class="ui detail" bleed>
       {picker ? <SeasonSheet item={base} seasons={detail ? detail.seasons : []} initial={monitor} onChoose={addWith} onClose={() => setPicker(false)} /> : null}
@@ -274,20 +274,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
             {statusLine ? <p class="credits-line dl-status">{statusLine}</p> : null}
             {base.overview ? <p class="overview detail-overview">{base.overview}</p> : null}
             {failed && !detail ? <p class="credits-line">{'Details unavailable: ' + failed}</p> : null}
-            {providers.length ? (
-              <div class="where" data-keep="">
-                <div class="where-title">Where to watch in Argentina</div>
-                <div class="where-list">
-                  {providers.map((p) => (
-                    <span key={p.name + p.kind} class="chip chip-outline where-chip">
-                      {p.logoUrl ? <img class="provider-logo" src={p.logoUrl} alt="" /> : null}
-                      {providerLabel(p)}
-                    </span>
-                  ))}
-                </div>
-                <div class="where-credit">Streaming data from JustWatch</div>
-              </div>
-            ) : null}
+            {detail ? <WhereToWatch providers={detail.providers} streamingOn={detail.streamingOn} /> : null}
             {state === 'downloading' && progress ? <ProgressPanel progress={progress} /> : null}
             <div class="actions">{buttons}</div>
             {isSeries ? null : <LetterboxdBlock tmdbId={base.tmdbId} />}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { effectivePrefs, isSignsTrack, languageCode, pickAudio, pickSubtitle } from './tracks'
+import { effectivePrefs, isSignsTrack, languageCode, pickAudio, pickSubtitle, startAudio } from './tracks'
 import type { TrackChoice } from './tracks'
 import type { AudioTrack, SubtitleTrack } from '../api/types'
 
@@ -50,6 +50,33 @@ describe('pickAudio', () => {
 
   it('returns -1 for no tracks', () => {
     expect(pickAudio([], 'jpn', 0)).toBe(-1)
+  })
+})
+
+describe('startAudio (original language first)', () => {
+  it('maps TMDB 639-1 codes onto file tags', () => {
+    expect(languageCode('ko')).toBe('kor')
+    expect(languageCode('ru')).toBe('rus')
+    expect(languageCode('nld')).toBe(languageCode('nl'))
+  })
+
+  it('takes the original language over the library preference and the file default', () => {
+    const tracks = [audio(1, 'spa'), audio(2, 'eng'), audio(3, 'jpn')]
+    const want = startAudio(null, { audio: 'eng', subtitles: '' }, 'ja')
+    expect(want).toBe('jpn')
+    expect(pickAudio(tracks, want, 1)).toBe(3)
+    expect(pickAudio([audio(1, 'spa'), audio(2, 'rus')], startAudio(null, null, 'ru'), 1)).toBe(2)
+  })
+
+  it("keeps the viewer's own pick for the series", () => {
+    expect(startAudio({ audio: 'spa' }, null, 'en')).toBe('spa')
+  })
+
+  it('falls back to the library, then the file default, without an original language', () => {
+    expect(startAudio(null, { audio: 'jpn', subtitles: '' }, null)).toBe('jpn')
+    expect(startAudio(null, null, null)).toBe('')
+    // Original language missing from the file: the file's default track.
+    expect(pickAudio([audio(1, 'spa'), audio(2, 'eng')], startAudio(null, null, 'fr'), 2)).toBe(2)
   })
 })
 

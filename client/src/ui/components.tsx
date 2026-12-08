@@ -5,7 +5,9 @@ import type { ComponentChildren, VNode } from 'preact'
 import type { ImageRef, MediaItem, Page } from '../api/types'
 import { IME_CANCEL, IME_DONE } from '../platform'
 import { useApp } from './app'
+import { CardTags } from './card-tags'
 import { focusEl, focusKey, focused, move } from './focus'
+import { useTitleTags } from './title-lookup'
 import { Icon } from './transit/src/Icon'
 import type { IconName } from './transit/src/Icon'
 
@@ -298,6 +300,8 @@ export function CardContent(props: { item: MediaItem; variant: CardVariant; titl
   const subtitle = props.subtitle != null ? props.subtitle : text[1]
   const unplayed = item.kind === 'series' && !item.played && item.unplayedCount ? item.unplayedCount : 0
   const progress = item.progress && item.progress > 0 && !item.played ? Math.min(100, item.progress * 100) : 0
+  // Posters of movies and shows carry the Letterboxd average and the "on your streaming service" flag.
+  const tags = useTitleTags(item, variant === 'poster')
 
   return (
     <div class="card-inner">
@@ -308,6 +312,7 @@ export function CardContent(props: { item: MediaItem; variant: CardVariant; titl
         {variant === 'thumb' && progress ? <div class="card-shade" /> : null}
         {unplayed ? <div class="card-badge badge badge-secondary">{unplayed > 99 ? '99+' : unplayed}</div> : null}
         {item.played && !unplayed ? <div class="card-badge card-tick badge badge-scrim"><Icon name="check" /></div> : null}
+        {tags ? <CardTags rating={tags.rating} streamingOn={tags.streamingOn} /> : null}
         {progress ? <div class="card-progress progress"><div class="progress-fill" style={{ width: progress + '%' }} /></div> : null}
       </div>
       <div class="card-meta">

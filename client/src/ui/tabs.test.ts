@@ -13,6 +13,7 @@ describe('tabOf', () => {
     expect(tabOf({ name: 'search' })).toBe('search')
     expect(tabOf({ name: 'settings' })).toBe('settings')
     expect(tabOf({ name: 'watchlist' })).toBe('watchlist')
+    expect(tabOf({ name: 'queue' })).toBe('queue')
     expect(tabOf({ name: 'library', id: 's', title: 'Shows' })).toBe('lib:s')
   })
 
@@ -42,8 +43,8 @@ describe('navItems', () => {
 })
 
 describe('watchlist tab', () => {
-  it('comes right after Home and only when asked for', () => {
-    expect(navItems(LIBS, true).items.map((i) => i.id)).toEqual(['search', 'home', 'watchlist', 'lib:m', 'lib:s'])
+  it('comes after the libraries and only when asked for', () => {
+    expect(navItems(LIBS, true).items.map((i) => i.id)).toEqual(['search', 'home', 'lib:m', 'lib:s', 'watchlist'])
     expect(navItems(LIBS).items.some((i) => i.id === 'watchlist')).toBe(false)
     expect(routeOfTab('watchlist', LIBS)).toEqual({ name: 'watchlist' })
   })
@@ -51,7 +52,22 @@ describe('watchlist tab', () => {
   it('takes a phone-bar slot from the libraries', () => {
     const libs: Library[] = LIBS.concat([{ id: 'a', title: 'Anime', kind: 'series' }])
     expect(navItems(libs, true).items.filter((i) => i.only === 'rail').map((i) => i.id)).toEqual(['lib:a'])
-    expect(barOrder(navItems(libs, true))).toEqual(['home', 'watchlist', 'lib:m', 'search', 'lib:s', 'settings'])
+    expect(barOrder(navItems(libs, true))).toEqual(['home', 'lib:m', 'lib:s', 'search', 'watchlist', 'settings'])
+  })
+})
+
+describe('queue tab', () => {
+  it('comes last before Settings, after the watchlist, and only when asked for', () => {
+    expect(navItems(LIBS, true, true).items.map((i) => i.id)).toEqual(['search', 'home', 'lib:m', 'lib:s', 'watchlist', 'queue'])
+    expect(navItems(LIBS, false, true).items.map((i) => i.id)).toEqual(['search', 'home', 'lib:m', 'lib:s', 'queue'])
+    expect(navItems(LIBS).items.some((i) => i.id === 'queue')).toBe(false)
+    expect(navItems(LIBS, false, true).items.slice(-1)[0].icon).toBe('download')
+    expect(routeOfTab('queue', LIBS)).toEqual({ name: 'queue' })
+  })
+
+  it('takes a phone-bar slot from the libraries', () => {
+    const libs: Library[] = LIBS.concat([{ id: 'a', title: 'Anime', kind: 'series' }])
+    expect(navItems(libs, true, true).items.filter((i) => i.only === 'rail').map((i) => i.id)).toEqual(['lib:s', 'lib:a'])
   })
 })
 

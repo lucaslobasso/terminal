@@ -52,6 +52,21 @@ export function etaText(seconds: number | null | undefined): string {
   return h + ' h' + (m ? ' ' + m + ' min' : '') + ' left'
 }
 
+/** The status line under a Queue card: "42% · 12 min left", or what the download is waiting for. */
+export function queueLine(p: Progress | null | undefined): string {
+  if (!p) return 'Downloading'
+  if (p.status !== 'downloading') return progressMessage(p)
+  const bits: string[] = []
+  if (p.percent != null) bits.push(Math.round(p.percent) + '%')
+  const eta = etaText(p.etaSeconds)
+  if (eta) bits.push(eta)
+  else {
+    const left = bytesText(p.leftBytes)
+    if (left) bits.push(left + ' left')
+  }
+  return bits.length ? bits.join(' · ') : 'Downloading'
+}
+
 /** "850 MB", "1.4 GB"; '' when unknown. */
 export function bytesText(n: number | null | undefined): string {
   if (n == null || !isFinite(n) || n < 0) return ''

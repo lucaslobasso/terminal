@@ -1,11 +1,11 @@
 // Settings: the profile (who is signed in, switch user / sign out; it left the nav), playback
 // defaults (per-library languages, trailer quality), library cleanup (auto-remove of watched
-// media, done by the Terminal server), adding, and the TV / Windows app panels.
+// media, done by the Terminal server), adding, streaming services, and the TV / Windows app panels.
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { DEFAULT_SETTINGS } from '../../api/companion'
-import type { ArrOptionSet, ExtrasSettings, PendingRemoval, RemovalLogEntry, RequestOptions, SeriesMonitor } from '../../api/companion'
+import type { ArrOptionSet, ExtrasSettings, PendingRemoval, RemovalLogEntry, RequestOptions, SeriesMonitor, StreamingService } from '../../api/companion'
 import type { UserSummary } from '../../api/types'
 import { LANGUAGES, NO_PREFS, languageLabel } from '../../player/tracks'
 import type { TrackPrefs } from '../../player/tracks'
@@ -108,6 +108,10 @@ export function SettingsScreen(props: { active: boolean }) {
   const [options, setOptions] = useState<RequestOptions | null>(null)
   const [optionsError, setOptionsError] = useState('')
   const cleanup = extras.shared && features.autoRemove && admin
+  // Which Argentina streaming services the admin has: titles on them are flagged on cards.
+  const streaming = extras.shared && admin && (features.request || features.trending)
+  const [services, setServices] = useState<StreamingService[] | null>(null)
+  const [servicesError, setServicesError] = useState('')
 
   const load = () => {
     setStatus('loading')
@@ -138,8 +142,13 @@ export function SettingsScreen(props: { active: boolean }) {
   }, [adding])
 
   useEffect(() => {
+    if (!streaming) return
+    extras.streamingServices().then(setServices, (e) => setServicesError(errorText(e)))
+  }, [streaming])
+
+  useEffect(() => {
     if (props.active) ensureFocus()
-  }, [props.active, loaded])
+  }, [props.active, loaded, services])
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), [])
 
@@ -349,6 +358,33 @@ export function SettingsScreen(props: { active: boolean }) {
                   </Setting>
                 ) : null}
                 {!options.movie && !options.series ? <div class="list-empty">Neither Radarr nor Sonarr is set up.</div> : null}
+              </div>
+            ) : null}
+          </section> : null}
+
+          {status === 'ok' && streaming ? <section class="panel">
+            <h2 class="panel-title">Streaming services</h2>
+            <p class="panel-text">Titles on these are flagged and left out of the Letterboxd auto-download list.</p>
+            {!services && !servicesError ? <Spinner /> : null}
+            {servicesError ? <div class="list-empty">Can't load the services: {servicesError}</div> : null}
+            {services ? (
+              <div class="svc-list">
+                {services.map((s) => {
+                  const on = settings.streamingServices.indexOf(s.id) >= 0
+                  return (
+                    <Button
+                      key={s.id}
+                      class={'btn-sm btn-chip svc-chip' + (on ? ' is-current' : '')}
+                      onClick={() => change({
+                        streamingServices: on ? settings.streamingServices.filter((x) => x !== s.id) : settings.streamingServices.concat([s.id]),
+                      }, 400)}
+                    >
+                      {s.logoUrl ? <img class="provider-logo" src={s.logoUrl} alt="" /> : null}
+                      {s.name}
+                    </Button>
+                  )
+                })}
+                {!services.length ? <div class="list-empty">No services came back from TMDB.</div> : null}
               </div>
             ) : null}
           </section> : null}

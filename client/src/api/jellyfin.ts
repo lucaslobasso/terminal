@@ -143,9 +143,9 @@ export async function quickConnectPoll(base: string, client: ClientInfo, qc: Qui
 
 // ---- the adapter -------------------------------------------------------------------
 
-const LIST_FIELDS = 'PrimaryImageAspectRatio'
+const LIST_FIELDS = 'PrimaryImageAspectRatio,ProviderIds'
 /** What Search needs on top: ids to match against requests, and what tells anime. */
-const SEARCH_FIELDS = ',ProviderIds,Genres,ProductionLocations'
+const SEARCH_FIELDS = ',Genres,ProductionLocations'
 /** Extra data only the detail screen needs. */
 const DETAIL_FIELDS = 'People,ProviderIds,RemoteTrailers,LocalTrailerCount,CanDelete,Studios,Taglines'
 const IMAGES = 'enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1'

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DiscoverItem } from './companion'
-import { CompanionError, CompanionExtras, LocalExtras, failureText, probeCompanion, requestBody, resolveJellyfinUrl } from './companion'
+import {
+  CompanionError, CompanionExtras, LocalExtras, discoverFromWire, failureText, lookupFromWire, probeCompanion, requestBody, resolveJellyfinUrl,
+  servicesFromWire, titleInfoFromWire, watchlistFromWire,
+} from './companion'
 
 describe('resolveJellyfinUrl', () => {
   it('keeps a full address as it is, minus trailing slashes', () => {
@@ -111,7 +114,7 @@ describe('CompanionExtras', () => {
 
   it('shows the server message on a 409', async () => {
     reply(409, { error: 'Already in Radarr' })
-    const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null }
+    const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null }
     const err = await new CompanionExtras('http://x', 't').request(item).catch((e) => e)
     expect(err).toBeInstanceOf(CompanionError)
     expect(err.message).toBe('Already in Radarr')
@@ -122,7 +125,7 @@ describe('CompanionExtras', () => {
     const err = await new CompanionExtras('http://x', 't').requestOptions().catch((e) => e)
     expect(err.message).toBe('Only an administrator can do that')
   })
-  const movie = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 7, tvdbId: null, state: 'none' as const, anime: false, progress: null }
+  const movie = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 7, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null }
   const show = Object.assign({}, movie, { kind: 'series' as const, tmdbId: 8, tvdbId: 9 })
   const spy = (status: number, body: unknown) => {
     const calls: { url: string; method?: string; body?: string }[] = []
@@ -198,6 +201,102 @@ describe('CompanionExtras', () => {
     await expect(l.discoverDetail()).rejects.toThrow(/Terminal server/)
     await expect(l.discoverRecaps()).rejects.toThrow(/Terminal server/)
     await expect(l.cancelRequest()).rejects.toThrow(/Terminal server/)
+  })
+})
+
+describe('streaming and rating fields', () => {
+  it('defaults them when an older server does not send them', () => {
+    const d = discoverFromWire({ kind: 'movie', title: 'A', state: 'none' })
+    expect(d.streamingOn).toEqual([])
+    expect(d.letterboxdRating).toBeNull()
+    const w = watchlistFromWire({ items: [{ kind: 'movie', title: 'A', state: 'none' }] })[0]
+    expect(w.streamingOn).toEqual([])
+    expect(w.letterboxdRating).toBeNull()
+  })
+
+  it('reads streamingOn and the Letterboxd rating, dropping junk', () => {
+    const d = discoverFromWire({ kind: 'movie', title: 'A', streamingOn: ['Netflix', '', 3, 'Max'], letterboxdRating: 3.84 })
+    expect(d.streamingOn).toEqual(['Netflix', 'Max'])
+    expect(d.letterboxdRating).toBe(3.84)
+    expect(discoverFromWire({ title: 'B', letterboxdRating: 0 }).letterboxdRating).toBeNull()
+    expect(discoverFromWire({ title: 'B', streamingOn: 'Netflix' }).streamingOn).toEqual([])
+    const w = watchlistFromWire({ items: [{ title: 'W', letterboxdRating: 4.1, streamingOn: ['Netflix'] }] })[0]
+    expect(w.letterboxdRating).toBe(4.1)
+    expect(w.streamingOn).toEqual(['Netflix'])
+  })
+
+  it('reads the TMDB rating of a detail and tolerates its absence', async () => {
+    const g = globalThis as unknown as { fetch?: unknown }
+    const real = g.fetch
+    try {
+      g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ title: 'A', rating: 6, tmdbRating: 7.4, streamingOn: ['Netflix'], letterboxdRating: 3.5 }) })
+      const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null }
+      const d = await new CompanionExtras('http://x', 't').discoverDetail(item)
+      expect(d.tmdbRating).toBe(7.4)
+      expect(d.streamingOn).toEqual(['Netflix'])
+      expect(d.letterboxdRating).toBe(3.5)
+      g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ title: 'A', rating: 6 }) })
+      const old = await new CompanionExtras('http://x', 't').discoverDetail(item)
+      expect(old.tmdbRating).toBeNull()
+      expect(old.streamingOn).toEqual([])
+    } finally {
+      g.fetch = real
+    }
+  })
+
+  it('parses the service catalogue, lookup answers and title info', () => {
+    expect(servicesFromWire([{ id: 8, name: 'Netflix', logoUrl: 'https://l/n.png' }, { id: 'x', name: 'Bad' }, { id: 9, name: 'NoLogo', logoUrl: 'http://x' }, null]))
+      .toEqual([{ id: 8, name: 'Netflix', logoUrl: 'https://l/n.png' }, { id: 9, name: 'NoLogo', logoUrl: null }])
+    expect(servicesFromWire({})).toEqual([])
+    expect(lookupFromWire([{ kind: 'movie', tmdbId: 5, letterboxdRating: 3.2, streamingOn: ['Netflix'] }, { kind: 'show', tmdbId: 6 }, { kind: 'series', tmdbId: 7 }]))
+      .toEqual([{ kind: 'movie', tmdbId: 5, letterboxdRating: 3.2, streamingOn: ['Netflix'] }, { kind: 'series', tmdbId: 7, letterboxdRating: null, streamingOn: [] }])
+    expect(titleInfoFromWire(null)).toEqual({ providers: [], tmdbRating: null, letterboxdRating: null, letterboxdUri: null, streamingOn: [], originalLanguage: null })
+    expect(titleInfoFromWire({ providers: [{ id: 8, name: 'Netflix', kind: 'stream' }], tmdbRating: 7.4, letterboxdRating: 3.8, letterboxdUri: 'https://boxd.it/x', streamingOn: ['Netflix'], originalLanguage: 'ja' }))
+      .toEqual({ providers: [{ id: 8, name: 'Netflix', logoUrl: null, kind: 'stream' }], tmdbRating: 7.4, letterboxdRating: 3.8, letterboxdUri: 'https://boxd.it/x', streamingOn: ['Netflix'], originalLanguage: 'ja' })
+  })
+
+  it('posts the lookup and reads the title info over the wire', async () => {
+    const g = globalThis as unknown as { fetch?: unknown }
+    const real = g.fetch
+    const calls: { url: string; method?: string; body?: string }[] = []
+    try {
+      g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+        calls.push({ url, method: init && init.method, body: init && init.body })
+        return { ok: true, status: 200, json: async () => (url.indexOf('/api/titles/lookup') > 0 ? [{ kind: 'movie', tmdbId: 5, letterboxdRating: 3.2, streamingOn: [] }] : { tmdbRating: 7 }) }
+      }
+      const c = new CompanionExtras('http://x', 't')
+      expect(await c.titleLookup([])).toEqual([])
+      expect(calls).toHaveLength(0)
+      const r = await c.titleLookup([{ kind: 'movie', tmdbId: 5 }])
+      expect(r[0].letterboxdRating).toBe(3.2)
+      expect(calls[0].url).toBe('http://x/api/titles/lookup')
+      expect(calls[0].method).toBe('POST')
+      expect(JSON.parse(calls[0].body as string)).toEqual({ items: [{ kind: 'movie', tmdbId: 5 }] })
+      expect((await c.titleInfo('series', 9)).tmdbRating).toBe(7)
+      expect(calls[1].url).toBe('http://x/api/titles/series/9')
+    } finally {
+      g.fetch = real
+    }
+  })
+
+  it('reads and saves the streamingServices setting', async () => {
+    const g = globalThis as unknown as { fetch?: unknown }
+    const real = g.fetch
+    try {
+      g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ autoRemoveDays: 7, streamingServices: [8, 'x', 337] }) })
+      expect((await new CompanionExtras('http://x', 't').settings()).streamingServices).toEqual([8, 337])
+      g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ autoRemoveDays: 7 }) })
+      expect((await new CompanionExtras('http://x', 't').settings()).streamingServices).toEqual([])
+    } finally {
+      g.fetch = real
+    }
+  })
+
+  it('has no lookup without a companion', async () => {
+    const l = new LocalExtras()
+    expect(await l.titleLookup()).toEqual([])
+    await expect(l.titleInfo()).rejects.toThrow(/Terminal server/)
+    await expect(l.streamingServices()).rejects.toThrow(/Terminal server/)
   })
 })
 
