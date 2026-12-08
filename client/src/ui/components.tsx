@@ -312,7 +312,7 @@ export function CardContent(props: { item: MediaItem; variant: CardVariant; titl
         {variant === 'thumb' && progress ? <div class="card-shade" /> : null}
         {unplayed ? <div class="card-badge badge badge-secondary">{unplayed > 99 ? '99+' : unplayed}</div> : null}
         {item.played && !unplayed ? <div class="card-badge card-tick badge badge-scrim"><Icon name="check" /></div> : null}
-        {tags ? <CardTags rating={tags.rating} tmdbRating={tags.tmdbRating} /> : null}
+        {tags ? <CardTags rating={tags.rating} tmdbRating={tags.tmdbRating} raised={!!progress} /> : null}
         {progress ? <div class="card-progress progress"><div class="progress-fill" style={{ width: progress + '%' }} /></div> : null}
       </div>
       <div class="card-meta">

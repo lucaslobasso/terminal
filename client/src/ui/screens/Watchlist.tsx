@@ -107,9 +107,13 @@ export function Watchlist(props: { active: boolean }) {
     }
   }, [props.active, downloading, sort, reload])
 
+  // "Hide in library" toggle, on by default: the watchlist is mostly about what is still missing.
+  const [hideOwned, setHideOwnedState] = useState<boolean>(() => loadJson<boolean>('watchlistHideLibrary') !== false)
+  const setHideOwned = (v: boolean) => { setHideOwnedState(v); saveJson('watchlistHideLibrary', v) }
+
   const fetchPage = (start: number, limit: number): Promise<Page<WatchlistItem>> =>
     allItems().then((all) => {
-      const list = all.filter((it) => !dismissed.hidden(it))
+      const list = all.filter((it) => !dismissed.hidden(it) && !(hideOwned && it.jellyfinId))
       return { items: list.slice(start, start + limit), total: list.length }
     })
 
@@ -126,12 +130,15 @@ export function Watchlist(props: { active: boolean }) {
   const header = (
     <div class="grid-header">
       <h1 class="page-title">Watchlist</h1>
-      <div class="filters" data-hscroll="">
+      <div class="filters filters-wide" data-hscroll="">
         {SORTS.map((f, i) => (
           <Button key={f.id} first={i === 0} class={'btn-sm btn-chip' + (f.id === sort ? ' is-current' : '')} onClick={() => setSort(f.id)}>
             {f.label}
           </Button>
         ))}
+        <Button class={'btn-sm btn-chip toolbar-end' + (hideOwned ? ' is-on' : '')} onClick={() => setHideOwned(!hideOwned)}>
+          <span class={'toggle' + (hideOwned ? ' is-on' : '')}><span /></span>Hide in library
+        </Button>
       </div>
     </div>
   )
@@ -151,7 +158,7 @@ export function Watchlist(props: { active: boolean }) {
         )}
         onSelect={select}
         onMenu={menu}
-        resetKey={sort + '|' + reload}
+        resetKey={sort + '|' + reload + '|' + hideOwned}
         refresh={tick * 100000 + dismissed.list.length}
         active={props.active}
         header={header}
