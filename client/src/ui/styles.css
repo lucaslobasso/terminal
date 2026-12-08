@@ -300,11 +300,11 @@ html:not(.tv) .hero.is-clickable { cursor: pointer; }
 .dl-sub { margin-top: var(--s2); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .dl-status { margin-top: 0; }
 
-/* Streaming services in Argentina: logos on a poster's top-left corner, a chip list on the detail page. */
-.card-providers { position: absolute; top: 0.6rem; left: 0.6rem; z-index: 2; display: flex; align-items: center; }
+/* Streaming services in Argentina: a chip list on the detail pages, chips with logos in Settings. */
 .provider-logo { width: 1.9rem; height: 1.9rem; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); object-fit: cover; flex: none; }
-.card-providers .provider-logo { margin-right: 0.3rem; }
-.provider-more { font-size: var(--fs-xs); font-weight: 600; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0.1rem 0.4rem; }
+.svc-list { display: flex; flex-wrap: wrap; padding: 0.4rem 0.4rem 0; margin: 0 -0.4rem; }
+.svc-list .btn { margin: 0 var(--s2) var(--s2) 0; }
+.svc-chip .provider-logo { width: 1.4rem; height: 1.4rem; margin-right: 0.5rem; margin-left: -0.3rem; }
 .where { margin: 0 0 var(--s4); }
 .where-title { color: var(--muted); font-size: var(--fs-sm); margin-bottom: var(--s2); }
 .where-list { display: flex; flex-wrap: wrap; }
@@ -474,9 +474,9 @@ html.tv .detail-back { display: none; }
   .panel { padding: var(--s4) var(--s4) var(--s3); }
 }
 
-/* Letterboxd: rating and Auto tags on a watchlist poster (bottom left, above the download bar). */
-.card-tags { position: absolute; left: 0.6rem; bottom: 1.2rem; z-index: 2; display: flex; align-items: center; }
-.card-tags .badge { margin-right: 0.3rem; }
+/* Rating, streaming-service and Auto tags on a poster (bottom left, above the download bar). */
+.card-tags { position: absolute; left: 0.6rem; right: 3.2rem; top: 0.6rem; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; }
+.card-tags .badge { margin: 0 0.3rem 0.2rem 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Your Letterboxd on a movie page. */
 .lb { max-width: 62rem; margin: 0 0 var(--s4); }

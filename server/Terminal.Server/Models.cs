@@ -28,6 +28,15 @@ public sealed record TerminalSettings(bool AutoRemoveEnabled, int AutoRemoveDays
     string SeriesMonitor = "all")
 {
     public static readonly TerminalSettings Default = new(false, 7, null, "1080");
+
+    public const int MaxStreamingServices = 50;
+
+    /// <summary>
+    /// TMDB provider ids of the household's streaming services (Settings, admin). Titles on one of them are flagged
+    /// (streamingOn) and left out of the Letterboxd auto-download feed. Empty by default: `[]` is the shared empty array,
+    /// so default settings stay equal as records.
+    /// </summary>
+    public IReadOnlyList<int> StreamingServices { get; init; } = [];
 }
 
 public sealed record HiddenEntry(string ItemId, string HiddenAt);
@@ -46,10 +55,34 @@ public sealed record RecapVideo(string YoutubeId, string Title, string Channel, 
 /// Radarr/Sonarr is working on it (null for none/available, except on the downloads list, see <see cref="ProgressMap.Downloads"/>).
 /// </summary>
 public sealed record DiscoverItem(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
-    DownloadProgress? Progress = null, bool Anime = false, List<WatchProvider>? Providers = null);
+    DownloadProgress? Progress = null, bool Anime = false, List<WatchProvider>? Providers = null)
+{
+    /// <summary>Names of the household's streaming services (setting streamingServices) that carry the title; empty when none or unknown.</summary>
+    public IReadOnlyList<string> StreamingOn { get; init; } = [];
+    /// <summary>Letterboxd average (0-5) from the rating cache; null when unknown or not resolved yet.</summary>
+    public double? LetterboxdRating { get; init; }
+}
 
-/// <summary>A streaming service a title is on in Argentina. Kind stream (subscription) | free | ads; LogoUrl is a TMDB image or null.</summary>
-public sealed record WatchProvider(string Name, string? LogoUrl, string Kind);
+/// <summary>
+/// A streaming service a title is on in Argentina. Id is TMDB's provider_id; Kind stream (subscription) | free | ads;
+/// LogoUrl is a TMDB image or null.
+/// </summary>
+public sealed record WatchProvider(int Id, string Name, string? LogoUrl, string Kind);
+
+/// <summary>A service of TMDB's Argentine provider catalogue (GET /api/streaming/services).</summary>
+public sealed record StreamingService(int Id, string Name, string? LogoUrl);
+
+/// <summary>POST /api/titles/lookup item: kind movie|series and the TMDB id.</summary>
+public sealed record TitleKey(string? Kind, int? TmdbId);
+public sealed record TitleLookupBody(List<TitleKey>? Items);
+/// <summary>Cache-first answer for one title: a null rating or an empty streamingOn may fill in on a later call.</summary>
+public sealed record TitleLookupItem(string Kind, int TmdbId, double? LetterboxdRating, IReadOnlyList<string> StreamingOn);
+/// <summary>
+/// GET /api/titles/{kind}/{tmdbId}: the library detail page's extras (also read by the player at start). TmdbRating 0-10,
+/// LetterboxdRating 0-5, OriginalLanguage TMDB's original_language (ISO 639-1, e.g. "ja"), null when unknown.
+/// </summary>
+public sealed record TitleInfo(List<WatchProvider>? Providers, double? TmdbRating, double? LetterboxdRating, string? LetterboxdUri,
+    IReadOnlyList<string> StreamingOn, string? OriginalLanguage);
 
 /// <summary>
 /// Where Radarr/Sonarr is with a title. Status searching|waiting|queued|downloading|importing|stalled|failed;
@@ -63,7 +96,15 @@ public sealed record CastMember(string Name, string? Character, string? PhotoUrl
 public sealed record DiscoverDetail(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId, string State,
     DownloadProgress? Progress, bool Anime, string? BackdropUrl, List<string> Genres, int? RuntimeMinutes, double? Rating, string? Certification,
     string? Network, string? Studio, int? SeasonCount, string? Status, string? ReleaseDate, List<CastMember> Cast, List<TrailerRef> Trailers,
-    List<SeasonInfo>? Seasons = null, List<WatchProvider>? Providers = null);
+    List<SeasonInfo>? Seasons = null, List<WatchProvider>? Providers = null)
+{
+    /// <summary>See <see cref="DiscoverItem.StreamingOn"/>.</summary>
+    public IReadOnlyList<string> StreamingOn { get; init; } = [];
+    /// <summary>Letterboxd average 0-5, null when unknown.</summary>
+    public double? LetterboxdRating { get; init; }
+    /// <summary>TMDB's own vote_average (0-10, one decimal); Rating prefers the Arr app's.</summary>
+    public double? TmdbRating { get; init; }
+}
 
 /// <summary>A regular season (never 0, specials) a series add can monitor. Episodes and Name come from TMDB when known.</summary>
 public sealed record SeasonInfo(int Number, int? Episodes, string? Name);
@@ -121,6 +162,10 @@ public sealed record RequestOptionsResponse(ArrOptions? Movie, ArrOptions? Serie
 [JsonSerializable(typeof(List<SeasonInfo>))]
 [JsonSerializable(typeof(DismissBody))]
 [JsonSerializable(typeof(List<DismissedEntry>))]
+[JsonSerializable(typeof(List<StreamingService>))]
+[JsonSerializable(typeof(TitleLookupBody))]
+[JsonSerializable(typeof(List<TitleLookupItem>))]
+[JsonSerializable(typeof(TitleInfo))]
 internal sealed partial class TerminalJson : JsonSerializerContext;
 
 public static class Iso

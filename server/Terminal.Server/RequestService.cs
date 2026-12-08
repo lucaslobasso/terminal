@@ -28,10 +28,14 @@ public sealed partial class RequestService
     private readonly Dictionary<string, (DateTimeOffset At, List<TmdbItem> Items)> _trending = [];
     private readonly Dictionary<string, (DateTimeOffset At, List<ArrMedia> Items)> _library = [];
     private readonly YtResolver? _yt;
+    private readonly Store _store;
+    private readonly LetterboxdRatings _ratings;
 
-    public RequestService(UpstreamHttp http, TerminalOptions opts, YtResolver yt)
+    public RequestService(UpstreamHttp http, TerminalOptions opts, YtResolver yt, Store store, LetterboxdRatings ratings)
     {
         _http = http;
+        _store = store;
+        _ratings = ratings;
         _tmdbKey = opts.TmdbApiKey;
         if (opts.CanYouTube) _yt = yt;
         if (opts.Radarr is { } r) _radarr = new ArrApi(http.Api, r, "Radarr");
@@ -70,7 +74,7 @@ public sealed partial class RequestService
             }
         }
         if (ok == 0 && failure is not null) throw failure;
-        return await WithProgressAsync(found, ct);
+        return await EnrichAsync(await WithProgressAsync(found, ct), fetchProviders: true, ct);
     }
 
     // ---- Trending (TMDB) ----
@@ -90,7 +94,7 @@ public sealed partial class RequestService
             found.Add((arrKind, match ?? new ArrMedia(), item));
         }
         var withProgress = await WithProgressAsync(found, ct);
-        return await WithProvidersAsync(withProgress, ct);
+        return await EnrichAsync(await WithProvidersAsync(withProgress, ct), fetchProviders: false, ct);
     }
 
     private async Task<List<TmdbItem>> TmdbTrendingAsync(string kind, CancellationToken ct)

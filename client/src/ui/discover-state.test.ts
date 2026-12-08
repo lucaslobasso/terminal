@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  badgeLabel, bytesText, choiceLabel, defaultChoice, togglePicked, discoverKey, etaText, matchesDiscover, openTarget, pickByIds, progressMessage, progressShort, shownState,
+  badgeLabel, bytesText, choiceLabel, defaultChoice, togglePicked, discoverKey, etaText, matchesDiscover, openTarget, pickByIds, progressMessage, queueLine, progressShort, shownState,
 } from './discover-state'
 import type { DiscoverItem, Progress } from '../api/companion'
 import type { MediaItem } from '../api/types'
@@ -97,5 +97,18 @@ describe('season choice helpers', () => {
     expect(togglePicked([3, 1], 2)).toEqual([1, 2, 3])
     expect(togglePicked([1, 2, 3], 2)).toEqual([1, 3])
     expect(togglePicked([1, 1, 2], 3)).toEqual([1, 2, 3])
+  })
+})
+
+describe('queueLine', () => {
+  it('shows percent and what is left for a running download', () => {
+    expect(queueLine(prog({ percent: 42, etaSeconds: 720 }))).toBe('42% \u00b7 12 min left')
+    expect(queueLine(prog({ percent: 42, leftBytes: 2.4e9 }))).toBe('42% \u00b7 2.4 GB left')
+    expect(queueLine(prog({}))).toBe('Downloading')
+    expect(queueLine(null)).toBe('Downloading')
+  })
+  it('says what a download that is not running is waiting for', () => {
+    expect(queueLine(prog({ status: 'queued' }))).toBe('In the download queue')
+    expect(queueLine(prog({ status: 'stalled', message: 'No seeders, waiting' }))).toBe('No seeders, waiting')
   })
 })

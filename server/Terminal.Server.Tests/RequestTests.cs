@@ -433,6 +433,30 @@ public class RequestApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Trending_and_search_items_carry_streamingOn_and_letterboxd_rating()
+    {
+        var put = await Admin.PutAsync("/api/settings", new StringContent("""{"streamingServices":[8]}""", System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Store>(_app.Services).SetLetterboxdRating("movie", 1, new LetterboxdRatingRow("a", 3.9, false, DateTimeOffset.UtcNow));
+        Up.Get(Tmdb + "/trending/movie/week?page=1&api_key=" + V3Key, """{"results":[{"id":1,"title":"On Netflix"},{"id":2,"title":"Not"}]}""");
+        Up.Get(Radarr + "/api/v3/movie", "[]");
+        Up.Get(Tmdb + "/movie/1/watch/providers?api_key=" + V3Key, """{"results":{"AR":{"flatrate":[{"provider_id":8,"provider_name":"Netflix","display_priority":1}]}}}""");
+        Up.Get(Tmdb + "/movie/2/watch/providers?api_key=" + V3Key, """{"results":{}}""");
+        var items = (await Body(await Admin.GetAsync("/api/discover/trending?kind=movie"))).GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(["Netflix"], items[0].GetProperty("streamingOn").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(3.9, items[0].GetProperty("letterboxdRating").GetDouble());
+        Assert.Equal(0, items[1].GetProperty("streamingOn").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("letterboxdRating").ValueKind);
+
+        // Search never sent providers and still doesn't, but its items are flagged too (providers fetched for it).
+        Up.Get(Radarr + "/api/v3/movie/lookup?term=net", """[{"title":"On Netflix","year":2020,"tmdbId":1}]""");
+        var found = (await Body(await Admin.GetAsync("/api/discover/search?q=net"))).GetProperty("items")[0];
+        Assert.Equal(["Netflix"], found.GetProperty("streamingOn").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(JsonValueKind.Null, found.GetProperty("providers").ValueKind);
+        Assert.Equal(3.9, found.GetProperty("letterboxdRating").GetDouble());
+    }
+
+    [Fact]
     public async Task Trending_series_use_the_tv_providers_endpoint()
     {
         Up.Get(Tmdb + "/trending/tv/week?page=1&api_key=" + V3Key, """{"results":[{"id":209867,"name":"Frieren"}]}""");

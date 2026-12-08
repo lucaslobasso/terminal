@@ -7,7 +7,7 @@ import type { ComponentChildren } from 'preact'
 import type { DiscoverItem, DiscoverState, DismissReason, Progress, SeasonChoice } from '../api/companion'
 import { useApp, useKeys } from './app'
 import { Button, Row, errorText, useMenuEvent } from './components'
-import { cardProviders } from './providers'
+import { CardTags, streamingConfirmText } from './card-tags'
 import { badgeLabel, discoverKey, openTarget, shownState } from './discover-state'
 import { neighborOf, useDismissed } from './dismissed'
 import { focusEl, focusFirst, popScope, pushScope } from './focus'
@@ -22,18 +22,21 @@ function stateIcon(state: DiscoverState): IconName | null {
   return state === 'available' ? 'check' : state === 'none' ? 'plus' : null
 }
 
-/** The inside of an Add to library card (poster, badge, progress, title), without focus handling. `extra` goes on the poster. */
+/**
+ * The inside of an Add to library card (poster, badge, tags, progress, title), without focus handling.
+ * `tags` go after the rating and streaming tags (e.g. Auto); `sub` replaces the "Movie · 2026" line.
+ */
 export function DiscoverCardContent(props: {
   item: DiscoverItem
   state: DiscoverState
   progress: Progress | null
-  extra?: ComponentChildren
+  tags?: ComponentChildren
+  sub?: string
 }) {
   const { item, state, progress } = props
   const [bad, setBad] = useState(false)
   const src = item.posterUrl && !bad ? item.posterUrl : ''
   const icon = stateIcon(state)
-  const prov = cardProviders(item.providers)
   const percent = state === 'downloading' && progress && progress.percent != null ? Math.max(0, Math.min(100, progress.percent)) : null
   return (
     <div class="card-inner">
@@ -42,22 +45,16 @@ export function DiscoverCardContent(props: {
           ? <img class="card-img" src={src} alt="" onError={() => setBad(true)} />
           : <div class="card-fallback">{item.title}</div>}
         {percent != null ? <div class="card-shade" /> : null}
-        {prov.logos.length ? (
-          <div class="card-providers">
-            {prov.logos.map((p) => <img key={p.name} class="provider-logo" src={p.logoUrl!} alt="" title={p.name} />)}
-            {prov.more ? <span class="provider-more">{'+' + prov.more}</span> : null}
-          </div>
-        ) : null}
         <div class={'card-badge badge ' + stateClass(state)}>
           {icon ? <Icon name={icon} /> : null}
           {badgeLabel(state, progress)}
         </div>
-        {props.extra}
+        <CardTags rating={item.letterboxdRating} streamingOn={item.streamingOn}>{props.tags}</CardTags>
         {percent != null ? <div class="card-progress progress"><div class="progress-fill" style={{ width: percent + '%' }} /></div> : null}
       </div>
       <div class="card-meta">
         <div class="card-title">{item.title}</div>
-        <div class="card-sub">{(item.kind === 'series' ? (item.anime ? 'Anime' : 'Show') : 'Movie') + (item.year ? ' · ' + item.year : '')}</div>
+        <div class="card-sub">{props.sub != null ? props.sub : (item.kind === 'series' ? (item.anime ? 'Anime' : 'Show') : 'Movie') + (item.year ? ' · ' + item.year : '')}</div>
       </div>
     </div>
   )
@@ -105,7 +102,7 @@ const SEARCHING: Progress = {
  * what a card was loaded with.
  */
 export function useAdd(resetKey: string, live: DiscoverItem[] = []) {
-  const { extras, toast } = useApp()
+  const { extras, toast, confirm } = useApp()
   const [over, setOver] = useState<{ [key: string]: Override }>({})
   const flight = useRef<{ [key: string]: boolean }>({})
   useEffect(() => { setOver({}) }, [resetKey])
@@ -135,12 +132,20 @@ export function useAdd(resetKey: string, live: DiscoverItem[] = []) {
     return o ? o.progress : item.progress
   }
 
-  const add = (item: DiscoverItem, done?: (state: DiscoverState) => void, choice?: SeasonChoice) => {
+  /** Adds the item; one already on a streaming service of the user asks "add anyway?" first. */
+  const add = (item: DiscoverItem, done?: (state: DiscoverState) => void, choice?: SeasonChoice, confirmed?: boolean) => {
     const key = discoverKey(item)
     if (flight.current[key]) return
     const state = stateOf(item)
     if (state === 'available') { toast('Already in your library'); return }
     if (state === 'downloading') { toast('Already downloading'); return }
+    if (!confirmed && item.streamingOn && item.streamingOn.length) {
+      confirm({
+        title: item.title, text: streamingConfirmText(item.streamingOn), confirmLabel: 'Add anyway',
+        onConfirm: () => add(item, done, choice, true),
+      })
+      return
+    }
     flight.current[key] = true
     const before = over[key]
     set(key, { state: 'downloading', progress: SEARCHING })

@@ -4,7 +4,6 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { WatchlistItem } from '../../api/companion'
-import { averageText } from '../../api/letterboxd'
 import type { WatchlistSort } from '../../api/letterboxd'
 import type { Page } from '../../api/types'
 import { loadJson, saveJson } from '../../store'
@@ -138,22 +137,14 @@ export function Watchlist(props: { active: boolean }) {
       <VirtualGrid<WatchlistItem>
         fetchPage={fetchPage}
         variant="poster"
-        renderItem={(it) => {
-          const avg = averageText(it.letterboxdRating)
-          return (
-            <DiscoverCardContent
-              item={it}
-              state={add.stateOf(it)}
-              progress={add.progressOf(it)}
-              extra={avg || it.onList ? (
-                <div class="card-tags">
-                  {avg ? <span class="badge badge-scrim no-liga">{avg}</span> : null}
-                  {it.onList ? <span class="badge badge-secondary" title="On your auto-download list">Auto</span> : null}
-                </div>
-              ) : null}
-            />
-          )
-        }}
+        renderItem={(it) => (
+          <DiscoverCardContent
+            item={it}
+            state={add.stateOf(it)}
+            progress={add.progressOf(it)}
+            tags={it.onList ? <span class="badge badge-secondary" title="On your auto-download list">Auto</span> : null}
+          />
+        )}
         onSelect={select}
         onMenu={menu}
         resetKey={sort + '|' + reload}

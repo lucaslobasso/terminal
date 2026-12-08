@@ -214,6 +214,9 @@ public static class DetailMap
             arr.ReleaseDate ?? tmdb.ReleaseDate,
             tmdb.Cast,
             trailers,
-            item.Kind == "movie" ? [] : Seasons(sonarrSeasons ?? [], tmdb.TmdbSeasons));
+            item.Kind == "movie" ? [] : Seasons(sonarrSeasons ?? [], tmdb.TmdbSeasons))
+        {
+            TmdbRating = tmdb.Rating,
+        };
     }
 }

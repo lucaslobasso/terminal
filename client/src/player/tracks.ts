@@ -44,11 +44,37 @@ export interface TrackChoice extends Partial<TrackPrefs> {
   subtitlesHi?: boolean
 }
 
+/**
+ * More languages a file or TMDB's `original_language` (ISO 639-1) can name, not offered as a
+ * library preference: 639-1 and 639-2/B/T spellings map to one code so they compare equal.
+ */
+const MORE_ALIASES: { [alias: string]: string } = {
+  ru: 'rus', rus: 'rus', hi: 'hin', hin: 'hin', tr: 'tur', tur: 'tur', pl: 'pol', pol: 'pol',
+  nl: 'dut', nld: 'dut', dut: 'dut', sv: 'swe', swe: 'swe', da: 'dan', dan: 'dan',
+  no: 'nor', nb: 'nor', nob: 'nor', nor: 'nor', fi: 'fin', fin: 'fin', th: 'tha', tha: 'tha',
+  ar: 'ara', ara: 'ara', he: 'heb', heb: 'heb', id: 'ind', ind: 'ind', vi: 'vie', vie: 'vie',
+  cs: 'cze', ces: 'cze', cze: 'cze', hu: 'hun', hun: 'hun', el: 'gre', ell: 'gre', gre: 'gre',
+  uk: 'ukr', ukr: 'ukr', ro: 'rum', ron: 'rum', rum: 'rum', fa: 'per', fas: 'per', per: 'per',
+  ta: 'tam', tam: 'tam', te: 'tel', tel: 'tel', is: 'ice', isl: 'ice', ice: 'ice',
+  ca: 'cat', cat: 'cat', cn: 'chi', ms: 'may', msa: 'may', may: 'may', tl: 'tgl', tgl: 'tgl',
+}
+
 /** Normalises a language tag from a file ("ja", "JPN", "en-US") to a LANGUAGES code. */
 export function languageCode(tag: string): string {
   const t = (tag || '').toLowerCase().split(/[-_]/)[0]
   for (const l of LANGUAGES) if (l.aliases.indexOf(t) >= 0) return l.code
-  return t
+  return MORE_ALIASES.hasOwnProperty(t) ? MORE_ALIASES[t] : t
+}
+
+/**
+ * The audio language playback starts with: the viewer's own pick for this series/movie, else
+ * the title's original language (TMDB), else the library's preference, else '' (the file's default).
+ * A file without a track in the wanted language falls back to the file's default in pickAudio.
+ */
+export function startAudio(saved: TrackChoice | null, lib: TrackPrefs | null, originalLanguage: string | null): string {
+  if (saved && saved.audio) return saved.audio
+  if (originalLanguage) return languageCode(originalLanguage)
+  return lib && lib.audio ? lib.audio : ''
 }
 
 export function languageLabel(code: string): string {

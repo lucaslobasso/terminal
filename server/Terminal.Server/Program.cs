@@ -41,6 +41,9 @@ builder.Services.AddHostedService<AutoRemoveService>();
 builder.Services.AddSingleton<LetterboxdSync>();
 builder.Services.AddSingleton<LetterboxdScraper>();
 builder.Services.AddHostedService<LetterboxdSyncService>();
+// Letterboxd averages by TMDB id for every card (LetterboxdRatings.cs): cache + background queue.
+builder.Services.AddSingleton<LetterboxdRatings>();
+builder.Services.AddHostedService<LetterboxdRatingsService>();
 
 var app = builder.Build();
 var webFound = Directory.Exists(opts.WebDir);
@@ -330,6 +333,46 @@ authed.MapGet("/discover/trending", async (HttpContext http, RequestService requ
     {
         return Error(502, e.Message);
     }
+});
+
+// ---- Streaming services, ratings and providers per title (RequestService.Providers.cs) ----
+
+authed.MapGet("/streaming/services", async (HttpContext http, RequestService requests) =>
+{
+    if (!User(http).IsAdmin) return Forbidden();
+    if (!requests.HasTmdb) return Error(501, "The streaming service list needs TMDB_API_KEY");
+    try
+    {
+        return Results.Json(await requests.StreamingServicesAsync(http.RequestAborted), TerminalJson.Default.ListStreamingService);
+    }
+    catch (UpstreamException e)
+    {
+        return Error(502, e.Message);
+    }
+});
+
+const int MaxLookup = 200;
+
+// Any signed-in user (library grids): cache-first, so it answers at once; unknown titles fill in on a later call.
+authed.MapPost("/titles/lookup", async (HttpContext http, RequestService requests, TitleLookupBody body) =>
+{
+    if (body.Items is not { } items) return Bad("items must be a list");
+    if (items.Count > MaxLookup) return Bad($"at most {MaxLookup} items");
+    var titles = new List<(string Kind, int TmdbId)>(items.Count);
+    foreach (var item in items)
+    {
+        if (item?.Kind is not ("movie" or "series")) return Bad("kind must be movie or series");
+        if (item.TmdbId is not (>= 1 and <= 100000000)) return Bad("tmdbId must be 1 to 100000000");
+        titles.Add((item.Kind, item.TmdbId.Value));
+    }
+    return Results.Json(await requests.LookupTitlesAsync(titles, http.RequestAborted), TerminalJson.Default.ListTitleLookupItem);
+});
+
+authed.MapGet("/titles/{kind}/{tmdbId}", async (HttpContext http, RequestService requests, string kind, int tmdbId) =>
+{
+    if (kind is not ("movie" or "series")) return Bad("kind must be movie or series");
+    if (tmdbId is < 1 or > 100000000) return Bad("tmdbId must be 1 to 100000000");
+    return Results.Json(await requests.TitleInfoAsync(kind, tmdbId, http.RequestAborted), TerminalJson.Default.TitleInfo);
 });
 
 // ---- Dismissed discover titles (per user, any signed-in user) ----

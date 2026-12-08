@@ -10,6 +10,8 @@ public static class Ids
 
 public static class SettingsUpdate
 {
+    public const int MaxProviderId = 1_000_000;
+
     /// <summary>
     /// Applies a partial PUT /api/settings body to the current settings. Absent fields keep their value;
     /// "ownerUserId": null clears the owner. Returns the error text for a 400, or null.
@@ -66,6 +68,21 @@ public static class SettingsUpdate
                         path = v.GetString()!.Trim();
                     }
                     s = p.Name == "movieRootFolder" ? s with { MovieRootFolder = path } : s with { SeriesRootFolder = path };
+                    break;
+                }
+                case "streamingServices":
+                {
+                    if (v.ValueKind == JsonValueKind.Null) { s = s with { StreamingServices = [] }; break; }
+                    const string why = "streamingServices must be a list of up to 50 TMDB provider ids (positive integers)";
+                    if (v.ValueKind != JsonValueKind.Array) return why;
+                    var ids = new List<int>();
+                    foreach (var x in v.EnumerateArray())
+                    {
+                        if (x.ValueKind != JsonValueKind.Number || !x.TryGetInt32(out var id) || id is < 1 or > MaxProviderId) return why;
+                        if (!ids.Contains(id)) ids.Add(id);
+                    }
+                    if (ids.Count > TerminalSettings.MaxStreamingServices) return why;
+                    s = s with { StreamingServices = ids.Count == 0 ? Array.Empty<int>() : ids };
                     break;
                 }
                 default:

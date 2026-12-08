@@ -33,11 +33,14 @@ import { LibraryScreen } from './screens/Library'
 import { PlayerScreen } from './screens/PlayerScreen'
 import { Search } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
+import { Queue } from './screens/Queue'
 import { Watchlist } from './screens/Watchlist'
 import { TrailerScreen } from './screens/Trailer'
 import type { TrailerSource } from './screens/Trailer'
 import { DiscoverSheet } from './discover'
 import type { DiscoverMenuRequest } from './discover'
+import { ConfirmDialog } from './confirm'
+import type { ConfirmRequest } from './confirm'
 import { ActionSheet } from './sheet'
 import { UpdateHost } from './update'
 import { markReady } from './transit/src/shell/shell'
@@ -74,6 +77,7 @@ export type Route =
   | { name: 'library'; id: string; title: string }
   | { name: 'search' }
   | { name: 'watchlist' }
+  | { name: 'queue' }
   | { name: 'detail'; id: string }
   /** A movie or show that may not be in the library yet (from Search's Add to library). */
   | { name: 'discover'; item: DiscoverItem; pickSeasons?: boolean }
@@ -133,6 +137,8 @@ export interface AppCtx {
   openActions(req: ActionsRequest): void
   /** The long-press menu of an Add to library card. */
   openDiscoverMenu(req: DiscoverMenuRequest): void
+  /** A two-button confirm dialog (e.g. adding a title that is on one of your streaming services). */
+  confirm(req: ConfirmRequest): void
 }
 
 const Ctx = createContext<AppCtx | null>(null)
@@ -554,9 +560,11 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   const openActions = (req: ActionsRequest) => setActions((a) => ({ req, n: a ? a.n + 1 : 1 }))
   const [discoverMenu, setDiscoverMenu] = useState<{ req: DiscoverMenuRequest; n: number } | null>(null)
   const openDiscoverMenu = (req: DiscoverMenuRequest) => setDiscoverMenu((m) => ({ req, n: m ? m.n + 1 : 1 }))
+  const [confirmReq, setConfirmReq] = useState<{ req: ConfirmRequest; n: number } | null>(null)
+  const confirm = (req: ConfirmRequest) => setConfirmReq((c) => ({ req, n: c ? c.n + 1 : 1 }))
 
   // ---- shell nav: Search, Home, the libraries, Settings (the profile lives in Settings) ----
-  const navTabs = navItems(libraries, features.letterboxd)
+  const navTabs = navItems(libraries, features.letterboxd, features.isAdmin && (features.request || features.trending))
   const status: NavStatus = {
     online,
     text: online === true ? 'Server online' : online === false ? 'Server offline' : 'Connecting…',
@@ -567,7 +575,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
   }
 
   const ctx: AppCtx = {
-    api, extras, caps, features, nav, libraries, setLibraries, signOut: props.onSignOut, companionUrl: MOCK ? '' : conn.companionUrl, toast, openActions, openDiscoverMenu,
+    api, extras, caps, features, nav, libraries, setLibraries, signOut: props.onSignOut, companionUrl: MOCK ? '' : conn.companionUrl, toast, openActions, openDiscoverMenu, confirm,
   }
   const top = stack.length - 1
   const topName = stack[top].route.name
@@ -594,6 +602,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
             if (r.name === 'library') return <LibraryScreen key={e.key} active={active} id={r.id} title={r.title} />
             if (r.name === 'search') return <Search key={e.key} active={active} />
             if (r.name === 'watchlist') return <Watchlist key={e.key} active={active} />
+            if (r.name === 'queue') return <Queue key={e.key} active={active} />
             if (r.name === 'detail') return <Detail key={e.key} active={active} id={r.id} />
             if (r.name === 'discover') return <DiscoverDetail key={e.key} active={active} item={r.item} pickSeasons={r.pickSeasons} />
             if (r.name === 'settings') return <SettingsScreen key={e.key} active={active} />
@@ -603,6 +612,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         </div>
         {actions ? <ActionSheet key={actions.n} req={actions.req} onClose={() => setActions(null)} /> : null}
         {discoverMenu ? <DiscoverSheet key={discoverMenu.n} req={discoverMenu.req} onClose={() => setDiscoverMenu(null)} /> : null}
+        {confirmReq ? <ConfirmDialog key={confirmReq.n} req={confirmReq.req} onClose={() => setConfirmReq(null)} /> : null}
         <UpdateHost serverUrl={MOCK ? '' : conn.companionUrl} hold={immersive} />
         {toastMsg ? <Toast key={toastMsg.n} text={toastMsg.text} /> : null}
       </div>

@@ -26,7 +26,11 @@ public sealed record LetterboxdScrapeStatus(bool Running, string Phase, int Done
 /// </summary>
 public sealed record LetterboxdWatchItem(string Kind, string Title, int? Year, string? Overview, string? PosterUrl, int? TmdbId, int? TvdbId,
     string State, DownloadProgress? Progress, bool Anime, string Slug, double? LetterboxdRating, int AddedRank, bool OnList,
-    string LetterboxdUri, string? JellyfinId);
+    string LetterboxdUri, string? JellyfinId)
+{
+    /// <summary>See <see cref="DiscoverItem.StreamingOn"/> (from the provider cache; misses fill in on a later load).</summary>
+    public IReadOnlyList<string> StreamingOn { get; init; } = [];
+}
 
 public sealed record LetterboxdWatchlistResponse(List<LetterboxdWatchItem> Items);
 
@@ -380,14 +384,23 @@ public static class LetterboxdLists
         ? items.OrderByDescending(i => i.LetterboxdRating ?? -1).ThenBy(i => i.AddedRank).ToList()
         : items.OrderBy(i => i.AddedRank).ToList();
 
-    /// <summary>The auto-download list's movies (TV has no place in Radarr) as Radarr list items, in list order.</summary>
-    public static List<RadarrListItem> Radarr(IReadOnlyList<string> list, IReadOnlyDictionary<string, LetterboxdFilmInfo> films)
+    /// <summary>The TMDB ids of the auto-download list's movies, in list order, each once.</summary>
+    public static List<int> RadarrMovieIds(IReadOnlyList<string> list, IReadOnlyDictionary<string, LetterboxdFilmInfo> films) =>
+        list.Select(slug => films.TryGetValue(slug, out var f) && f.TmdbType == "movie" ? f.TmdbId : null).OfType<int>().Distinct().ToList();
+
+    /// <summary>
+    /// The auto-download list's movies (TV has no place in Radarr) as Radarr list items, in list order, minus the ones on
+    /// the household's streaming services (<paramref name="streaming"/>: TMDB ids; they need no download).
+    /// </summary>
+    public static List<RadarrListItem> Radarr(IReadOnlyList<string> list, IReadOnlyDictionary<string, LetterboxdFilmInfo> films,
+        IReadOnlySet<int>? streaming = null)
     {
         var items = new List<RadarrListItem>();
         var seen = new HashSet<int>();
         foreach (var slug in list)
         {
             if (!films.TryGetValue(slug, out var f) || f.TmdbId is not { } id || f.TmdbType != "movie" || !seen.Add(id)) continue;
+            if (streaming?.Contains(id) == true) continue;
             items.Add(new RadarrListItem(id, f.ImdbId, f.Title ?? slug, f.Year?.ToString(CultureInfo.InvariantCulture), $"/film/{slug}/", false));
         }
         return items;

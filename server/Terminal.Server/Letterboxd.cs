@@ -41,7 +41,7 @@ public sealed record LetterboxdLastSync(string At, string Source, int Read, int 
 
 public sealed record LetterboxdStatus(bool Available, LetterboxdSettings Settings, string? OwnerUserId, bool Running,
     LetterboxdLastSync? LastSync, int Entries, int FromRss, int FromExport, int Marked, List<LetterboxdUnmatched> Unmatched,
-    LetterboxdSyncResult? LastResult, LetterboxdScrapeStatus Scrape, int Watchlist, int List, string? FeedUrl);
+    LetterboxdSyncResult? LastResult, LetterboxdScrapeStatus Scrape, int Watchlist, int List, string? FeedUrl, int SkippedStreaming = 0);
 
 /// <summary>What auto-remove would delete on its next run, with the films just marked played counted in.</summary>
 public sealed record AutoRemovePreview(bool Enabled, int Days, int Count, int FromLetterboxd, List<PendingRemoval> Items);

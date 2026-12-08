@@ -3,7 +3,8 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { MediaItem, Page } from '../../api/types'
-import type { TranscodeInfo, TranscodeStatus } from '../../api/companion'
+import type { TitleInfo, TranscodeInfo, TranscodeStatus } from '../../api/companion'
+import { lookupKey, tmdbRefOf } from '../../api/title-lookup'
 import { youtubeIdFromUrl } from '../../api/youtube'
 import { rlog } from '../transit/src/shell/remote-log'
 import { ScreenFrame, useApp, useKeys } from '../app'
@@ -15,6 +16,8 @@ import {
 } from '../components'
 import { ensureFocus } from '../focus'
 import { LetterboxdBlock } from '../letterboxd'
+import { ratingChips } from '../ratings'
+import { WhereToWatch } from '../where-to-watch'
 import { tmdbIdOf } from '../../api/letterboxd'
 import type { TrailerSource } from './Trailer'
 
@@ -100,6 +103,7 @@ export function Detail(props: { active: boolean; id: string }) {
   const bgRef = useRef<HTMLDivElement>(null)
   const [dim, setDim] = useState(false)
   const [tc, setTc] = useState<TranscodeInfo | null>(null)
+  const [info, setInfo] = useState<TitleInfo | null>(null)
 
   const st = useAsync<DetailData>(async () => {
     let item = await api.item(props.id)
@@ -128,6 +132,17 @@ export function Detail(props: { active: boolean; id: string }) {
     api.similar(itemId, 16).then((list) => { if (live) setSimilar(list) }, () => undefined)
     return () => { live = false }
   }, [itemId])
+
+  // TMDB / Letterboxd ratings and where it streams (Argentina), by the item's TMDB id.
+  const itemRef = data ? tmdbRefOf(data.item) : null
+  const infoKey = itemRef ? lookupKey(itemRef.kind, itemRef.tmdbId) : ''
+  useEffect(() => {
+    setInfo(null)
+    if (!itemRef || !extras.shared) return
+    let live = true
+    extras.titleInfo(itemRef.kind, itemRef.tmdbId).then((i) => { if (live) setInfo(i) }, () => undefined)
+    return () => { live = false }
+  }, [infoKey])
 
   // Transcode state (Unmanic): fetched once, then every 5 s while something is transcoding or queued
   // and the screen is active. Failures hide the status.
@@ -317,7 +332,9 @@ export function Detail(props: { active: boolean; id: string }) {
     const regular = data.seasons.filter((s) => s.seasonNumber !== 0).length || data.seasons.length
     chips.push({ text: regular + (regular === 1 ? ' season' : ' seasons') })
   }
-  if (item.rating) chips.push({ text: '★ ' + item.rating.toFixed(1), cls: 'chip-accent' })
+  // The media server's own rating only when the companion has no TMDB one.
+  if (item.rating && !(info && info.tmdbRating)) chips.push({ text: '★ ' + item.rating.toFixed(1), cls: 'chip-accent' })
+  for (const c of ratingChips(info ? info.tmdbRating : null, info ? info.letterboxdRating : null)) chips.push(c)
   if (item.officialRating) chips.push({ text: item.officialRating, cls: 'chip-outline' })
   if (!isSeries && item.durationMs) chips.push({ text: item.positionMs ? remaining(item) : endsAt(item) })
   for (const g of (item.genres || []).slice(0, 3)) chips.push({ text: g, cls: 'chip-outline' })
@@ -355,6 +372,7 @@ export function Detail(props: { active: boolean; id: string }) {
         {tcLine ? <p class="credits-line">{tcLine}</p> : null}
         {item.overview ? <p class="overview detail-overview">{item.overview}</p> : null}
         {credits ? <p class="credits-line">{credits}</p> : null}
+        {info ? <WhereToWatch providers={info.providers} streamingOn={info.streamingOn} /> : null}
         <div class="actions">{buttons}</div>
         {isSeries ? null : <LetterboxdBlock tmdbId={tmdbIdOf(item.providerIds)} />}
       </div>

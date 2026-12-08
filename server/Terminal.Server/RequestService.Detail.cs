@@ -87,7 +87,7 @@ public sealed partial class RequestService
             }
         }
         if (ok == 0 && failure is not null) throw failure;
-        return all.OrderByDescending(x => x.Added).Select(x => x.Item).ToList();
+        return await EnrichAsync(all.OrderByDescending(x => x.Added).Select(x => x.Item).ToList(), fetchProviders: true, ct);
     }
 
     // ---- Finding a title in Radarr/Sonarr ----
@@ -207,7 +207,14 @@ public sealed partial class RequestService
         var arr = kind == "movie" ? DetailMap.FromRadarr(found.Node) : DetailMap.FromSonarr(found.Node);
         var (tmdb, yt) = await ExtrasAsync(kind, item, arr.Trailers.Count > 0, ct);
         var detail = DetailMap.Compose(item, arr, tmdb, yt, kind == "movie" ? null : DetailMap.LookupSeasonNumbers(found.Node));
-        return ServiceOutcome<DiscoverDetail>.Ok(detail with { Providers = await ProvidersAsync(kind, item.TmdbId, ct) });
+        var providers = await ProvidersAsync(kind, item.TmdbId, ct);
+        var ratings = item.TmdbId is { } id ? _ratings.Lookup([(kind, id)], urgent: true) : [];
+        return ServiceOutcome<DiscoverDetail>.Ok(detail with
+        {
+            Providers = providers,
+            StreamingOn = WatchProviders.StreamingOn(providers, _store.GetSettings().StreamingServices),
+            LetterboxdRating = LetterboxdRatings.Average(ratings, kind, item.TmdbId),
+        });
     }
 
     /// <summary>

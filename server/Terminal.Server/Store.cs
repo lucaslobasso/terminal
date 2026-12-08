@@ -34,6 +34,7 @@ public sealed partial class Store
         Exec(c, "CREATE TABLE IF NOT EXISTS keep(item_id TEXT PRIMARY KEY, kept_by TEXT NOT NULL, kept_at INTEGER NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS removal_log(id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, removed_at INTEGER NOT NULL, reason TEXT NOT NULL, removed_by TEXT NOT NULL)");
         CreateLetterboxdTables(c); // Store.Letterboxd.cs
+        CreateTitleTables(c); // Store.Titles.cs
     }
 
     /// <summary>
@@ -180,6 +181,7 @@ public sealed partial class Store
                 "seriesProfileId" => s with { SeriesProfileId = PositiveInt(v) },
                 "movieRootFolder" => s with { MovieRootFolder = v.Length == 0 ? null : v },
                 "seriesRootFolder" => s with { SeriesRootFolder = v.Length == 0 ? null : v },
+                "streamingServices" => s with { StreamingServices = ParseIdCsv(v) },
                 _ => s,
             };
         }
@@ -188,6 +190,14 @@ public sealed partial class Store
 
     private static int? PositiveInt(string v) =>
         int.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
+
+    /// <summary>"8,119" -> [8, 119]: positive ids, each once, at most <see cref="TerminalSettings.MaxStreamingServices"/>; junk is skipped.</summary>
+    public static IReadOnlyList<int> ParseIdCsv(string v)
+    {
+        var ids = v.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(PositiveInt).OfType<int>().Distinct().Take(TerminalSettings.MaxStreamingServices).ToList();
+        return ids.Count == 0 ? Array.Empty<int>() : ids;
+    }
 
     public void SetSettings(TerminalSettings s)
     {
@@ -204,6 +214,7 @@ public sealed partial class Store
                      ("seriesProfileId", s.SeriesProfileId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""),
                      ("movieRootFolder", s.MovieRootFolder ?? ""),
                      ("seriesRootFolder", s.SeriesRootFolder ?? ""),
+                     ("streamingServices", string.Join(',', s.StreamingServices.Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)))),
                  })
         {
             using var cmd = c.CreateCommand();
