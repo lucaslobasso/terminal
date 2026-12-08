@@ -341,6 +341,8 @@ public class StreamingApiTests : IDisposable
         Assert.Equal(8.4, again[0].GetProperty("tmdbRating").GetDouble());
         Assert.Equal(JsonValueKind.Null, again[1].GetProperty("tmdbRating").ValueKind); // 0 votes = no rating, still cached
         for (var i = 0; i < 100 && !Store.GetTitleTmdb("series", 1396, DateTimeOffset.UtcNow - RequestService.VoteTtl).Known; i++) await Task.Delay(20);
+        // The answer can come from memory before the SQLite write lands: wait for the movie row too.
+        for (var i = 0; i < 100 && !Store.GetTitleTmdb("movie", 550, DateTimeOffset.UtcNow - RequestService.VoteTtl).Known; i++) await Task.Delay(20);
         Assert.Single(Up.CallsTo(HttpMethod.Get, Tmdb + "/movie/550"));
 
         // Persisted: the SQLite row answers within the TTL, and a stale cut-off ignores it.

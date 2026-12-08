@@ -102,7 +102,7 @@ public class ArrMatchTests
     public void Path_tail_compares_across_container_roots()
     {
         Assert.Equal("heavenly delusion", ArrMatch.Tail("/media/tv/Heavenly Delusion/", 1));
-        Assert.Equal(ArrMatch.Tail(@"D:\NAS\Movies\Heat (1995)\Heat.mkv", 2), ArrMatch.Tail("/data/Movies/Heat (1995)/Heat.mkv", 2));
+        Assert.Equal(ArrMatch.Tail(@"D:\Media\Movies\Heat (1995)\Heat.mkv", 2), ArrMatch.Tail("/data/Movies/Heat (1995)/Heat.mkv", 2));
         Assert.Null(ArrMatch.Tail("/Heat.mkv", 2));
         Assert.Null(ArrMatch.Tail(null, 1));
         Assert.Null(ArrMatch.Tail("  ", 1));
