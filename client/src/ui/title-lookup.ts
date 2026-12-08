@@ -8,7 +8,7 @@ import { useApp } from './app'
 
 const store = new LookupStore()
 
-export function useTitleTags(item: MediaItem, enabled = true): { rating: number | null; streamingOn: string[] } | null {
+export function useTitleTags(item: MediaItem, enabled = true): { rating: number | null; tmdbRating: number | null; streamingOn: string[] } | null {
   const { extras } = useApp()
   const ref = enabled && extras.shared ? tmdbRefOf(item) : null
   const key = ref ? lookupKey(ref.kind, ref.tmdbId) : ''
@@ -21,5 +21,5 @@ export function useTitleTags(item: MediaItem, enabled = true): { rating: number 
     return off
   }, [key])
   const e = ref ? store.get(ref.kind, ref.tmdbId) : undefined
-  return e ? { rating: e.rating, streamingOn: e.streamingOn } : null
+  return e ? { rating: e.rating, tmdbRating: e.tmdbRating, streamingOn: e.streamingOn } : null
 }

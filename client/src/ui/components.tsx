@@ -312,7 +312,7 @@ export function CardContent(props: { item: MediaItem; variant: CardVariant; titl
         {variant === 'thumb' && progress ? <div class="card-shade" /> : null}
         {unplayed ? <div class="card-badge badge badge-secondary">{unplayed > 99 ? '99+' : unplayed}</div> : null}
         {item.played && !unplayed ? <div class="card-badge card-tick badge badge-scrim"><Icon name="check" /></div> : null}
-        {tags ? <CardTags rating={tags.rating} streamingOn={tags.streamingOn} /> : null}
+        {tags ? <CardTags rating={tags.rating} tmdbRating={tags.tmdbRating} /> : null}
         {progress ? <div class="card-progress progress"><div class="progress-fill" style={{ width: progress + '%' }} /></div> : null}
       </div>
       <div class="card-meta">
@@ -399,11 +399,11 @@ function PlaceholderContent(props: { variant: CardVariant }) {
   )
 }
 
-/** A row of cards. `lead`: the first row of a page, its title on a paper pill (transit .title-paper). */
-export function Row(props: { title: string; lead?: boolean; children: ComponentChildren }) {
+/** A row of cards. Every row title looks the same (no pill on the first one). */
+export function Row(props: { title: string; children: ComponentChildren }) {
   return (
     <section class="row">
-      <h2 class="row-title">{props.lead ? <span class="title-paper">{props.title}</span> : props.title}</h2>
+      <h2 class="row-title">{props.title}</h2>
       <div class="row-scroll" data-hscroll="">
         <div class="row-track">{props.children}</div>
       </div>
@@ -461,6 +461,8 @@ export function VirtualGrid<T = MediaItem>(props: {
   /** Rendered below the cells (e.g. more rows on a detail page). */
   footer?: ComponentChildren
   emptyText?: string
+  /** Show no message at all when empty (the caller's own list may still be arriving). */
+  hideEmpty?: boolean
   /** Move focus to the first cell when the first page arrives. */
   autoFocus?: boolean
 }) {
@@ -662,7 +664,7 @@ export function VirtualGrid<T = MediaItem>(props: {
     status = error
       ? <Message error text={error.message} onRetry={() => { setError(null); loadPage(0) }} />
       : <Spinner />
-  } else if (total === 0) {
+  } else if (total === 0 && !props.hideEmpty) {
     status = <Message text={props.emptyText || 'Nothing here yet'} />
   }
 

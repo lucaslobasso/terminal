@@ -24,7 +24,7 @@ function stateIcon(state: DiscoverState): IconName | null {
 
 /**
  * The inside of an Add to library card (poster, badge, tags, progress, title), without focus handling.
- * `tags` go after the rating and streaming tags (e.g. Auto); `sub` replaces the "Movie · 2026" line.
+ * `tags` go after the rating tag (e.g. Auto); `sub` replaces the "Movie · 2026" line.
  */
 export function DiscoverCardContent(props: {
   item: DiscoverItem
@@ -51,7 +51,7 @@ export function DiscoverCardContent(props: {
             {badgeLabel(state, progress)}
           </div>
         ) : null /* No "Add" mark on posters: it looked like a button and wasn't one. Add lives on the detail page. */}
-        <CardTags rating={item.letterboxdRating} streamingOn={item.streamingOn}>{props.tags}</CardTags>
+        <CardTags rating={item.letterboxdRating} tmdbRating={item.tmdbRating}>{props.tags}</CardTags>
         {percent != null ? <div class="card-progress progress"><div class="progress-fill" style={{ width: percent + '%' }} /></div> : null}
       </div>
       <div class="card-meta">

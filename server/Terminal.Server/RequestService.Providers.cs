@@ -10,7 +10,8 @@ public sealed partial class RequestService
 {
     /// <summary>Provider answers live 24 h, in memory and in title_providers (so restarts and the Radarr feed don't re-ask TMDB).</summary>
     public static readonly TimeSpan ProvidersTtl = TimeSpan.FromHours(24);
-    private static readonly TimeSpan VoteTtl = TimeSpan.FromHours(12);
+    /// <summary>TMDB facts (vote, original language) live 7 days, in memory and in title_tmdb.</summary>
+    public static readonly TimeSpan VoteTtl = TimeSpan.FromDays(7);
     private static readonly TimeSpan CatalogueTtl = TimeSpan.FromHours(24);
     private const int ProviderConcurrency = 6;
 
@@ -18,6 +19,7 @@ public sealed partial class RequestService
     private readonly Dictionary<string, (DateTimeOffset At, double? Vote, string? Language)> _votes = [];
     private (DateTimeOffset At, List<StreamingService> Services)? _catalogue;
     private readonly HashSet<string> _warming = [];
+    private readonly HashSet<string> _warmingFacts = [];
     private readonly SemaphoreSlim _warmGate = new(ProviderConcurrency);
 
     private static string ProviderKey(string kind, int tmdbId) => $"{kind}:{tmdbId}";
@@ -166,8 +168,11 @@ public sealed partial class RequestService
         var services = _store.GetSettings().StreamingServices;
         var ratings = _ratings.Lookup(items.Where(i => i.TmdbId is > 0).Select(i => (i.Kind, i.TmdbId!.Value)));
         var on = await StreamingOnAsync(items.Select(i => (i.Kind, i.TmdbId, i.Providers)).ToList(), services, fetchProviders, ct);
-        return items.Select((item, n) => item with { StreamingOn = on[n], LetterboxdRating = LetterboxdRatings.Average(ratings, item.Kind, item.TmdbId) })
-            .ToList();
+        var tmdb = TmdbRatingsCached(items.Select(i => (i.Kind, i.TmdbId ?? 0)).ToList(), warm: false);
+        return items.Select((item, n) => item with
+        {
+            StreamingOn = on[n], LetterboxdRating = LetterboxdRatings.Average(ratings, item.Kind, item.TmdbId), TmdbRating = item.TmdbRating ?? tmdb[n],
+        }).ToList();
     }
 
     /// <summary>streamingOn for titles known by TMDB id (the watchlist): cache only, misses fetched in the background.</summary>
@@ -182,7 +187,8 @@ public sealed partial class RequestService
     {
         var ratings = _ratings.Lookup(titles);
         var on = await StreamingOnCachedAsync(titles, ct);
-        return titles.Select((t, i) => new TitleLookupItem(t.Kind, t.TmdbId, LetterboxdRatings.Average(ratings, t.Kind, t.TmdbId), on[i])).ToList();
+        var tmdb = TmdbRatingsCached(titles, warm: true);
+        return titles.Select((t, i) => new TitleLookupItem(t.Kind, t.TmdbId, LetterboxdRatings.Average(ratings, t.Kind, t.TmdbId), on[i], tmdb[i])).ToList();
     }
 
     /// <summary>A library title's detail extras: providers and TMDB vote (fetched, cached), Letterboxd from the cache (queued first when unknown).</summary>
@@ -199,23 +205,84 @@ public sealed partial class RequestService
             WatchProviders.StreamingOn(list, _store.GetSettings().StreamingServices), language);
     }
 
+    /// <summary>The cached TMDB facts (memory, then SQLite) without asking TMDB: Known false when there are none (fresh).</summary>
+    private (bool Known, double? Vote, string? Language) CachedFacts(string kind, int tmdbId)
+    {
+        var key = ProviderKey(kind, tmdbId);
+        var now = DateTimeOffset.UtcNow;
+        lock (_lock)
+            if (_votes.TryGetValue(key, out var hit) && now - hit.At < VoteTtl) return (true, hit.Vote, hit.Language);
+        var (known, vote, language, at) = _store.GetTitleTmdb(kind, tmdbId, now - VoteTtl);
+        if (!known) return (false, null, null);
+        lock (_lock) _votes[key] = (at, vote, language);
+        return (true, vote, language);
+    }
+
+    /// <summary>
+    /// TMDB rating of each title (same order), cache only; with warm the unknown ones are fetched in the background
+    /// (six at a time, each once) so a later call has them.
+    /// </summary>
+    public List<double?> TmdbRatingsCached(IReadOnlyList<(string Kind, int TmdbId)> titles, bool warm)
+    {
+        var result = new List<double?>(titles.Count);
+        var unknown = new List<(string, int)>();
+        foreach (var (kind, id) in titles)
+        {
+            var (known, vote, _) = id > 0 ? CachedFacts(kind, id) : (true, null, null);
+            result.Add(vote);
+            if (!known) unknown.Add((kind, id));
+        }
+        if (warm) WarmFacts(unknown);
+        return result;
+    }
+
+    private void WarmFacts(IEnumerable<(string Kind, int TmdbId)> titles)
+    {
+        if (_tmdbKey is null) return;
+        var todo = new List<(string, int)>();
+        lock (_lock)
+            foreach (var t in titles)
+                if (t.TmdbId > 0 && _warmingFacts.Add(ProviderKey(t.Kind, t.TmdbId))) todo.Add(t);
+        foreach (var (kind, id) in todo)
+        {
+            _ = Task.Run(async () =>
+            {
+                await _warmGate.WaitAsync();
+                try
+                {
+                    await TmdbFactsAsync(kind, id, CancellationToken.None);
+                }
+                catch (Exception)
+                {
+                    // best effort
+                }
+                finally
+                {
+                    _warmGate.Release();
+                    lock (_lock) _warmingFacts.Remove(ProviderKey(kind, id));
+                }
+            });
+        }
+    }
+
     /// <summary>
     /// TMDB /movie/{id} or /tv/{id}: vote_average (0-10, one decimal) and original_language (lowercase ISO 639-1),
-    /// cached 12 hours; nulls without a key, when unknown, or on failure (not cached).
+    /// cached 7 days (memory and title_tmdb); nulls without a key, when unknown, or on failure (not cached).
     /// </summary>
     private async Task<(double? Vote, string? Language)> TmdbFactsAsync(string kind, int tmdbId, CancellationToken ct)
     {
-        if (_tmdbKey is null) return (null, null);
         var key = ProviderKey(kind, tmdbId);
-        lock (_lock)
-            if (_votes.TryGetValue(key, out var hit) && DateTimeOffset.UtcNow - hit.At < VoteTtl) return (hit.Vote, hit.Language);
+        if (CachedFacts(kind, tmdbId) is { Known: true } cached) return (cached.Vote, cached.Language);
+        if (_tmdbKey is null) return (null, null);
         try
         {
             var node = await TmdbGetAsync($"/{(kind == "movie" ? "movie" : "tv")}/{tmdbId}", UpstreamJson.Default.JsonNode, ct);
             var vote = DetailMap.Rating(DetailMap.Dbl(node?["vote_average"]));
             var language = DiscoverMap.Str(node?["original_language"])?.Trim().ToLowerInvariant() is { Length: >= 2 and <= 3 } l
                            && l.All(char.IsAsciiLetterLower) ? l : null;
-            lock (_lock) _votes[key] = (DateTimeOffset.UtcNow, vote, language);
+            var now = DateTimeOffset.UtcNow;
+            lock (_lock) _votes[key] = (now, vote, language);
+            _store.SetTitleTmdb(kind, tmdbId, vote, language, now);
             return (vote, language);
         }
         catch (UpstreamException)

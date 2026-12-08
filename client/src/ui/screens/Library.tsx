@@ -1,63 +1,60 @@
-// One library as a poster grid with its sort order. (Its default audio and subtitle languages
-// moved to Settings.) A series library also has Shows / Anime chips (anime is told by metadata).
+// One library as a poster grid with its sort order (default: recently added). Its default audio and
+// subtitle languages live in Settings. No Shows / Anime filter: the user removed it.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { SERIES_FILTERS, filterLibrary, isSeriesFilter, pageOf } from '../../api/anime'
-import type { KindFilter } from '../../api/anime'
 import type { LibraryScan } from '../../api/companion'
 import type { MediaItem, SortKey } from '../../api/types'
-import { loadJson, saveJson } from '../../store'
+import type { TitleLookup } from '../../api/companion'
+import { pageOf } from '../../api/anime'
+import { lookupKey, sortByRating } from '../rating-sort'
 import { ScreenFrame, useApp } from '../app'
 import { Button, CardContent, VirtualGrid, errorText, useReactivated } from '../components'
 
 const SORTS: { key: SortKey; label: string }[] = [
-  { key: 'name', label: 'A–Z' },
   { key: 'added', label: 'Recently added' },
-  { key: 'year', label: 'Year' },
+  { key: 'name', label: 'A–Z' },
+  { key: 'released', label: 'Release date' },
+  { key: 'rating', label: 'Rating' },
 ]
-
-const FETCH_ALL = 500
-
-function storedFilter(id: string): KindFilter {
-  const v = loadJson<string>('libFilter.' + id)
-  return isSeriesFilter(v) ? v : 'all'
-}
 
 export function LibraryScreen(props: { active: boolean; id: string; title: string }) {
   const { api, extras, features, libraries, nav, openActions, toast } = useApp()
-  const isSeries = libraries.some((l) => l.id === props.id && l.kind === 'series')
-  const [filters, setFilters] = useState<Record<string, KindFilter>>({})
-  const filter: KindFilter = isSeries ? filters[props.id] || storedFilter(props.id) : 'all'
-  const setFilter = (f: KindFilter) => {
-    const next: Record<string, KindFilter> = {}
-    next[props.id] = f
-    setFilters(Object.assign({}, filters, next))
-    saveJson('libFilter.' + props.id, f)
-  }
-  // A filtered view loads the whole library once (the filter needs genres) and pages in memory.
-  const all = useRef<{ key: string; p: Promise<MediaItem[]> } | null>(null)
-  const allItems = (sort: SortKey): Promise<MediaItem[]> => {
-    const key = props.id + '|' + sort
-    if (!all.current || all.current.key !== key) {
+  const [sort, setSort] = useState<SortKey>('added')
+  const [refresh, setRefresh] = useState(0)
+  const reload = () => { rated.current = null; setRefresh((n) => n + 1) }
+
+  // Rating order: the whole library once, rated like its cards (Letterboxd for films, TMDB for shows),
+  // sorted here and paged in memory. Titles the companion has not rated yet fall back to the server's rating.
+  const rated = useRef<{ id: string; p: Promise<MediaItem[]> } | null>(null)
+  const ratedItems = (): Promise<MediaItem[]> => {
+    if (!rated.current || rated.current.id !== props.id) {
       const entry = {
-        key,
+        id: props.id,
         p: (async () => {
-          const out: MediaItem[] = []
+          const all: MediaItem[] = []
           for (;;) {
-            const page = await api.libraryItems(props.id, out.length, FETCH_ALL, sort)
-            for (const it of page.items) out.push(it)
-            if (!page.items.length || out.length >= page.total) return out
+            const page = await api.libraryItems(props.id, all.length, 500, 'rating')
+            for (const it of page.items) all.push(it)
+            if (!page.items.length || all.length >= page.total) break
           }
+          const keys = all.map(lookupKey).filter((k): k is { kind: 'movie' | 'series'; tmdbId: number } => !!k)
+          const answers: TitleLookup[] = []
+          for (let i = 0; i < keys.length; i += 200) {
+            try {
+              const got = await extras.titleLookup(keys.slice(i, i + 200))
+              for (const a of got) answers.push(a)
+            } catch (e) {
+              break // No companion (or it failed): the server's own rating order.
+            }
+          }
+          return sortByRating(all, answers)
         })(),
       }
-      entry.p.catch(() => { if (all.current === entry) all.current = null })
-      all.current = entry
+      entry.p.catch(() => { if (rated.current === entry) rated.current = null })
+      rated.current = entry
     }
-    return all.current.p
+    return rated.current.p
   }
-  const [sort, setSort] = useState<SortKey>('name')
-  const [refresh, setRefresh] = useState(0)
-  const reload = () => { all.current = null; setRefresh((n) => n + 1) }
 
   useReactivated(props.active, reload)
 
@@ -127,38 +124,29 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
           </Button>
         ))}
         {admin ? (
-          <Button class="btn-sm btn-chip" icon="refresh" onClick={startScan}>
+          <Button class="btn-sm btn-chip toolbar-end" icon="refresh" onClick={startScan}>
             {scan ? (scan.progress == null ? 'Scanning…' : 'Scanning ' + Math.round(scan.progress) + '%') : 'Refresh'}
           </Button>
         ) : null}
       </div>
-      {isSeries ? (
-        <div class="filters" data-hscroll="">
-          {SERIES_FILTERS.map((f) => (
-            <Button key={f.id} class={'btn-sm btn-chip' + (f.id === filter ? ' is-current' : '')} onClick={() => setFilter(f.id)}>
-              {f.label}
-            </Button>
-          ))}
-        </div>
-      ) : null}
     </div>
   )
 
   return (
     <ScreenFrame active={props.active} class="ui">
       <VirtualGrid
-        fetchPage={filter === 'all'
-          ? (start, limit) => api.libraryItems(props.id, start, limit, sort)
-          : async (start, limit) => pageOf(filterLibrary(await allItems(sort), filter), start, limit)}
+        fetchPage={sort === 'rating'
+          ? async (start, limit) => pageOf(await ratedItems(), start, limit)
+          : (start, limit) => api.libraryItems(props.id, start, limit, sort)}
         variant="poster"
         renderItem={(item: MediaItem) => <CardContent item={item} variant="poster" />}
         onSelect={nav.open}
         onMenu={(item) => openActions({ item, onDone: reload })}
-        resetKey={props.id + '|' + sort + '|' + filter}
+        resetKey={props.id + '|' + sort}
         refresh={refresh}
         active={props.active}
         header={header}
-        emptyText={filter === 'anime' ? 'No anime in ' + props.title : filter === 'shows' ? 'No shows (other than anime) in ' + props.title : 'This library is empty.'}
+        emptyText="This library is empty."
         autoFocus
       />
     </ScreenFrame>

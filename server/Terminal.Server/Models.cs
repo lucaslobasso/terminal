@@ -61,6 +61,8 @@ public sealed record DiscoverItem(string Kind, string Title, int? Year, string? 
     public IReadOnlyList<string> StreamingOn { get; init; } = [];
     /// <summary>Letterboxd average (0-5) from the rating cache; null when unknown or not resolved yet.</summary>
     public double? LetterboxdRating { get; init; }
+    /// <summary>TMDB vote average (0-10, one decimal): from the list/Arr data at hand, else the cached title info; null when unknown.</summary>
+    public double? TmdbRating { get; init; }
 }
 
 /// <summary>
@@ -76,7 +78,8 @@ public sealed record StreamingService(int Id, string Name, string? LogoUrl);
 public sealed record TitleKey(string? Kind, int? TmdbId);
 public sealed record TitleLookupBody(List<TitleKey>? Items);
 /// <summary>Cache-first answer for one title: a null rating or an empty streamingOn may fill in on a later call.</summary>
-public sealed record TitleLookupItem(string Kind, int TmdbId, double? LetterboxdRating, IReadOnlyList<string> StreamingOn);
+public sealed record TitleLookupItem(string Kind, int TmdbId, double? LetterboxdRating, IReadOnlyList<string> StreamingOn,
+    double? TmdbRating = null);
 /// <summary>
 /// GET /api/titles/{kind}/{tmdbId}: the library detail page's extras (also read by the player at start). TmdbRating 0-10,
 /// LetterboxdRating 0-5, OriginalLanguage TMDB's original_language (ISO 639-1, e.g. "ja"), null when unknown.
@@ -341,6 +344,19 @@ public sealed class ArrMedia
     public ArrLanguage? OriginalLanguage { get; set; }
     /// <summary>Sonarr: standard, daily or anime.</summary>
     public string? SeriesType { get; set; }
+    /// <summary>Radarr: ratings.tmdb.value (0-10). Sonarr: ratings.value (0-10).</summary>
+    public ArrRatings? Ratings { get; set; }
+}
+
+public sealed class ArrRatings
+{
+    public double? Value { get; set; }
+    public ArrRating? Tmdb { get; set; }
+}
+
+public sealed class ArrRating
+{
+    public double? Value { get; set; }
 }
 
 public sealed class ArrLanguage
@@ -417,6 +433,7 @@ public sealed class TmdbItem
     [JsonPropertyName("genre_ids")] public List<int>? GenreIds { get; set; }
     [JsonPropertyName("original_language")] public string? OriginalLanguage { get; set; }
     [JsonPropertyName("origin_country")] public List<string>? OriginCountry { get; set; }
+    [JsonPropertyName("vote_average")] public double? VoteAverage { get; set; }
 }
 
 public sealed class TmdbExternalIds

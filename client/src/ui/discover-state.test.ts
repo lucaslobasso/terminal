@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  queueFilters, effectiveQueueFilter, filterQueue, searchCells,
   badgeLabel, bytesText, choiceLabel, defaultChoice, togglePicked, discoverKey, etaText, matchesDiscover, openTarget, pickByIds, progressMessage, queueLine, progressShort, shownState,
 } from './discover-state'
 import type { DiscoverItem, Progress } from '../api/companion'
@@ -110,5 +111,41 @@ describe('queueLine', () => {
   it('says what a download that is not running is waiting for', () => {
     expect(queueLine(prog({ status: 'queued' }))).toBe('In the download queue')
     expect(queueLine(prog({ status: 'stalled', message: 'No seeders, waiting' }))).toBe('No seeders, waiting')
+  })
+})
+
+describe('queue filters', () => {
+  const p = (status: string | null) => ({ progress: status ? ({ status } as never) : null })
+  const items = [p('failed'), p('downloading'), p('waiting'), p('downloading'), p(null)]
+  it('lists All and the present statuses in order with counts', () => {
+    expect(queueFilters(items).map((f) => f.label + ' ' + f.count)).toEqual(['All 5', 'Downloading 3', 'Waiting for release 1', 'Failed 1'])
+  })
+  it('falls back to All when the choice has no items', () => {
+    expect(effectiveQueueFilter('failed', items)).toBe('failed')
+    expect(effectiveQueueFilter('stalled', items)).toBe('all')
+    expect(effectiveQueueFilter(null, items)).toBe('all')
+  })
+  it('filters by status', () => {
+    expect(filterQueue(items, 'downloading')).toHaveLength(3)
+    expect(filterQueue(items, 'all')).toHaveLength(5)
+  })
+})
+
+describe('searchCells', () => {
+  const d = (title: string, kind: 'movie' | 'series', anime = false) => ({ kind, title, year: 2020, tmdbId: title.length, anime }) as never
+  const trending = { movies: [d('M1', 'movie'), d('M2', 'movie')], shows: [d('S1', 'series'), d('A1', 'series', true)], anime: [d('A1', 'series', true)] }
+  const hide = (x: { title: string }) => x.title === 'M2'
+  it('shows the tab trending list without a query, minus dismissed and non-matching', () => {
+    expect(searchCells('movies', '', [], [], trending, true, true, hide).map((c) => c.item.title)).toEqual(['M1'])
+    expect(searchCells('shows', '', [], [], trending, true, true, hide).map((c) => c.item.title)).toEqual(['S1'])
+    expect(searchCells('anime', '', [], [], trending, true, true, hide).map((c) => c.item.title)).toEqual(['A1'])
+    expect(searchCells('movies', '', [], [], trending, true, false, hide)).toEqual([])
+  })
+  it('puts library matches before titles to add, only for admins', () => {
+    const lib = [{ id: 'j1', kind: 'movie', title: 'Heat', year: 1995, providerIds: { tmdb: '4' } }] as never
+    const found = [d('Heat', 'movie'), d('Heat 2', 'movie'), d('Heat Show', 'series')]
+    const cells = searchCells('movies', 'heat', lib, found, trending, true, true, hide)
+    expect(cells.map((c) => c.t + ':' + c.item.title)).toEqual(['lib:Heat', 'add:Heat 2'])
+    expect(searchCells('movies', 'heat', lib, found, trending, false, false, hide).map((c) => c.t)).toEqual(['lib'])
   })
 })

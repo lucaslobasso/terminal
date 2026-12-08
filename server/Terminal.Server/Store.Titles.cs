@@ -17,6 +17,37 @@ public sealed partial class Store
         // json = the parsed provider list (TerminalJson List<WatchProvider>), or "null" when TMDB knows none in the region.
         Exec(c, "CREATE TABLE IF NOT EXISTS title_providers(kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY(kind, tmdb_id))");
         Exec(c, "CREATE TABLE IF NOT EXISTS letterboxd_ratings(kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, slug TEXT, avg_rating REAL, missing INTEGER NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY(kind, tmdb_id))");
+        // TMDB /movie|tv/{id} facts: vote_average (0-10) and original_language, both null when TMDB has none.
+        Exec(c, "CREATE TABLE IF NOT EXISTS title_tmdb(kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, vote REAL, language TEXT, fetched_at INTEGER NOT NULL, PRIMARY KEY(kind, tmdb_id))");
+    }
+
+    // ---- TMDB facts (rating, original language) ----
+
+    public (bool Known, double? Vote, string? Language, DateTimeOffset FetchedAt) GetTitleTmdb(string kind, int tmdbId, DateTimeOffset freshAfter)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT vote, language, fetched_at FROM title_tmdb WHERE kind = $k AND tmdb_id = $t AND fetched_at >= $f";
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$t", tmdbId);
+        cmd.Parameters.AddWithValue("$f", freshAfter.ToUnixTimeSeconds());
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return (false, null, null, default);
+        return (true, r.IsDBNull(0) ? null : r.GetDouble(0), r.IsDBNull(1) ? null : r.GetString(1), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(2)));
+    }
+
+    public void SetTitleTmdb(string kind, int tmdbId, double? vote, string? language, DateTimeOffset at)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO title_tmdb(kind, tmdb_id, vote, language, fetched_at) VALUES($k, $t, $v, $l, $f) " +
+                          "ON CONFLICT(kind, tmdb_id) DO UPDATE SET vote=$v, language=$l, fetched_at=$f";
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$t", tmdbId);
+        cmd.Parameters.AddWithValue("$v", (object?)vote ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$l", (object?)language ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$f", at.ToUnixTimeSeconds());
+        cmd.ExecuteNonQuery();
     }
 
     // ---- Watch providers ----

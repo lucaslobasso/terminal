@@ -13,6 +13,7 @@ export const MAX_BATCH = 200
 
 export interface LookupEntry {
   rating: number | null
+  tmdbRating: number | null
   streamingOn: string[]
   at: number
   /** Times it was asked (a rating-less answer is asked twice). */
@@ -95,7 +96,7 @@ export class LookupStore {
       delete this.inflight[key]
       const a = by[key]
       const tries = (this.entries[key] ? this.entries[key].tries : 0) + 1
-      this.entries[key] = { rating: a ? a.letterboxdRating : null, streamingOn: a ? a.streamingOn : [], at: this.now(), tries }
+      this.entries[key] = { rating: a ? a.letterboxdRating : null, tmdbRating: a ? a.tmdbRating : null, streamingOn: a ? a.streamingOn : [], at: this.now(), tries }
       if (tries === 1 && (!a || a.letterboxdRating == null)) {
         const i = key.indexOf(':')
         retry.push({ kind: key.slice(0, i) as 'movie' | 'series', tmdbId: parseInt(key.slice(i + 1), 10) })

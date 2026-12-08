@@ -87,7 +87,6 @@ function Hero(props: { picks: HeroPick[]; active: boolean }) {
       it.kind === 'movie' && it.durationMs ? remaining(it) || runtime(it.durationMs) : '',
       it.kind === 'series' && info && info.genres ? info.genres.slice(0, 2).join(', ') : '',
       it.rating ? '★ ' + it.rating.toFixed(1) : '',
-      it.officialRating,
     ])
   const overview = (it.kind === 'episode' && it.overview) || (info && info.overview) || ''
 
@@ -212,7 +211,7 @@ export function Home(props: { active: boolean }) {
       <div>
         {picks.length ? <Hero picks={picks} active={props.active} /> : <div class="hero-none" />}
         {data.continueWatching.length ? (
-          <Row title="Continue watching" lead>
+          <Row title="Continue watching">
             {data.continueWatching.map((it) => (
               <Card key={it.id} item={it} variant="thumb" first={!picks.length} onSelect={nav.open} onMenu={menu(true)} />
             ))}

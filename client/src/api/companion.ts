@@ -128,6 +128,8 @@ export interface DiscoverItem {
   streamingOn: string[]
   /** Letterboxd's average rating, 0-5; null when unknown. */
   letterboxdRating: number | null
+  /** TMDB's vote average, 0-10; null when unknown. */
+  tmdbRating: number | null
 }
 
 /** A streaming service the admin can pick in Settings. */
@@ -142,6 +144,7 @@ export interface TitleLookup {
   kind: 'movie' | 'series'
   tmdbId: number
   letterboxdRating: number | null
+  tmdbRating: number | null
   streamingOn: string[]
 }
 
@@ -471,6 +474,7 @@ export function discoverFromWire(r: any): DiscoverItem {
   const item = Object.assign({}, r, {
     anime: !!(r && r.anime), progress: progressFromWire(r && r.progress),
     streamingOn: namesFromWire(r && r.streamingOn), letterboxdRating: ratingFromWire(r && r.letterboxdRating),
+    tmdbRating: ratingFromWire(r && r.tmdbRating),
   }) as DiscoverItem
   const providers = providersFromWire(r && r.providers)
   if (providers.length) item.providers = providers
@@ -526,7 +530,7 @@ export function lookupFromWire(v: any): TitleLookup[] {
   const out: TitleLookup[] = []
   for (const x of v) {
     if (!x || typeof x.tmdbId !== 'number' || (x.kind !== 'movie' && x.kind !== 'series')) continue
-    out.push({ kind: x.kind, tmdbId: x.tmdbId, letterboxdRating: ratingFromWire(x.letterboxdRating), streamingOn: namesFromWire(x.streamingOn) })
+    out.push({ kind: x.kind, tmdbId: x.tmdbId, letterboxdRating: ratingFromWire(x.letterboxdRating), tmdbRating: ratingFromWire(x.tmdbRating), streamingOn: namesFromWire(x.streamingOn) })
   }
   return out
 }

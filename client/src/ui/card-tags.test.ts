@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VNode } from 'preact'
-import { CardTags, streamingBadge, streamingConfirmText } from './card-tags'
+import { CardTags, ratingTagText, streamingConfirmText } from './card-tags'
 import { ratingChips } from './ratings'
 import { isMine } from './where-to-watch'
 
@@ -13,43 +13,33 @@ function flat(n: unknown): VNode[] {
 }
 const spans = (n: unknown) => flat(n).filter((v) => v.type === 'span') as VNode<{ class: string; title?: string; children: string }>[]
 
-describe('streamingBadge', () => {
-  it('is nothing without services', () => {
-    expect(streamingBadge(undefined)).toBeNull()
-    expect(streamingBadge([])).toBeNull()
-  })
-  it('names the first service, counts the rest and lists all in the title', () => {
-    expect(streamingBadge(['Netflix'])).toEqual({ text: 'Netflix', title: 'On Netflix' })
-    expect(streamingBadge(['Netflix', 'Max', 'Disney Plus'])).toEqual({ text: 'Netflix +2', title: 'On Netflix, Max, Disney Plus' })
-  })
+describe('streamingConfirmText', () => {
   it('words the confirm with the first service', () => {
-    expect(streamingConfirmText(['Netflix', 'Max'])).toBe('On Netflix \u2014 add anyway?')
+    expect(streamingConfirmText(['Netflix', 'Max'])).toBe('On Netflix — add anyway?')
   })
 })
 
 describe('CardTags', () => {
   it('renders nothing when there is nothing to say', () => {
     expect(CardTags({})).toBeNull()
-    expect(CardTags({ rating: null, streamingOn: [] })).toBeNull()
-    expect(CardTags({ rating: 0 })).toBeNull()
+    expect(CardTags({ rating: null, tmdbRating: null })).toBeNull()
+    expect(CardTags({ rating: 0, tmdbRating: 0 })).toBeNull()
   })
   it('shows the Letterboxd average with the scrim badge', () => {
-    const s = spans(CardTags({ rating: 3.84 }))
+    const s = spans(CardTags({ rating: 3.84, tmdbRating: 7.4 }))
     expect(s).toHaveLength(1)
     expect(s[0].props.class).toBe('badge badge-scrim no-liga')
-    expect(s[0].props.children).toBe('\u2605 3.8')
+    expect(s[0].props.children).toBe('★ 3.8')
   })
-  it('shows the streaming flag with the secondary badge and a title', () => {
-    const s = spans(CardTags({ streamingOn: ['Netflix', 'Max'] }))
-    expect(s).toHaveLength(1)
-    expect(s[0].props.class).toBe('badge badge-secondary')
-    expect(s[0].props.children).toBe('Netflix +1')
-    expect(s[0].props.title).toBe('On Netflix, Max')
+  it('falls back to the TMDB rating', () => {
+    expect(ratingTagText(null, 7.43)).toBe('TMDB 7.4')
+    expect(ratingTagText(undefined, 8)).toBe('TMDB 8.0')
+    expect(spans(CardTags({ rating: null, tmdbRating: 6.1 }))[0].props.children).toBe('TMDB 6.1')
   })
-  it('puts rating, streaming flag and extra tags in that order', () => {
+  it('never shows a streaming flag, and puts extra tags after the rating', () => {
     const extra = { type: 'span', props: { class: 'badge badge-secondary', children: 'Auto' } } as unknown as VNode
-    const s = spans(CardTags({ rating: 4, streamingOn: ['Netflix'], children: extra }))
-    expect(s.map((x) => x.props.children)).toEqual(['\u2605 4.0', 'Netflix', 'Auto'])
+    const s = spans(CardTags({ rating: 4, children: extra }))
+    expect(s.map((x) => x.props.children)).toEqual(['★ 4.0', 'Auto'])
   })
 })
 

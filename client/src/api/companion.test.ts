@@ -114,7 +114,7 @@ describe('CompanionExtras', () => {
 
   it('shows the server message on a 409', async () => {
     reply(409, { error: 'Already in Radarr' })
-    const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null }
+    const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null, tmdbRating: null }
     const err = await new CompanionExtras('http://x', 't').request(item).catch((e) => e)
     expect(err).toBeInstanceOf(CompanionError)
     expect(err.message).toBe('Already in Radarr')
@@ -125,7 +125,7 @@ describe('CompanionExtras', () => {
     const err = await new CompanionExtras('http://x', 't').requestOptions().catch((e) => e)
     expect(err.message).toBe('Only an administrator can do that')
   })
-  const movie = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 7, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null }
+  const movie = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 7, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null, tmdbRating: null }
   const show = Object.assign({}, movie, { kind: 'series' as const, tmdbId: 8, tvdbId: 9 })
   const spy = (status: number, body: unknown) => {
     const calls: { url: string; method?: string; body?: string }[] = []
@@ -219,6 +219,9 @@ describe('streaming and rating fields', () => {
     expect(d.streamingOn).toEqual(['Netflix', 'Max'])
     expect(d.letterboxdRating).toBe(3.84)
     expect(discoverFromWire({ title: 'B', letterboxdRating: 0 }).letterboxdRating).toBeNull()
+    expect(discoverFromWire({ title: 'B' }).tmdbRating).toBeNull()
+    expect(discoverFromWire({ title: 'B', tmdbRating: 7.4 }).tmdbRating).toBe(7.4)
+    expect(watchlistFromWire({ items: [{ title: 'W', tmdbRating: 6.2 }] })[0].tmdbRating).toBe(6.2)
     expect(discoverFromWire({ title: 'B', streamingOn: 'Netflix' }).streamingOn).toEqual([])
     const w = watchlistFromWire({ items: [{ title: 'W', letterboxdRating: 4.1, streamingOn: ['Netflix'] }] })[0]
     expect(w.letterboxdRating).toBe(4.1)
@@ -230,7 +233,7 @@ describe('streaming and rating fields', () => {
     const real = g.fetch
     try {
       g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ title: 'A', rating: 6, tmdbRating: 7.4, streamingOn: ['Netflix'], letterboxdRating: 3.5 }) })
-      const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null }
+      const item = { kind: 'movie' as const, title: 'A', year: null, overview: null, posterUrl: null, tmdbId: 1, tvdbId: null, state: 'none' as const, anime: false, progress: null, streamingOn: [], letterboxdRating: null, tmdbRating: null }
       const d = await new CompanionExtras('http://x', 't').discoverDetail(item)
       expect(d.tmdbRating).toBe(7.4)
       expect(d.streamingOn).toEqual(['Netflix'])
@@ -248,8 +251,8 @@ describe('streaming and rating fields', () => {
     expect(servicesFromWire([{ id: 8, name: 'Netflix', logoUrl: 'https://l/n.png' }, { id: 'x', name: 'Bad' }, { id: 9, name: 'NoLogo', logoUrl: 'http://x' }, null]))
       .toEqual([{ id: 8, name: 'Netflix', logoUrl: 'https://l/n.png' }, { id: 9, name: 'NoLogo', logoUrl: null }])
     expect(servicesFromWire({})).toEqual([])
-    expect(lookupFromWire([{ kind: 'movie', tmdbId: 5, letterboxdRating: 3.2, streamingOn: ['Netflix'] }, { kind: 'show', tmdbId: 6 }, { kind: 'series', tmdbId: 7 }]))
-      .toEqual([{ kind: 'movie', tmdbId: 5, letterboxdRating: 3.2, streamingOn: ['Netflix'] }, { kind: 'series', tmdbId: 7, letterboxdRating: null, streamingOn: [] }])
+    expect(lookupFromWire([{ kind: 'movie', tmdbId: 5, letterboxdRating: 3.2, tmdbRating: 7.43, streamingOn: ['Netflix'] }, { kind: 'show', tmdbId: 6 }, { kind: 'series', tmdbId: 7 }]))
+      .toEqual([{ kind: 'movie', tmdbId: 5, letterboxdRating: 3.2, tmdbRating: 7.43, streamingOn: ['Netflix'] }, { kind: 'series', tmdbId: 7, letterboxdRating: null, tmdbRating: null, streamingOn: [] }])
     expect(titleInfoFromWire(null)).toEqual({ providers: [], tmdbRating: null, letterboxdRating: null, letterboxdUri: null, streamingOn: [], originalLanguage: null })
     expect(titleInfoFromWire({ providers: [{ id: 8, name: 'Netflix', kind: 'stream' }], tmdbRating: 7.4, letterboxdRating: 3.8, letterboxdUri: 'https://boxd.it/x', streamingOn: ['Netflix'], originalLanguage: 'ja' }))
       .toEqual({ providers: [{ id: 8, name: 'Netflix', logoUrl: null, kind: 'stream' }], tmdbRating: 7.4, letterboxdRating: 3.8, letterboxdUri: 'https://boxd.it/x', streamingOn: ['Netflix'], originalLanguage: 'ja' })

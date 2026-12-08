@@ -107,7 +107,7 @@ export interface HomeData {
   latest: { library: Library; items: MediaItem[] }[]
 }
 
-export type SortKey = 'name' | 'added' | 'year'
+export type SortKey = 'name' | 'added' | 'released' | 'rating'
 
 export interface AudioTrack {
   index: number

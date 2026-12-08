@@ -50,3 +50,12 @@ export function isSeriesFilter(v: unknown): v is KindFilter {
 export function pageOf(items: MediaItem[], start: number, limit: number): { items: MediaItem[]; total: number } {
   return { items: items.slice(start, start + limit), total: items.length }
 }
+
+/** The Search tabs (no All): a stored "all" from the old chips opens Movies. */
+export const SEARCH_TABS: { id: KindFilter; label: string }[] = [
+  { id: 'movies', label: 'Movies' }, { id: 'shows', label: 'Shows' }, { id: 'anime', label: 'Anime' },
+]
+
+export function searchTabOf(v: unknown): KindFilter {
+  return v === 'shows' || v === 'anime' ? v : 'movies'
+}

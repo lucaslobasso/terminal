@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { DiscoverItem } from '../../api/companion'
 import type { Page } from '../../api/types'
 import { ScreenFrame, useApp } from '../app'
-import { VirtualGrid, useReactivated } from '../components'
+import { Button, VirtualGrid, useReactivated } from '../components'
 import { DiscoverCardContent, shown, useAdd, useOpenDiscover } from '../discover'
-import { queueLine } from '../discover-state'
+import { effectiveQueueFilter, filterQueue, queueFilters, queueLine } from '../discover-state'
+import type { QueueFilter } from '../discover-state'
+import { loadJson, saveJson } from '../../store'
 
 const POLL_MS = 10000
 
@@ -16,6 +18,10 @@ export function Queue(props: { active: boolean }) {
   // Bumped to start over (back on the screen); `tick` reloads the visible cells in place (polling).
   const [reload, setReload] = useState(0)
   const [tick, setTick] = useState(0)
+  // The last list, for the chips' counts; the grid itself pages through the filtered list.
+  const [list, setList] = useState<DiscoverItem[]>([])
+  const [chosen, setChosen] = useState<string | null>(() => loadJson<string>('queueFilter'))
+  const filter: QueueFilter = effectiveQueueFilter(chosen, list)
   const cache = useRef<{ key: number; p: Promise<DiscoverItem[]> } | null>(null)
   const add = useAdd('queue|' + reload)
   const openDiscover = useOpenDiscover()
@@ -24,7 +30,7 @@ export function Queue(props: { active: boolean }) {
     if (!cache.current || cache.current.key !== reload) {
       const entry = { key: reload, p: extras.downloads() }
       // A failed load must not stick, so Retry asks the server again.
-      entry.p.catch(() => { if (cache.current === entry) cache.current = null })
+      entry.p.then((l) => { if (cache.current === entry) setList(l) }, () => { if (cache.current === entry) cache.current = null })
       cache.current = entry
     }
     return cache.current.p
@@ -33,6 +39,7 @@ export function Queue(props: { active: boolean }) {
   const refresh = (done?: () => void) => extras.downloads().then(
     (l) => {
       cache.current = { key: reload, p: Promise.resolve(l) }
+      setList(l)
       setTick((n) => n + 1)
       if (done) done()
     },
@@ -55,6 +62,7 @@ export function Queue(props: { active: boolean }) {
           (l) => {
             if (!live) return
             cache.current = { key: reload, p: Promise.resolve(l) }
+            setList(l)
             setTick((n) => n + 1)
           },
           (e) => { console.warn('downloads failed', e) },
@@ -69,7 +77,15 @@ export function Queue(props: { active: boolean }) {
   }, [props.active, reload])
 
   const fetchPage = (start: number, limit: number): Promise<Page<DiscoverItem>> =>
-    allItems().then((all) => ({ items: all.slice(start, start + limit), total: all.length }))
+    allItems().then((all) => {
+      const l = filterQueue(all, effectiveQueueFilter(chosen, all))
+      return { items: l.slice(start, start + limit), total: l.length }
+    })
+
+  const setFilter = (f: QueueFilter) => {
+    setChosen(f)
+    saveJson('queueFilter', f)
+  }
 
   const select = (item: DiscoverItem) => openDiscover(shown(item, 'downloading', item.progress))
   const menu = (item: DiscoverItem) => openDiscoverMenu({
@@ -80,6 +96,15 @@ export function Queue(props: { active: boolean }) {
   const header = (
     <div class="grid-header">
       <h1 class="page-title">Queue</h1>
+      {list.length ? (
+        <div class="filters" data-hscroll="">
+          {queueFilters(list).map((f, i) => (
+            <Button key={f.id} first={i === 0} class={'btn-sm btn-chip' + (f.id === filter ? ' is-current' : '')} onClick={() => setFilter(f.id)}>
+              {f.label + ' ' + f.count}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 
@@ -93,12 +118,12 @@ export function Queue(props: { active: boolean }) {
         )}
         onSelect={select}
         onMenu={menu}
-        resetKey={'queue|' + reload}
+        resetKey={'queue|' + reload + '|' + filter}
         refresh={tick}
         active={props.active}
         header={header}
         autoFocus
-        emptyText="Nothing downloading"
+        emptyText={filter === 'all' ? 'Nothing downloading' : 'Nothing in this state'}
       />
     </ScreenFrame>
   )

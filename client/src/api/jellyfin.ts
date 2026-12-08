@@ -153,7 +153,9 @@ const IMAGES = 'enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1'
 const SORT: { [k in SortKey]: string } = {
   name: 'sortBy=SortName&sortOrder=Ascending',
   added: 'sortBy=DateCreated,SortName&sortOrder=Descending',
-  year: 'sortBy=ProductionYear,SortName&sortOrder=Descending',
+  released: 'sortBy=PremiereDate,ProductionYear,SortName&sortOrder=Descending',
+  // Jellyfin's community rating (from TMDB for most libraries); unrated titles sort last.
+  rating: 'sortBy=CommunityRating,SortName&sortOrder=Descending',
 }
 
 export class JellyfinAdapter implements MediaApi {

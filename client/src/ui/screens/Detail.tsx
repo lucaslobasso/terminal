@@ -335,7 +335,6 @@ export function Detail(props: { active: boolean; id: string }) {
   // The media server's own rating only when the companion has no TMDB one.
   if (item.rating && !(info && info.tmdbRating)) chips.push({ text: '★ ' + item.rating.toFixed(1), cls: 'chip-accent' })
   for (const c of ratingChips(info ? info.tmdbRating : null, info ? info.letterboxdRating : null)) chips.push(c)
-  if (item.officialRating) chips.push({ text: item.officialRating, cls: 'chip-outline' })
   if (!isSeries && item.durationMs) chips.push({ text: item.positionMs ? remaining(item) : endsAt(item) })
   for (const g of (item.genres || []).slice(0, 3)) chips.push({ text: g, cls: 'chip-outline' })
 
