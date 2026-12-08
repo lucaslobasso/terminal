@@ -8,7 +8,7 @@
 // `m`, never state variables, so long-lived callbacks cannot see stale values.
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { AudioTrack, Chapter, MediaItem, PlaybackPlan, PlaybackRequest, PlaybackState, Segment, SegmentKind, SubtitleTrack } from '../../api/types'
+import type { AudioTrack, Chapter, DeviceCaps, MediaItem, PlaybackPlan, PlaybackRequest, PlaybackState, Segment, SegmentKind, SubtitleTrack } from '../../api/types'
 import { AvPlayPlayer } from '../../player/avplay'
 import { Html5Player } from '../../player/html5'
 import { activeSkip, creditsTemplate, isUsableMark, resolveSkip } from '../../player/skip'
@@ -22,7 +22,9 @@ import type { Cue } from '../../player/subtitles'
 import { effectivePrefs, isSignsTrack, languageCode, languageLabel, pickAudio, pickSubtitle } from '../../player/tracks'
 import type { TrackChoice } from '../../player/tracks'
 import { flushRemoteLog, rlog } from '../transit/src/shell/remote-log'
+import { CODEC_ERROR } from '../../player/types'
 import type { Player, PlayerState } from '../../player/types'
+import { withoutHevc } from '../../api/profile'
 import * as fs from '../../fullscreen'
 import { hasAvPlay, isTizen, setMediaSession, setMediaTitle, setScreenSaver } from '../../platform'
 import type { Action } from '../../platform'
@@ -65,6 +67,9 @@ interface Mutable {
   player: Player | null
   kind: 'avplay' | 'html5'
   fellBack: boolean
+  /** Device caps for this player; drops HEVC after the browser failed to decode it. */
+  caps: DeviceCaps
+  codecFellBack: boolean
   /** The current player instance has reached 'playing' at least once. */
   started: boolean
   /** reportStart was sent for the current plan. */
@@ -113,10 +118,10 @@ interface Mutable {
   barText: string
 }
 
-function newMutable(): Mutable {
+function newMutable(caps: DeviceCaps): Mutable {
   return {
     dead: false, item: null, seriesKey: '', basePlan: null, plan: null, player: null,
-    kind: hasAvPlay() ? 'avplay' : 'html5', fellBack: false, started: false, reported: false,
+    kind: hasAvPlay() ? 'avplay' : 'html5', fellBack: false, caps, codecFellBack: false, started: false, reported: false,
     startMs: 0, state: 'loading', error: null, pos: 0, posAt: 0, dur: 0,
     wantAudio: -1, wantSub: -1, inPlaceFailed: false, reloadSeq: 0,
     pendingSeek: null, seekTimer: 0, seekCount: 0, seekAt: 0, seekDir: 0, settle: new SettleGate(), osdByMouse: false, lastSeekAt: 0, chapters: [],
@@ -188,7 +193,7 @@ function episodeLine(item: MediaItem): string {
 
 export function PlayerScreen(props: { active: boolean; id: string; restart: boolean }) {
   const { api, extras, caps, nav } = useApp()
-  const m = useState(newMutable)[0]
+  const m = useState(() => newMutable(caps))[0]
 
   const [item, setItem] = useState<MediaItem | null>(null)
   const [plan, setPlan] = useState<PlaybackPlan | null>(null)
@@ -407,6 +412,21 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     destroyPlayer()
   }
 
+  async function retryWithoutHevc(id: string): Promise<void> {
+    const seq = ++m.reloadSeq
+    try {
+      const base = await api.playback(id, m.caps, {})
+      if (m.dead || seq !== m.reloadSeq) return
+      m.basePlan = base
+      const req = requestFor(m.wantAudio, m.wantSub)
+      const p = Object.keys(req).length ? await api.playback(id, m.caps, req) : base
+      if (m.dead || seq !== m.reloadSeq) return
+      loadPlan(p, m.startMs)
+    } catch (e) {
+      fail(messageOf(e, 'This video cannot be played'))
+    }
+  }
+
   function onState(s: PlayerState, msg?: string): void {
     if (m.dead) return
     if (s !== m.state || msg) {
@@ -420,6 +440,15 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
         m.fellBack = true
         m.kind = 'html5'
         loadPlan(m.plan, m.startMs)
+        return
+      }
+      // The browser's HEVC support can turn out to be a lie: ask again for a transcode.
+      if (msg === CODEC_ERROR && !m.started && !m.codecFellBack && m.item
+        && (m.caps.videoCodecs.indexOf('hevc') >= 0 || m.caps.hlsVideoCodecs.indexOf('hevc') >= 0)) {
+        m.codecFellBack = true
+        m.caps = withoutHevc(m.caps)
+        rlog('player', 'codec error, retrying without hevc')
+        retryWithoutHevc(m.item.id)
         return
       }
       fail(msg || 'The video could not be played')
@@ -510,7 +539,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
     const pos = m.pendingSeek !== null ? m.pendingSeek : currentPos()
     let p: PlaybackPlan
     try {
-      p = await api.playback(item.id, caps, requestFor(m.wantAudio, m.wantSub))
+      p = await api.playback(item.id, m.caps, requestFor(m.wantAudio, m.wantSub))
     } catch (e) {
       if (m.dead || seq !== m.reloadSeq) return
       m.wantAudio = prevAudio
@@ -977,7 +1006,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
 
       let base: PlaybackPlan
       try {
-        base = await api.playback(it.id, caps, {})
+        base = await api.playback(it.id, m.caps, {})
       } catch (e) {
         fail(messageOf(e, 'This video cannot be played'))
         return
@@ -1004,7 +1033,7 @@ export function PlayerScreen(props: { active: boolean; id: string; restart: bool
       const req = requestFor(audio, sub)
       if (Object.keys(req).length) {
         try {
-          p = await api.playback(it.id, caps, req)
+          p = await api.playback(it.id, m.caps, req)
         } catch (e) {
           // Play with the server's defaults rather than not at all.
           p = base

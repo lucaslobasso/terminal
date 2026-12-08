@@ -3,6 +3,12 @@
 
 import type { DeviceCaps } from './types'
 
+/** The same caps without HEVC, for a browser whose decoder turned out not to handle it. */
+export function withoutHevc(caps: DeviceCaps): DeviceCaps {
+  const not = (c: string) => c !== 'hevc'
+  return { ...caps, videoCodecs: caps.videoCodecs.filter(not), hlsVideoCodecs: caps.hlsVideoCodecs.filter(not), hevc10bit: false }
+}
+
 function can(video: HTMLVideoElement, type: string): boolean {
   try {
     return video.canPlayType(type).replace(/no/, '') !== ''
@@ -40,6 +46,10 @@ export function tizenCaps(): DeviceCaps {
 export function browserCaps(): DeviceCaps {
   const v = document.createElement('video')
   const hevc = can(v, 'video/mp4; codecs="hvc1.1.6.L120.90"') || can(v, 'video/mp4; codecs="hev1.1.6.L120.90"')
+  // Firefox says "probably" for HEVC and then fails in MediaSource, so an HLS copy of it also
+  // needs MSE to agree (hls.js plays through MSE).
+  const hevcMse = hevc && typeof MediaSource !== 'undefined' && !!MediaSource.isTypeSupported
+    && MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"')
   const hevc10 = can(v, 'video/mp4; codecs="hvc1.2.4.L120.90"')
   const videoCodecs = ['h264']
   if (hevc) videoCodecs.push('hevc')
@@ -67,7 +77,7 @@ export function browserCaps(): DeviceCaps {
     videoCodecs,
     audioCodecs,
     hlsAudioCodecs,
-    hlsVideoCodecs: hevc ? ['h264', 'hevc'] : ['h264'],
+    hlsVideoCodecs: hevcMse ? ['h264', 'hevc'] : ['h264'],
     hevc10bit: hevc10,
     videoRanges: ['SDR', 'HDR10', 'HLG', 'DOVIWithHDR10', 'DOVIWithHLG', 'DOVIWithSDR'],
     maxAudioChannels: 6,

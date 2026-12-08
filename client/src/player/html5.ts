@@ -1,6 +1,7 @@
 // Player on a plain <video> element. HLS goes through hls.js in browsers that cannot play
 // it themselves; Safari and Tizen play HLS natively.
 
+import { CODEC_ERROR, isCodecErrorDetails } from './types'
 import type { Player, PlayerEvents, PlayerSource } from './types'
 
 declare const __TIZEN__: boolean
@@ -58,6 +59,11 @@ export class Html5Player implements Player {
         this.hls = hls
         hls.on(Hls.Events.ERROR, (_e: unknown, data: any) => {
           if (!data.fatal || this.dead) return
+          // A codec the browser cannot decode: recovering would only go silent (endless spinner).
+          if (isCodecErrorDetails(String(data.details))) {
+            this.events.onState('error', CODEC_ERROR)
+            return
+          }
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) {
             this.recovered = true
             hls.recoverMediaError()
