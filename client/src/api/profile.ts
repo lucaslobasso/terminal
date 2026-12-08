@@ -29,6 +29,9 @@ export function tizenCaps(): DeviceCaps {
     hevc10bit: true,
     videoRanges: ['SDR', 'HDR10', 'HDR10Plus', 'HLG', 'DOVIWithHDR10', 'DOVIWithHDR10Plus', 'DOVIWithHLG', 'DOVIWithSDR'],
     maxAudioChannels: 6,
+    // A Tizen 5.0 TV refused a 4K h264 transcode (Dolby Vision-only source, 42 Mbps) with
+    // PLAYER_ERROR_NOT_SUPPORTED_FILE in both AVPlay and <video>. 1080p h264 plays.
+    h264MaxWidth: 1920,
     firstAudioOnly: false,
   }
 }

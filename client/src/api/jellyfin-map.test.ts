@@ -274,6 +274,13 @@ describe('toDeviceProfile', () => {
     expect(h264.Conditions).toContainEqual({ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false })
   })
 
+  it('caps the h264 width only when the device sets one', () => {
+    const find = (c: DeviceCaps) => toDeviceProfile(c).CodecProfiles.filter((x: { Codec: string }) => x.Codec === 'h264')[0]
+    expect(find(caps).Conditions).not.toContainEqual(expect.objectContaining({ Property: 'Width' }))
+    expect(find({ ...caps, h264MaxWidth: 1920 }).Conditions)
+      .toContainEqual({ Condition: 'LessThanEqual', Property: 'Width', Value: '1920', IsRequired: false })
+  })
+
   it('allows 10 bit hevc only when enabled', () => {
     const find = (c: DeviceCaps) => toDeviceProfile(c).CodecProfiles.filter((x: { Codec: string }) => x.Codec === 'hevc')[0]
     const off = find(caps)

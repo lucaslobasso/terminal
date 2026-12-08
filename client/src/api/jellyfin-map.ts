@@ -251,12 +251,15 @@ function codecProfile(codec: string, conditions: [string, string, string][]): Dt
 
 /** Describes the device to Jellyfin so it only converts what the device cannot play. */
 export function toDeviceProfile(caps: DeviceCaps): Dto {
+  const h264: [string, string, string][] = [
+    ['EqualsAny', 'VideoProfile', 'high|main|baseline|constrained baseline|constrained high'],
+    ['LessThanEqual', 'VideoBitDepth', '8'],
+    ['LessThanEqual', 'VideoLevel', '52'],
+  ]
+  // Jellyfin turns this into MaxWidth on the transcode URL, so it scales the picture down.
+  if (caps.h264MaxWidth) h264.push(['LessThanEqual', 'Width', String(caps.h264MaxWidth)])
   const codecProfiles: Dto[] = [
-    codecProfile('h264', [
-      ['EqualsAny', 'VideoProfile', 'high|main|baseline|constrained baseline|constrained high'],
-      ['LessThanEqual', 'VideoBitDepth', '8'],
-      ['LessThanEqual', 'VideoLevel', '52'],
-    ]),
+    codecProfile('h264', h264),
     codecProfile('hevc', [
       ['EqualsAny', 'VideoProfile', caps.hevc10bit ? 'main|main 10' : 'main'],
       ['LessThanEqual', 'VideoBitDepth', caps.hevc10bit ? '10' : '8'],
