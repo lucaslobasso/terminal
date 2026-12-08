@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Server tests
+        working-directory: server
+        run: dotnet test --nologo
+      - name: Client install
+        working-directory: client
+        run: npm ci --no-fund --no-audit
+      - name: transit-ui vendored copy unchanged
+        working-directory: client
+        run: npm run transit:verify
+      - name: Client typecheck and tests
+        working-directory: client
+        run: npm run typecheck && npm test
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f docker/Dockerfile -t terminal:ci .
+      - name: Smoke test
+        run: |
+          docker run -d --name t -p 7335:7335 -e JELLYFIN_URL=http://jellyfin.invalid:8096 terminal:ci
+          for i in $(seq 1 60); do curl -sf localhost:7335/api/health && break; sleep 2; done
+          echo
+          docker logs t
+          curl -sf localhost:7335/api/health > /dev/null || { echo "health check failed"; exit 1; }
+          curl -sf localhost:7335/ | grep -q '<div id="app">' || { echo "web client not served"; exit 1; }
+      - name: Push to GHCR
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          tag=latest
+          case "$GITHUB_REF" in refs/tags/v*) tag="${GITHUB_REF#refs/tags/v}";; esac
+          docker tag terminal:ci ghcr.io/lucaslobasso/terminal:$tag
+          docker push ghcr.io/lucaslobasso/terminal:$tag

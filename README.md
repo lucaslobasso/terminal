@@ -71,14 +71,17 @@ Out of scope: music, photos, live TV, plugins, cloud accounts and remote access.
 
 ### 1. Server (Docker)
 
-There is no prebuilt image yet; Compose builds it from this repository (a few minutes the first time).
+A prebuilt image is published to the GitHub Container Registry as `ghcr.io/lucaslobasso/terminal` (`latest` follows `main`, version tags follow releases; linux/amd64).
 
 ```bash
 git clone https://github.com/lucaslobasso/terminal.git
 cd terminal/docker
 cp .env.example .env      # set JELLYFIN_URL, then any optional features
-docker compose up -d --build
+docker compose pull       # the prebuilt image
+docker compose up -d
 ```
+
+**Build from source instead** (any architecture, a few minutes the first time): `docker compose up -d --build`.
 
 The smallest `.env` is one line, the Jellyfin address as other devices on your network reach it (not `localhost`):
 
@@ -88,7 +91,7 @@ JELLYFIN_URL=http://192.168.1.10:8096
 
 Open `http://<your-host>:7335` and sign in with your Jellyfin user. The database lives in `docker/data/`.
 
-**No Jellyfin yet?** The compose file has an optional Jellyfin service behind the `jellyfin` profile: set `MEDIA_PATH` to your media folder (mounted read-only), run `docker compose --profile jellyfin up -d --build`, finish Jellyfin's setup wizard on port 8096 and add your libraries.
+**No Jellyfin yet?** The compose file has an optional Jellyfin service behind the `jellyfin` profile: set `MEDIA_PATH` to your media folder (mounted read-only), run `docker compose --profile jellyfin up -d`, finish Jellyfin's setup wizard on port 8096 and add your libraries.
 
 #### A complete compose example
 
@@ -97,9 +100,11 @@ If you already run Jellyfin and the *arr apps in Docker, put Terminal on the sam
 ```yaml
 services:
   terminal:
-    build:
-      context: https://github.com/lucaslobasso/terminal.git#main
-      dockerfile: docker/Dockerfile
+    image: ghcr.io/lucaslobasso/terminal:latest
+    # Or build from source instead of the image:
+    # build:
+    #   context: https://github.com/lucaslobasso/terminal.git#main
+    #   dockerfile: docker/Dockerfile
     container_name: terminal
     ports:
       - "7335:7335"
@@ -293,7 +298,7 @@ Only Jellyfin administrators can delete. Titles Radarr or Sonarr do not manage c
 cd terminal
 git pull
 cd docker
-docker compose up -d --build
+docker compose pull && docker compose up -d     # or: docker compose up -d --build (from source)
 ```
 
 TVs then offer the new interface themselves (**Update available**, or **Settings > TV app > Check for updates**). Reinstall the `.wgt` only when the TV says **A new TV app is needed**. For the Windows app, download the new zip, or run `windows/publish.ps1` and `windows/install.ps1` again (your `terminal.json` is kept).

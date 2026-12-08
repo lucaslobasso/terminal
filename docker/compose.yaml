@@ -1,7 +1,9 @@
-# Run from this folder:  docker compose up -d --build
-# With the bundled Jellyfin: docker compose --profile jellyfin up -d --build
+# Run from this folder:  docker compose pull && docker compose up -d   (prebuilt image from GHCR)
+# Build from source instead: docker compose up -d --build
+# With the bundled Jellyfin: add --profile jellyfin
 services:
   terminal:
+    image: ghcr.io/lucaslobasso/terminal:latest
     build:
       context: ..
       dockerfile: docker/Dockerfile

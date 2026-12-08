@@ -30,6 +30,9 @@ RUN case "$TARGETARCH" in \
 
 # 3. Runtime
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine
+LABEL org.opencontainers.image.source="https://github.com/lucaslobasso/terminal"
+LABEL org.opencontainers.image.description="Terminal: Jellyfin client for Samsung TVs, browsers and Windows, with its companion server"
+LABEL org.opencontainers.image.licenses="MIT"
 RUN addgroup -S terminal && adduser -S -G terminal -H -s /sbin/nologin terminal \
  && mkdir /data /transit && chown terminal:terminal /data /transit
 WORKDIR /app
