@@ -4,6 +4,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { MediaItem, Page } from '../../api/types'
 import type { TitleInfo, TranscodeInfo, TranscodeStatus } from '../../api/companion'
+import { tvPlayability } from '../../api/playable'
+import type { Playability } from '../../api/playable'
+import { ENCODE_UNSUPPORTED, tvSummary } from '../tv-flag'
 import { lookupKey, tmdbRefOf } from '../../api/title-lookup'
 import { youtubeIdFromUrl } from '../../api/youtube'
 import { rlog } from '../transit/src/shell/remote-log'
@@ -104,6 +107,8 @@ export function Detail(props: { active: boolean; id: string }) {
   const [dim, setDim] = useState(false)
   const [tc, setTc] = useState<TranscodeInfo | null>(null)
   const [info, setInfo] = useState<TitleInfo | null>(null)
+  // Episodes that the TVs cannot play as they are (judged against the Tizen caps, any device).
+  const [tvBad, setTvBad] = useState<{ [id: string]: Playability }>({})
 
   const st = useAsync<DetailData>(async () => {
     let item = await api.item(props.id)
@@ -143,6 +148,24 @@ export function Detail(props: { active: boolean; id: string }) {
     extras.titleInfo(itemRef.kind, itemRef.tmdbId).then((i) => { if (live) setInfo(i) }, () => undefined)
     return () => { live = false }
   }, [infoKey])
+
+  // Which episodes the TVs cannot play without re-encoding. Failures just hide the markers.
+  const isSeriesItem = !!data && data.item.kind === 'series'
+  useEffect(() => {
+    setTvBad({})
+    if (!isSeriesItem || !itemId) return
+    let live = true
+    api.seriesFiles(itemId).then((eps) => {
+      if (!live) return
+      const bad: { [id: string]: Playability } = {}
+      for (const ep of eps) {
+        const p = ep.video ? tvPlayability(ep.video) : null
+        if (p && !p.ok) bad[ep.id] = p
+      }
+      setTvBad(bad)
+    }, () => undefined)
+    return () => { live = false }
+  }, [itemId, isSeriesItem, refresh])
 
   // Transcode state (Unmanic): fetched once, then every 5 s while something is transcoding or queued
   // and the screen is active. Failures hide the status.
@@ -345,6 +368,12 @@ export function Detail(props: { active: boolean; id: string }) {
     chips.push({ text: transcodeLabel(tc.status, tc.progress), cls: tc.status === 'done' ? 'chip-accent' : 'chip-outline' })
   }
 
+  const tvMovie = !isSeries && item.video ? tvPlayability(item.video) : null
+  if (tvMovie && !tvMovie.ok) {
+    chips.push({ text: ENCODE_UNSUPPORTED + (tvMovie.reason ? ' · ' + tvMovie.reason : ''), cls: 'chip-outline' })
+  }
+  const tvLine = isSeries ? tvSummary(Object.keys(tvBad).map((k) => tvBad[k])) : ''
+
   const people = item.people || []
   const directors = people.filter((p) => p.kind === 'director').map((p) => p.name)
   const cast = people.filter((p) => p.kind === 'actor')
@@ -369,6 +398,7 @@ export function Detail(props: { active: boolean; id: string }) {
           </div>
         ) : null}
         {tcLine ? <p class="credits-line">{tcLine}</p> : null}
+        {tvLine ? <p class="credits-line">{tvLine}</p> : null}
         {item.overview ? <p class="overview detail-overview">{item.overview}</p> : null}
         {credits ? <p class="credits-line">{credits}</p> : null}
         {info ? <WhereToWatch providers={info.providers} streamingOn={info.streamingOn} /> : null}
@@ -440,6 +470,7 @@ export function Detail(props: { active: boolean; id: string }) {
               subtitle={joinDot([
                 remaining(ep) || (ep.durationMs ? runtime(ep.durationMs) : ''),
                 tcByEpisode[ep.id] ? transcodeMark(tcByEpisode[ep.id].status, tcByEpisode[ep.id].progress) : '',
+                tvBad[ep.id] ? ENCODE_UNSUPPORTED : '',
               ])}
             />
           )}

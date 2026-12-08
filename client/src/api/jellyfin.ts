@@ -2,7 +2,7 @@
 
 import {
   buildPlan, mapItem, mapLatest, mapLibraries, mapSegments, mergeContinueWatching, msToTicks,
-  orderSeasons, playbackInfoBody,
+  orderSeasons, playbackInfoBody, directPlayBlocked,
 } from './jellyfin-map'
 import { filterHidden } from './hidden'
 import { pickByIds } from './provider-match'
@@ -147,7 +147,7 @@ const LIST_FIELDS = 'PrimaryImageAspectRatio,ProviderIds'
 /** What Search needs on top: ids to match against requests, and what tells anime. */
 const SEARCH_FIELDS = ',Genres,ProductionLocations'
 /** Extra data only the detail screen needs. */
-const DETAIL_FIELDS = 'People,ProviderIds,RemoteTrailers,LocalTrailerCount,CanDelete,Studios,Taglines'
+const DETAIL_FIELDS = 'People,ProviderIds,RemoteTrailers,LocalTrailerCount,CanDelete,Studios,Taglines,MediaSources'
 const IMAGES = 'enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1'
 
 const SORT: { [k in SortKey]: string } = {
@@ -258,6 +258,11 @@ export class JellyfinAdapter implements MediaApi {
     return { items: (r.Items || []).map(mapItem), total: r.TotalRecordCount || 0 }
   }
 
+  async seriesFiles(seriesId: string): Promise<MediaItem[]> {
+    const r = await this.get('/Shows/' + seriesId + '/Episodes?' + this.uid + '&fields=MediaSources&enableImages=false&enableUserData=false')
+    return (r.Items || []).map(mapItem)
+  }
+
   async nextUp(seriesId: string): Promise<MediaItem | null> {
     const r = await this.get('/Shows/NextUp?' + this.uid + '&seriesId=' + seriesId + '&limit=1&fields=' + LIST_FIELDS + '&' + IMAGES)
     if (r.Items && r.Items.length) return mapItem(r.Items[0])
@@ -347,8 +352,12 @@ export class JellyfinAdapter implements MediaApi {
   private sources: { [itemId: string]: string } = {}
 
   async playback(itemId: string, caps: DeviceCaps, req: PlaybackRequest): Promise<PlaybackPlan> {
-    const info = await this.call('POST', '/Items/' + itemId + '/PlaybackInfo?' + this.uid,
-      playbackInfoBody(this.s.userId, caps, req, this.sources[itemId]))
+    const ask = (r: PlaybackRequest) => this.call('POST', '/Items/' + itemId + '/PlaybackInfo?' + this.uid,
+      playbackInfoBody(this.s.userId, caps, r, this.sources[itemId]))
+    let info = await ask(req)
+    // Belt and braces: the profile already rules these out, but a raw Dolby Vision-only file
+    // must never reach a TV that cannot show it, so a direct-play offer for one is refused.
+    if (!req.forceRemux && directPlayBlocked(info, caps)) info = await ask({ ...req, forceRemux: true })
     const plan = buildPlan(itemId, info, this.s.serverUrl, this.s.token, caps, req)
     this.sources[itemId] = plan.mediaSourceId
     return plan

@@ -17,29 +17,47 @@ function can(video: HTMLVideoElement, type: string): boolean {
   }
 }
 
+/** h264 profiles every target plays (the device profile and `tvPlayability` both use these). */
+export const H264_PROFILES = ['high', 'main', 'baseline', 'constrained baseline', 'constrained high']
+/** Highest h264 level (5.2) the device profile allows. */
+export const H264_MAX_LEVEL = 52
+
 /**
- * Samsung TVs from 2019 on (Tizen 5.0+). Based on Samsung's published format tables:
- * no DTS and no TrueHD since the 2018 models, and no Dolby Vision on any Samsung TV.
- * AV1 arrived with the 2020 models, so it is probed instead of assumed.
+ * Samsung TVs from 2019 on (Tizen 5.0+), without runtime probing. Based on Samsung's published
+ * format tables: no DTS and no TrueHD since the 2018 models, and no Dolby Vision on any Samsung
+ * TV. Also what the library's "Encode unsupported" flag is judged against (`tvPlayability`), so
+ * AV1 is left out here: the 2019 models have no AV1 decoder.
  */
+export const TIZEN_CAPS: DeviceCaps = {
+  containers: ['mkv', 'mp4', 'm4v', 'mov', 'ts', 'mpegts', 'webm', 'avi'],
+  videoCodecs: ['h264', 'hevc', 'vp9', 'mpeg2video', 'mpeg4', 'vc1'],
+  audioCodecs: ['aac', 'mp3', 'ac3', 'eac3', 'flac', 'opus', 'vorbis', 'pcm_s16le', 'pcm_s24le'],
+  hlsAudioCodecs: ['aac', 'ac3', 'eac3'],
+  // HEVC first: Jellyfin encodes in the first codec it can, so a video transcode comes out as
+  // 4K HEVC (10-bit HDR10 kept) instead of 1080p h264. Needs "Allow encoding in HEVC format"
+  // on the server; without it Jellyfin falls back to h264, which h264MaxWidth then cannot cap
+  // (Jellyfin only applies the width limit of the first codec).
+  hlsVideoCodecs: ['hevc', 'h264'],
+  hevc10bit: true,
+  // 'DOVI' (Dolby Vision without an HDR10/HLG/SDR base, e.g. profile 5) is left out on purpose:
+  // the TVs cannot show it, so Jellyfin re-encodes it with tone mapping.
+  videoRanges: ['SDR', 'HDR10', 'HDR10Plus', 'HLG', 'DOVIWithHDR10', 'DOVIWithHDR10Plus', 'DOVIWithHLG', 'DOVIWithSDR'],
+  maxAudioChannels: 6,
+  // A Tizen 5.0 TV refused a 4K h264 transcode (Dolby Vision-only source, 42 Mbps) with
+  // PLAYER_ERROR_NOT_SUPPORTED_FILE in both AVPlay and <video>. 1080p h264 plays.
+  h264MaxWidth: 1920,
+  // 4K WEB-DLs (15-30 Mbps) still play as they are; a transcode is held to this, since a
+  // 42 Mbps 4K h264 stream stuttered on the TV. Files above it (UHD remuxes) get re-encoded.
+  maxStreamingBitrate: 40000000,
+  firstAudioOnly: false,
+}
+
+/** The TV's caps, plus AV1 when this TV (2020 models on) decodes it. */
 export function tizenCaps(): DeviceCaps {
   const v = document.createElement('video')
-  const videoCodecs = ['h264', 'hevc', 'vp9', 'mpeg2video', 'mpeg4', 'vc1']
+  const videoCodecs = TIZEN_CAPS.videoCodecs.slice()
   if (can(v, 'video/mp4; codecs="av01.0.08M.08"')) videoCodecs.push('av1')
-  return {
-    containers: ['mkv', 'mp4', 'm4v', 'mov', 'ts', 'mpegts', 'webm', 'avi'],
-    videoCodecs,
-    audioCodecs: ['aac', 'mp3', 'ac3', 'eac3', 'flac', 'opus', 'vorbis', 'pcm_s16le', 'pcm_s24le'],
-    hlsAudioCodecs: ['aac', 'ac3', 'eac3'],
-    hlsVideoCodecs: ['h264', 'hevc'],
-    hevc10bit: true,
-    videoRanges: ['SDR', 'HDR10', 'HDR10Plus', 'HLG', 'DOVIWithHDR10', 'DOVIWithHDR10Plus', 'DOVIWithHLG', 'DOVIWithSDR'],
-    maxAudioChannels: 6,
-    // A Tizen 5.0 TV refused a 4K h264 transcode (Dolby Vision-only source, 42 Mbps) with
-    // PLAYER_ERROR_NOT_SUPPORTED_FILE in both AVPlay and <video>. 1080p h264 plays.
-    h264MaxWidth: 1920,
-    firstAudioOnly: false,
-  }
+  return { ...TIZEN_CAPS, videoCodecs }
 }
 
 /** A desktop or mobile browser, probed at runtime. */
