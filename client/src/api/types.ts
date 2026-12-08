@@ -189,6 +189,11 @@ export interface DeviceCaps {
   /** Dynamic range formats the screen shows correctly, e.g. SDR, HDR10, HLG. */
   videoRanges: string[]
   maxAudioChannels: number
+  /**
+   * Widest h264 picture the device accepts. Also caps the size of a video transcode, which
+   * Jellyfin makes in h264 at the source size unless told otherwise.
+   */
+  h264MaxWidth?: number
   /** True when the player can only play the first audio track of a raw file. */
   firstAudioOnly: boolean
 }
