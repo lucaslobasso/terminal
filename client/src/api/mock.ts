@@ -5,7 +5,7 @@
 // builds tree-shake it away. Keep it free of top-level side effects for that reason.
 
 import type {
-  Chapter, HiddenEntry, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, Person,
+  Chapter, HiddenEntry, VideoFile, HomeData, ImageRef, Library, MediaApi, MediaItem, Page, PlaybackPlan, Person,
   Segment, SortKey, SubtitleTrack, UserSummary,
 } from './types'
 import { filterHidden } from './hidden'
@@ -235,6 +235,14 @@ function build(): Store {
 }
 
 /** Chapters spread over the runtime, with stills (the last one has none, as on many files). */
+/** A file's video stream: mostly 4K HEVC; some Dolby Vision-only or AV1 ("Encode unsupported"). */
+function mockVideo(id: string): VideoFile {
+  const h = hash(id)
+  if (h % 5 === 0) return { container: 'mkv', codec: 'hevc', profile: 'Main 10', bitDepth: 10, width: 3840, rangeType: 'DOVI', bitrate: 26000000 }
+  if (h % 11 === 0) return { container: 'mkv', codec: 'av1', profile: 'Main', bitDepth: 10, width: 3840, rangeType: 'HDR10', bitrate: 12000000 }
+  return { container: 'mkv', codec: 'hevc', profile: 'Main 10', bitDepth: 10, width: 3840, rangeType: 'HDR10', bitrate: 18000000 }
+}
+
 function mockChapters(it: MediaItem): Chapter[] {
   const names = it.kind === 'episode'
     ? ['Cold open', 'Opening', 'Part A', 'Part B', 'Ending', 'Preview']
@@ -333,6 +341,7 @@ export class MockApi implements MediaApi {
       out.canDelete = true
     }
     if ((it.kind === 'movie' || it.kind === 'episode') && it.durationMs) out.chapters = mockChapters(it)
+    if (it.kind === 'movie' || it.kind === 'episode') out.video = mockVideo(it.id)
     return delay(out, 80)
   }
 
@@ -343,6 +352,14 @@ export class MockApi implements MediaApi {
   async episodes(_seriesId: string, seasonId: string, start: number, limit: number): Promise<Page<MediaItem>> {
     const ids = this.s.episodes[seasonId] || []
     return delay({ items: this.list(ids.slice(start, start + limit)), total: ids.length })
+  }
+
+  async seriesFiles(seriesId: string): Promise<MediaItem[]> {
+    const ids = (this.s.seasons[seriesId] || []).reduce((acc: string[], sid) => acc.concat(this.s.episodes[sid] || []), [])
+    return delay(ids.map((id) => {
+      const it = this.s.items[id]
+      return { id, kind: it.kind, title: it.title, seasonNumber: it.seasonNumber, episodeNumber: it.episodeNumber, video: mockVideo(id) }
+    }), 60)
   }
 
   async nextUp(seriesId: string): Promise<MediaItem | null> {

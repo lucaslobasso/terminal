@@ -82,6 +82,26 @@ export interface MediaItem {
   played?: boolean
   unplayedCount?: number
   chapters?: Chapter[]
+  /** Detail-only (movies from item(), episodes from seriesFiles()): the file's video stream. */
+  video?: VideoFile
+}
+
+/** The video stream of a file, for telling whether a device plays it as it is (api/playable.ts). */
+export interface VideoFile {
+  /** e.g. 'mkv', or a list such as 'mov,mp4,m4a'. */
+  container?: string
+  /** Lower-case codec name, e.g. 'hevc', 'h264', 'av1'. */
+  codec: string
+  /** e.g. 'Main 10', 'High'. */
+  profile?: string
+  bitDepth?: number
+  /** h264 level times ten (51 = 5.1); HEVC levels are not compared. */
+  level?: number
+  width?: number
+  /** Dynamic range in the names DeviceCaps.videoRanges uses: 'SDR', 'HDR10', 'DOVI', ... */
+  rangeType?: string
+  /** Whole file, bits/s. */
+  bitrate?: number
 }
 
 /** A profile on the media server (for picking whose watch history counts). */
@@ -190,10 +210,12 @@ export interface DeviceCaps {
   videoRanges: string[]
   maxAudioChannels: number
   /**
-   * Widest h264 picture the device accepts. Also caps the size of a video transcode, which
-   * Jellyfin makes in h264 at the source size unless told otherwise.
+   * Widest h264 picture the device accepts. Also caps the size of the transcode of an h264
+   * source (a 4K HEVC source still transcodes at full size when HEVC is the first HLS codec).
    */
   h264MaxWidth?: number
+  /** Highest stream bitrate (bits/s) the device should get; a file above it is re-encoded. Default 200 Mbps. */
+  maxStreamingBitrate?: number
   /** True when the player can only play the first audio track of a raw file. */
   firstAudioOnly: boolean
 }
@@ -215,6 +237,8 @@ export interface MediaApi {
   item(id: string): Promise<MediaItem>
   seasons(seriesId: string): Promise<MediaItem[]>
   episodes(seriesId: string, seasonId: string, start: number, limit: number): Promise<Page<MediaItem>>
+  /** Every episode of a series with only id, numbers and `video` filled (for the TV-playable flag). */
+  seriesFiles(seriesId: string): Promise<MediaItem[]>
   /** The episode to watch next in a series, or null. */
   nextUp(seriesId: string): Promise<MediaItem | null>
   /** The episode that follows the given one, or null. */

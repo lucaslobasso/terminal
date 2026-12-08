@@ -3,8 +3,10 @@
 
 import type {
   AudioTrack, Chapter, DeviceCaps, ImageRef, Library, MediaItem, Person, PlaybackPlan, PlaybackRequest,
-  Segment, SubtitleTrack,
+  Segment, SubtitleTrack, VideoFile,
 } from './types'
+import { playability } from './playable'
+import { H264_MAX_LEVEL, H264_PROFILES } from './profile'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Dto = any
@@ -110,6 +112,8 @@ export function mapItem(d: Dto): MediaItem {
   if (d.Studios && d.Studios.length) item.studios = d.Studios.map((x: Dto) => x.Name).filter((n: string) => !!n)
   const tagline = first(d.Taglines)
   if (tagline) item.tagline = tagline
+  const video = mapVideoFile(d)
+  if (video) item.video = video
 
   const ud = d.UserData
   if (ud) {
@@ -208,6 +212,44 @@ export function mapAudio(streams: Dto[]): AudioTrack[] {
   return out
 }
 
+/**
+ * The video stream of an item (with MediaStreams or MediaSources in its fields) or of a media
+ * source. Undefined when the server has not probed the file yet.
+ */
+export function mapVideoFile(d: Dto): VideoFile | undefined {
+  if (!d) return undefined
+  const src: Dto = d.MediaSources && d.MediaSources.length ? d.MediaSources[0] : d
+  const streams: Dto[] = src.MediaStreams || d.MediaStreams || []
+  let v: Dto = null
+  for (const s of streams) if (s && s.Type === 'Video') { v = s; break }
+  if (!v || !v.Codec) return undefined
+  const f: VideoFile = { codec: String(v.Codec).toLowerCase() }
+  const container = src.Container || d.Container
+  if (container) f.container = String(container).toLowerCase()
+  if (v.Profile) f.profile = v.Profile
+  if (v.BitDepth != null) f.bitDepth = v.BitDepth
+  if (v.Level != null && v.Level > 0) f.level = v.Level
+  if (v.Width) f.width = v.Width
+  if (v.VideoRangeType) f.rangeType = v.VideoRangeType
+  const bitrate = src.Bitrate || v.BitRate
+  if (bitrate) f.bitrate = bitrate
+  return f
+}
+
+/**
+ * True when the server offers a raw-file play that `caps` says the device cannot show (a range
+ * outside caps.videoRanges, e.g. Dolby Vision without a fallback), so the caller should ask
+ * again with direct play off. Only the range is checked; the rest is left to the server.
+ */
+export function directPlayBlocked(info: Dto, caps: DeviceCaps): boolean {
+  const src = info && info.MediaSources && info.MediaSources[0]
+  if (!src || !(src.SupportsDirectPlay || src.SupportsDirectStream)) return false
+  const file = mapVideoFile(src)
+  if (!file) return false
+  const p = playability(file, caps)
+  return !p.ok && p.issue === 'range'
+}
+
 /** Files rarely set the hearing-impaired flag; the title usually says SDH or CC. */
 const HEARING_LABEL = /\b(SDH|CC)\b|hearing/i
 
@@ -241,38 +283,51 @@ export function mapSegments(items: Dto[]): Segment[] {
   return out
 }
 
-function codecProfile(codec: string, conditions: [string, string, string][]): Dto {
-  return {
-    Type: 'Video',
-    Codec: codec,
-    Conditions: conditions.map((c) => ({ Condition: c[0], Property: c[1], Value: c[2], IsRequired: false })),
-  }
+type Cond = [string, string, string]
+
+function codecProfile(codec: string, conditions: Cond[], applyWhen?: Cond[]): Dto {
+  const conds = (list: Cond[], required: boolean) =>
+    list.map((c) => ({ Condition: c[0], Property: c[1], Value: c[2], IsRequired: required }))
+  const p: Dto = { Type: 'Video', Codec: codec, Conditions: conds(conditions, false) }
+  if (applyWhen) p.ApplyConditions = conds(applyWhen, true)
+  return p
+}
+
+const DEFAULT_MAX_BITRATE = 200000000
+
+function maxBitrate(caps: DeviceCaps): number {
+  return caps.maxStreamingBitrate || DEFAULT_MAX_BITRATE
 }
 
 /** Describes the device to Jellyfin so it only converts what the device cannot play. */
 export function toDeviceProfile(caps: DeviceCaps): Dto {
-  const h264: [string, string, string][] = [
-    ['EqualsAny', 'VideoProfile', 'high|main|baseline|constrained baseline|constrained high'],
-    ['LessThanEqual', 'VideoBitDepth', '8'],
-    ['LessThanEqual', 'VideoLevel', '52'],
-  ]
-  // Jellyfin turns this into MaxWidth on the transcode URL, so it scales the picture down.
-  if (caps.h264MaxWidth) h264.push(['LessThanEqual', 'Width', String(caps.h264MaxWidth)])
   const codecProfiles: Dto[] = [
-    codecProfile('h264', h264),
+    codecProfile('h264', [
+      ['EqualsAny', 'VideoProfile', H264_PROFILES.join('|')],
+      ['LessThanEqual', 'VideoBitDepth', '8'],
+      ['LessThanEqual', 'VideoLevel', String(H264_MAX_LEVEL)],
+    ]),
     codecProfile('hevc', [
       ['EqualsAny', 'VideoProfile', caps.hevc10bit ? 'main|main 10' : 'main'],
       ['LessThanEqual', 'VideoBitDepth', caps.hevc10bit ? '10' : '8'],
       ['EqualsAny', 'VideoRangeType', caps.videoRanges.join('|')],
     ]),
   ]
+  if (caps.h264MaxWidth) {
+    // A Width condition becomes MaxWidth on any transcode whose codec list names the profile's
+    // codec, whatever the source and whatever codec is then encoded (Jellyfin 12.4 has no
+    // per-codec width). Gated on the source being h264 (IsAvc is only set on h264 streams), so a
+    // 4K HEVC or Dolby Vision source still transcodes to 4K HEVC, while a 4K h264 file is not
+    // played as it is and its transcode is scaled to the cap.
+    codecProfiles.push(codecProfile('h264', [['LessThanEqual', 'Width', String(caps.h264MaxWidth)]], [['Equals', 'IsAvc', 'true']]))
+  }
   // Text subtitles are always drawn by the app, so the server never has to burn them in.
   const subtitleProfiles = ['ass', 'ssa', 'srt', 'subrip', 'vtt', 'webvtt', 'mov_text', 'text']
     .map((f) => ({ Format: f, Method: 'External' }))
 
   return {
     Name: 'Terminal',
-    MaxStreamingBitrate: 200000000,
+    MaxStreamingBitrate: maxBitrate(caps),
     MaxStaticBitrate: 200000000,
     MusicStreamingTranscodingBitrate: 384000,
     DirectPlayProfiles: [{
@@ -306,7 +361,7 @@ export function playbackInfoBody(userId: string, caps: DeviceCaps, req: Playback
   const body: Dto = {
     UserId: userId,
     DeviceProfile: toDeviceProfile(caps),
-    MaxStreamingBitrate: 200000000,
+    MaxStreamingBitrate: maxBitrate(caps),
     // -1 means "none": without it Jellyfin burns in the file's default subtitle.
     SubtitleStreamIndex: req.burnSubtitleIndex != null ? req.burnSubtitleIndex : -1,
     EnableDirectPlay: !req.forceRemux,

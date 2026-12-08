@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPlan, mapAudio, mapItem, mapLatest, mapLibraries, mapSegments, mapSubtitles,
   mergeContinueWatching, msToTicks, orderSeasons, playbackInfoBody, ticksToMs, toDeviceProfile,
+  directPlayBlocked, mapVideoFile,
 } from './jellyfin-map'
+import { TIZEN_CAPS } from './profile'
 import type { DeviceCaps, MediaItem } from './types'
 
 const caps: DeviceCaps = {
@@ -274,11 +276,34 @@ describe('toDeviceProfile', () => {
     expect(h264.Conditions).toContainEqual({ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false })
   })
 
-  it('caps the h264 width only when the device sets one', () => {
-    const find = (c: DeviceCaps) => toDeviceProfile(c).CodecProfiles.filter((x: { Codec: string }) => x.Codec === 'h264')[0]
-    expect(find(caps).Conditions).not.toContainEqual(expect.objectContaining({ Property: 'Width' }))
-    expect(find({ ...caps, h264MaxWidth: 1920 }).Conditions)
-      .toContainEqual({ Condition: 'LessThanEqual', Property: 'Width', Value: '1920', IsRequired: false })
+  it('caps the h264 width only when the device sets one, and only for h264 sources', () => {
+    const widths = (c: DeviceCaps) => toDeviceProfile(c).CodecProfiles
+      .filter((x: { Conditions: { Property: string }[] }) => x.Conditions.some((k) => k.Property === 'Width'))
+    expect(widths(caps)).toHaveLength(0)
+    const w = widths({ ...caps, h264MaxWidth: 1920 })
+    expect(w).toHaveLength(1)
+    expect(w[0]).toMatchObject({
+      Codec: 'h264',
+      Conditions: [{ Condition: 'LessThanEqual', Property: 'Width', Value: '1920', IsRequired: false }],
+      // Jellyfin applies a Width to every transcode, so it is gated on an h264 source.
+      ApplyConditions: [{ Condition: 'Equals', Property: 'IsAvc', Value: 'true', IsRequired: true }],
+    })
+  })
+
+  it('asks the TV for HEVC transcodes first, with h264 as the fallback', () => {
+    const p = toDeviceProfile(TIZEN_CAPS)
+    expect(p.TranscodingProfiles[0].VideoCodec).toBe('hevc,h264')
+    const hevc = p.CodecProfiles.filter((x: { Codec: string }) => x.Codec === 'hevc')[0]
+    const ranges = hevc.Conditions.filter((k: { Property: string }) => k.Property === 'VideoRangeType')[0].Value.split('|')
+    expect(ranges).toContain('HDR10')
+    expect(ranges).not.toContain('DOVI')
+  })
+
+  it('caps the streaming bitrate from the caps, 200 Mbps by default', () => {
+    expect(toDeviceProfile(caps).MaxStreamingBitrate).toBe(200000000)
+    expect(playbackInfoBody('u1', caps, {}).MaxStreamingBitrate).toBe(200000000)
+    expect(toDeviceProfile(TIZEN_CAPS).MaxStreamingBitrate).toBe(40000000)
+    expect(playbackInfoBody('u1', TIZEN_CAPS, {}).MaxStreamingBitrate).toBe(40000000)
   })
 
   it('allows 10 bit hevc only when enabled', () => {
@@ -459,5 +484,37 @@ describe('mapItem extras', () => {
     expect(m.people).toBeUndefined()
     expect(m.canDelete).toBeUndefined()
     expect(m.lastPlayedAt).toBeUndefined()
+  })
+})
+
+describe('mapVideoFile', () => {
+  const dvSource = {
+    Container: 'mkv', Bitrate: 25971722, SupportsDirectPlay: true, SupportsDirectStream: true,
+    MediaStreams: [
+      { Type: 'Video', Codec: 'hevc', Profile: 'Main 10', BitDepth: 10, Level: 150, Width: 3840, VideoRange: 'HDR', VideoRangeType: 'DOVI' },
+      { Type: 'Audio', Codec: 'eac3' },
+    ],
+  }
+
+  it('reads the video stream of an item or a media source', () => {
+    const want = { container: 'mkv', codec: 'hevc', profile: 'Main 10', bitDepth: 10, level: 150, width: 3840, rangeType: 'DOVI', bitrate: 25971722 }
+    expect(mapVideoFile(dvSource)).toEqual(want)
+    expect(mapVideoFile({ Id: 'e4', MediaSources: [dvSource] })).toEqual(want)
+    expect(mapItem({ Id: 'm1', Type: 'Movie', Name: 'M', MediaSources: [dvSource] }).video).toEqual(want)
+  })
+
+  it('is undefined for a file the server has not probed', () => {
+    expect(mapVideoFile({ Container: 'mkv', MediaStreams: [] })).toBeUndefined()
+    expect(mapItem({ Id: 's1', Type: 'Series', Name: 'S' }).video).toBeUndefined()
+  })
+
+  it('refuses a direct-play offer for Dolby Vision without a fallback on the TV', () => {
+    expect(directPlayBlocked({ MediaSources: [dvSource] }, TIZEN_CAPS)).toBe(true)
+    expect(directPlayBlocked({ MediaSources: [{ ...dvSource, SupportsDirectPlay: false, SupportsDirectStream: false }] }, TIZEN_CAPS)).toBe(false)
+    const hdr10 = { ...dvSource, MediaStreams: [{ ...dvSource.MediaStreams[0], VideoRangeType: 'HDR10' }] }
+    expect(directPlayBlocked({ MediaSources: [hdr10] }, TIZEN_CAPS)).toBe(false)
+    // Other differences are left to the server's own judgement.
+    const av1 = { ...dvSource, MediaStreams: [{ Type: 'Video', Codec: 'av1', Width: 3840 }] }
+    expect(directPlayBlocked({ MediaSources: [av1] }, TIZEN_CAPS)).toBe(false)
   })
 })

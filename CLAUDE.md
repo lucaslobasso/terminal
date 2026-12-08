@@ -98,6 +98,11 @@ The shared transit sign-in (transit-ui `docs/integration.md` section 12). Off un
 - TV: `SHELL_VERSION` 2 (`app-config.test.ts`). `SHELL_MIN` stays 1; raise it to 2 once every TV has the new `.wgt` (`TRANSIT_DEVICE_KEY=<key> npm run wgt`). An old install has no key and gets 401s until reinstalled.
 - Windows host: `terminal.json` `deviceKey` becomes `X-Transit-Device` on every request to the server origin only (`MainForm.Start`, all resource contexts and source kinds); `install.ps1 -DeviceKey`, else `$env:TRANSIT_DEVICE_KEY`, else `-EnvFile <path>` (no hard-coded paths), merged into the existing json, never printed.
 
+## Playback on the TVs (device profile)
+
+- The caps live in `api/profile.ts`: `TIZEN_CAPS` (static, no AV1; `tizenCaps()` adds AV1 when probed), `browserCaps()`; `toDeviceProfile` / `playbackInfoBody` in `api/jellyfin-map.ts` turn them into the Jellyfin profile. TV: HLS video codecs `hevc,h264` (HEVC first, so a re-encode is 4K HEVC; needs Jellyfin "Allow encoding in HEVC format", else it falls back to h264 at full size), `maxStreamingBitrate` 40 Mbps (WEB-DLs play as they are; transcodes are held to it; files above it are re-encoded), no `DOVI` in `videoRanges` (Dolby Vision without a fallback is re-encoded with tone mapping). Jellyfin 12.4 applies a `Width` condition to any transcode whatever the codec, so `h264MaxWidth` is a separate h264 codec profile gated by `ApplyConditions` `IsAvc` = true (h264 sources only). Checked live with `POST /Items/{id}/PlaybackInfo`.
+- `api/playable.ts` `playability(file, caps)` mirrors the profile on a neutral `VideoFile` (`MediaItem.video`, `mapVideoFile`); `tvPlayability` judges against `TIZEN_CAPS` whatever the current device. Detail pages show "Encode unsupported" (`ui/tv-flag.ts`): a chip with the reason on movies, a line with the count on series (`MediaApi.seriesFiles`), a marker on episode cards. `JellyfinAdapter.playback` asks again with direct play off when Jellyfin offers a raw file whose range the caps exclude (`directPlayBlocked`).
+
 ## Server notes
 
 - Native AOT: JSON is source-generated (`TerminalJson`). No reflection, no runtime-generated serializers. Add new request and response types to the JSON context.
