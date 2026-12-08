@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Terminal is a lightweight, self-hosted alternative to Plex for series, anime and movies. A TypeScript + Preact client (web and Samsung Tizen 5.0+ TV) talks to Jellyfin through its own `MediaApi`, plus a small .NET companion server that stores skip marks and audio/subtitle preferences. Status: v0.1.0, never run on a real TV; the Docker image builds and runs on amd64 (arm64 untested). See README.md for the user view.
+Terminal is a lightweight, self-hosted alternative to Plex for series, anime and movies. A TypeScript + Preact client (web and Samsung Tizen 5.0+ TV) talks to Jellyfin through its own `MediaApi`, plus a small .NET companion server that stores skip marks and audio/subtitle preferences. Status: v0.1.0, run on real Tizen TVs through Apps2Samsung (less tested than the web); the Docker image builds and runs on amd64 (arm64 untested). See README.md for the user view.
 
 ## Layout
 
@@ -8,6 +8,7 @@ Terminal is a lightweight, self-hosted alternative to Plex for series, anime and
 - `server/Terminal.Server/`: companion, .NET 11 Native AOT minimal API + SQLite. `server/Terminal.Server.Tests/` holds its tests.
 - `windows/Terminal.Windows/`: Windows app, a thin WebView2 client of the Docker server (never a server). `MainForm.cs` (retry page, fullscreen messages, media keys, tray), `WindowChrome.cs` (frameless window, below), `Settings.cs` (`%LOCALAPPDATA%\Terminal\terminal.json`: `server`, `devtools`). `windows/install.ps1`, `windows/publish.ps1`. The client detects it with `isWindowsApp` (`platform.ts`, `chrome.webview`); fullscreen goes through `src/fullscreen.ts`, media keys through `setMediaSession`. Icons come from transit-ui (vendored, never edit).
 - `docker/`: `Dockerfile`, `compose.yaml`, `.env.example`.
+- `docs/screenshots/`: README pictures (WebP). `capture.mjs` (playwright-core, read-only: answers every write with 204) takes them from a running server; `to-webp.py` converts. Censor user names with `SCRUB`.
 
 ## Frameless window (Windows app)
 
