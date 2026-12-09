@@ -10,6 +10,7 @@ import { ENCODE_UNSUPPORTED, tvSummary } from '../tv-flag'
 import { lookupKey, tmdbRefOf } from '../../api/title-lookup'
 import { youtubeIdFromUrl } from '../../api/youtube'
 import { rlog } from '../transit/src/shell/remote-log'
+import { usePullRefresh } from '../transit/src/use-pull-refresh'
 import { ScreenFrame, useApp, useKeys } from '../app'
 import type { ActionsRequest } from '../app'
 import { isInProgress, recapSeason } from '../actions'
@@ -104,6 +105,7 @@ export function Detail(props: { active: boolean; id: string }) {
   const [busy, setBusy] = useState('')
   const [similar, setSimilar] = useState<MediaItem[]>([])
   const bgRef = useRef<HTMLDivElement>(null)
+  const page = useRef<HTMLDivElement>(null)
   const [dim, setDim] = useState(false)
   const [tc, setTc] = useState<TranscodeInfo | null>(null)
   const [info, setInfo] = useState<TitleInfo | null>(null)
@@ -121,11 +123,12 @@ export function Detail(props: { active: boolean; id: string }) {
   const data = st.data
   const itemId = data ? data.item.id : ''
 
-  const reload = () => {
-    st.reload()
+  const reload = (): Promise<void> => {
     setRefresh((n) => n + 1)
+    return st.reload()
   }
   useReactivated(props.active, reload)
+  usePullRefresh(page, reload, { enabled: props.active })
 
   useEffect(() => {
     if (data && props.active) ensureFocus()
@@ -478,13 +481,14 @@ export function Detail(props: { active: boolean; id: string }) {
           onMenu={(ep) => openActions({ item: ep, inContinue: isInProgress(ep), onDone: reload })}
           resetKey={item.id + '|' + seasonId}
           refresh={refresh}
+          onPullRefresh={reload}
           active={props.active}
           header={header}
           footer={rows}
           emptyText={seasonId ? 'No episodes in this season.' : 'This series has no episodes yet.'}
         />
       ) : (
-        <div class="page" data-vscroll="">
+        <div class="page" data-vscroll="" ref={page}>
           {header}
           {rows}
         </div>
