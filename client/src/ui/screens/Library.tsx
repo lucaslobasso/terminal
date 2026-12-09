@@ -144,6 +144,7 @@ export function LibraryScreen(props: { active: boolean; id: string; title: strin
         onMenu={(item) => openActions({ item, onDone: reload })}
         resetKey={props.id + '|' + sort}
         refresh={refresh}
+        onPullRefresh={() => { rated.current = null }}
         active={props.active}
         header={header}
         emptyText="This library is empty."

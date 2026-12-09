@@ -160,6 +160,7 @@ export function Watchlist(props: { active: boolean }) {
         onMenu={menu}
         resetKey={sort + '|' + reload + '|' + hideOwned}
         refresh={tick * 100000 + dismissed.list.length}
+        onPullRefresh={() => { cache.current = null; return allItems().catch(() => undefined) }}
         active={props.active}
         header={header}
         emptyText={emptyText(configured, admin)}

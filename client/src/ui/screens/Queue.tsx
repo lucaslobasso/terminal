@@ -120,6 +120,7 @@ export function Queue(props: { active: boolean }) {
         onMenu={menu}
         resetKey={'queue|' + reload + '|' + filter}
         refresh={tick}
+        onPullRefresh={() => refresh()}
         active={props.active}
         header={header}
         autoFocus

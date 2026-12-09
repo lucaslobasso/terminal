@@ -9,6 +9,7 @@ import { CardTags } from './card-tags'
 import { focusEl, focusKey, focused, move } from './focus'
 import { useTitleTags } from './title-lookup'
 import { Icon } from './transit/src/Icon'
+import { usePullRefresh } from './transit/src/use-pull-refresh'
 import type { IconName } from './transit/src/Icon'
 
 // ---- data -----------------------------------------------------------------------------
@@ -18,7 +19,7 @@ export interface AsyncState<T> {
   error: Error | undefined
   loading: boolean
   /** Runs the request again, keeping the current data on screen meanwhile. */
-  reload(): void
+  reload(): Promise<void>
 }
 
 function toError(e: unknown): Error {
@@ -32,17 +33,18 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): AsyncState<T
   fnRef.current = fn
   const gen = useRef(0)
 
-  const run = (clear: boolean) => {
+  // Settles (never rejects) once this run's answer or error has been stored.
+  const run = (clear: boolean): Promise<void> => {
     const g = ++gen.current
     setState((s) => ({ data: clear ? undefined : s.data, loading: true }))
-    fnRef.current().then(
+    return fnRef.current().then(
       (data) => { if (g === gen.current) setState({ data, loading: false }) },
       (e) => { if (g === gen.current) setState((s) => ({ data: s.data, error: toError(e), loading: false })) },
     )
   }
 
   useEffect(() => {
-    run(true)
+    void run(true)
   }, deps)
   useEffect(() => () => { gen.current++ }, [])
 
@@ -465,6 +467,10 @@ export function VirtualGrid<T = MediaItem>(props: {
   hideEmpty?: boolean
   /** Move focus to the first cell when the first page arrives. */
   autoFocus?: boolean
+  /** Pull-to-refresh (touch): runs first (drop caches, refetch what the screen owns); the visible pages then reload in place. */
+  onPullRefresh?: () => Promise<unknown> | unknown
+  /** False while an overlay covers the page; the screen's `active` always counts. */
+  pullEnabled?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const spacer = useRef<HTMLDivElement>(null)
@@ -484,14 +490,16 @@ export function VirtualGrid<T = MediaItem>(props: {
   const [range, setRange] = useState({ first: 0, last: -1 })
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  const rangeRef = useRef(range)
+  rangeRef.current = range
   const totalRef = useRef(total)
   totalRef.current = total
 
-  const loadPage = (p: number) => {
-    if (pages.current[p]) return
+  const loadPage = (p: number): Promise<void> => {
+    if (pages.current[p]) return Promise.resolve()
     pages.current[p] = true
     const g = gen.current
-    fetchRef.current(p * PAGE, PAGE).then(
+    return fetchRef.current(p * PAGE, PAGE).then(
       (page) => {
         if (g !== gen.current) return
         const arr = items.current
@@ -510,6 +518,24 @@ export function VirtualGrid<T = MediaItem>(props: {
       },
     )
   }
+
+  // Touch pull-to-refresh: the screen refreshes what it owns, then the pages in view are fetched
+  // again in place (the old cells stay on screen until the answers arrive).
+  const pullRef = useRef(props.onPullRefresh)
+  pullRef.current = props.onPullRefresh
+  usePullRefresh(scroller, async () => {
+    if (pullRef.current) await pullRef.current()
+    const t = totalRef.current
+    const l = layoutRef.current
+    pages.current = {}
+    setError(null)
+    if (!t) return loadPage(0)
+    const from = rangeRef.current.first * l.cols
+    const to = Math.min(t, (rangeRef.current.last + 1) * l.cols) - 1
+    const jobs: Promise<void>[] = []
+    for (let p = Math.floor(Math.max(0, from) / PAGE); p <= Math.floor(Math.max(0, to) / PAGE); p++) jobs.push(loadPage(p))
+    return Promise.all(jobs)
+  }, { enabled: props.active && props.pullEnabled !== false })
 
   const measure = () => {
     const el = spacer.current

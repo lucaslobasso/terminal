@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { MediaItem } from '../../api/types'
+import { usePullRefresh } from '../transit/src/use-pull-refresh'
 import { ScreenFrame, useApp } from '../app'
 import type { ActionsRequest } from '../app'
 import {
@@ -169,6 +170,8 @@ export function Home(props: { active: boolean }) {
   const home = useAsync(() => extras.hidden().catch(() => []).then((h) => api.home(h)), [])
   const data = home.data
   const focusedOnce = useRef(false)
+  const page = useRef<HTMLDivElement>(null)
+  usePullRefresh(page, home.reload, { enabled: props.active })
 
   // Progress changes after playback, so refresh on the way back (keeping what is shown).
   useReactivated(props.active, home.reload)
@@ -233,7 +236,7 @@ export function Home(props: { active: boolean }) {
 
   return (
     <ScreenFrame active={props.active} class="ui home" bleed>
-      <div class="page" data-vscroll="">
+      <div class="page" data-vscroll="" ref={page}>
         {content}
       </div>
     </ScreenFrame>

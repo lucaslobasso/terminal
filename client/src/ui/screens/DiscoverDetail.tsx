@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { DiscoverDetail, DiscoverItem, DiscoverState, Progress, SeasonChoice, SeriesMonitor } from '../../api/companion'
+import { usePullRefresh } from '../transit/src/use-pull-refresh'
 import { ScreenFrame, useApp } from '../app'
 import { Button, Row, errorText, initial, runtime } from '../components'
 import { shown, useAdd } from '../discover'
@@ -64,6 +65,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
   const [armed, setArmed] = useState(false)
   const armTimer = useRef(0)
   const bgRef = useRef<HTMLDivElement>(null)
+  const page = useRef<HTMLDivElement>(null)
   const [dim, setDim] = useState(false)
   const [picker, setPicker] = useState(false)
   const [monitor, setMonitor] = useState<SeriesMonitor>('all')
@@ -92,6 +94,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
     return () => { live = false }
   }, [])
   useEffect(() => () => window.clearTimeout(armTimer.current), [])
+  usePullRefresh(page, load, { enabled: props.active && !picker })
 
   useEffect(() => {
     if (props.active) ensureFocus()
@@ -260,7 +263,7 @@ export function DiscoverDetail(props: { active: boolean; item: DiscoverItem; pic
     <ScreenFrame active={props.active} class="ui detail" bleed>
       {picker ? <SeasonSheet item={base} seasons={detail ? detail.seasons : []} initial={monitor} onChoose={addWith} onClose={() => setPicker(false)} /> : null}
       {backdrop}
-      <div class="page" data-vscroll="">
+      <div class="page" data-vscroll="" ref={page}>
         <div class="detail-head">
           {backButton}
           <div class="detail-info" data-keep="">

@@ -91,6 +91,32 @@ export function Search(props: { active: boolean }) {
     )
   }, [canTrend, filter])
 
+  // Pull to refresh: forget the cached answer and ask again for the query and the trending lists.
+  const pull = (): Promise<unknown> => {
+    cache.current = null
+    const id = ++queryId.current
+    const jobs: Promise<unknown>[] = []
+    if (query) {
+      jobs.push(allResults(query).then((items) => { if (id === queryId.current) setLibrary(items) }, () => undefined))
+      if (canRequest) {
+        jobs.push(extras.discoverSearch(query).then(
+          (items) => { if (id === queryId.current) setFound(items) },
+          (e) => { console.warn('discover search failed', e) },
+        ))
+      }
+    }
+    if (canTrend) {
+      const kinds: ('movie' | 'series' | 'anime')[] = animeLoaded.current ? ['movie', 'series', 'anime'] : ['movie', 'series']
+      for (const k of kinds) {
+        jobs.push(extras.trending(k).then(
+          (items) => setTrending((t) => ({ movies: k === 'movie' ? items : t.movies, shows: k === 'series' ? items : t.shows, anime: k === 'anime' ? items : t.anime })),
+          (e) => { console.warn('trending failed', e) },
+        ))
+      }
+    }
+    return Promise.all(jobs)
+  }
+
   const normalized = (t: string) => (t.trim().length >= MIN_CHARS ? t.trim() : '')
 
   useEffect(() => {
@@ -156,6 +182,7 @@ export function Search(props: { active: boolean }) {
         // trending lists and late "Add to library" answers start it over. Dismissals only refresh.
         resetKey={query + '|' + filter + '|' + found.length + '|' + library.length + '|' + trendingCount}
         refresh={dismissed.list.length}
+        onPullRefresh={pull}
         active={props.active}
         header={header}
         hideEmpty={!query && canTrend}
