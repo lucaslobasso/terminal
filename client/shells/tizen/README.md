@@ -31,6 +31,16 @@ When to bump: `SHELL_VERSION` in `boot.js` when `boot.js`, `index.html` or `conf
 
 Names and compatibility: the loader keeps Terminal's IndexedDB `terminal-ui` and state key `terminal.shell` (from `app-config.json`). Installs from before transit-ui 0.2.0 run the old Terminal-only `boot.js`, which exposes only `window.__terminalShell`; the UI also looks for that global, so those TVs take UI updates without a reinstall (`SHELL_VERSION` stays 1: the loader API did not change).
 
+## Smart Hub Preview (shell 3, transit-ui 0.6.0)
+
+Tiles on the TV home bar while the Terminal icon has focus (transit-ui `docs/integration.md` section 14). Build with the endpoint so `config.xml` gets the preview metadata and the `eden_resume` app control:
+
+```
+TRANSIT_PREVIEW_URL=http://<pc-ip>:7335/tv/preview.json TRANSIT_DEVICE_KEY=<key> npm run wgt
+```
+
+`?k=<key>` is appended to the endpoint (the TV's preview fetcher cannot send `X-Transit-Device`); without `TRANSIT_PREVIEW_URL` `config.xml` stays as it is. The block lives only in the packaged app, never in the `/tv/` bundle, so it takes a reinstall. The server side is `server/Terminal.Server/Preview.cs` (`/tv/preview.json`, images under `/tv/preview/img/`). A tile click reaches the UI through `onDeepLink` (`src/ui/deep-link.ts`, registered in `Main` in `app.tsx`, so a launching click waits until the app is connected): `{"a":"play","id"}` opens the player, `{"a":"open","id"}` the detail page, with Home underneath. On shell 2 installs the helpers do nothing; `SHELL_MIN` stays 1. Unverified on a real TV.
+
 Tests: the loader, update logic and remote log are tested in transit-ui (`test/boot.test.mjs`, `test/shell.test.mjs`, `test/remote-log.test.mjs`, `test/assemble-shell.test.mjs`); `src/app-config.test.ts` pins the names installed TVs use.
 
 ## One-time setup (Tizen Studio)

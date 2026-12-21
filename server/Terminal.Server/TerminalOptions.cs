@@ -27,6 +27,11 @@ public sealed record TerminalOptions(int Port, string JellyfinUrl, string Jellyf
     public string? TmdbApiKey { get; init; }
     public bool CanRequest => Radarr is not null || Sonarr is not null;
     public bool CanTrending => CanRequest && TmdbApiKey is not null;
+    /// <summary>
+    /// Jellyfin user (name or id) whose tiles the Samsung Smart Hub preview shows (Preview.cs). Optional: without it the
+    /// first PIN user with a Jellyfin user, the auto-remove owner, or the only Jellyfin user.
+    /// </summary>
+    public string? PreviewUser { get; init; }
 
     public static TerminalOptions From(IConfiguration c)
     {
@@ -67,6 +72,7 @@ public sealed record TerminalOptions(int Port, string JellyfinUrl, string Jellyf
             TmdbApiKey = Opt(c, "TMDB_API_KEY"),
             UnmanicUrl = Url(c, "UNMANIC_URL"),
             TranscodeTargetCodec = Opt(c, "TRANSCODE_TARGET_CODEC") ?? "hevc",
+            PreviewUser = Opt(c, "TERMINAL_PREVIEW_USER"),
         };
     }
 

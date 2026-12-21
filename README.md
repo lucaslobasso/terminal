@@ -134,7 +134,7 @@ Keep the secrets in a `.env` file next to it, never in the compose file you shar
 
 Terminal is not in the Samsung store. You install it once from a PC; after that it updates itself from your Terminal server.
 
-1. Download `Terminal.wgt` from the [latest release](https://github.com/lucaslobasso/terminal/releases/latest), or build it: `cd client && npm ci && npm run wgt` (writes `client/dist-tizen/Terminal.wgt`). If your server uses the [PIN gate](#pin-gate-optional), build it yourself with the same key: `TRANSIT_DEVICE_KEY=<key> npm run wgt`; the release file has no key.
+1. Download `Terminal.wgt` from the [latest release](https://github.com/lucaslobasso/terminal/releases/latest), or build it: `cd client && npm ci && npm run wgt` (writes `client/dist-tizen/Terminal.wgt`). If your server uses the [PIN gate](#pin-gate-optional), build it yourself with the same key: `TRANSIT_DEVICE_KEY=<key> npm run wgt`; the release file has no key. For the [Smart Hub Preview](#smart-hub-preview-tv-home-bar) tiles add the preview URL: `TRANSIT_PREVIEW_URL=http://<server-ip>:7335/tv/preview.json TRANSIT_DEVICE_KEY=<key> npm run wgt`.
 2. Put the TV in Developer Mode: open **Apps**, type `12345` on the remote, turn **Developer mode** on, enter the IP address of the PC that runs Apps2Samsung, and restart the TV.
 3. In Apps2Samsung pick the TV, choose a custom `.wgt`, select `Terminal.wgt`, keep the default certificate and install.
 4. Open Terminal on the TV, enter your server's address (for example `192.168.1.20:7335`) and sign in (Quick Connect works well with a remote).
@@ -190,6 +190,7 @@ The server reads environment variables (with Docker: `docker/.env`, which the co
 | `TRANSCODE_TARGET_CODEC` | `hevc` | The video codec Unmanic produces (Jellyfin's name for it); a file in it counts as transcoded. |
 | `TRANSIT_SECRET` | empty (gate off) | Any long random string. Turns on the [PIN gate](#pin-gate-optional). Use the same value in every transit app. |
 | `TRANSIT_DEVICE_KEY` | empty | The key the TV and Windows apps send to skip the PIN. |
+| `TERMINAL_PREVIEW_USER` | empty | The Jellyfin user (name or id) whose tiles the TV home bar shows ([Smart Hub Preview](#smart-hub-preview-tv-home-bar)). Empty: the first PIN user with a Jellyfin user, else the auto-remove owner, else the only Jellyfin user. |
 | `TRANSIT_USERS` | `/transit/users.json` | The shared PIN users file. The compose file mounts `docker/transit/` at `/transit`. |
 | `TERMINAL_PORT` | `7335` | Port the server listens on. |
 | `TERMINAL_DATA` | `/data` in Docker, else `./data` | Folder for the SQLite database (`terminal.db`). |
@@ -209,6 +210,14 @@ printf '1234\n' | docker exec -i terminal /app/terminal-server --transit-set-pin
 ```
 
 Manage users later in **Settings > Users**, or with `--transit-list-users` and `--transit-delete-user <name>`. The TV and Windows apps skip the PIN with `TRANSIT_DEVICE_KEY` (see their install steps); a device without the key gets 401 errors.
+
+### Smart Hub Preview (TV home bar)
+
+Like Netflix, Terminal can show tiles on the Samsung home bar while its icon has focus: **Continue watching** (what you are partway through, plus the next episode of each series you are watching, newest first; a fresh next episode reads "New episode") and **Recently added** (new movies and series you have not watched). A tile plays the item or opens its page. The TV fetches `GET /tv/preview.json` from the server about every 10 minutes; the pictures come from `/tv/preview/img/` (the server fetches them from Jellyfin, so the TV needs no Jellyfin sign-in).
+
+- The server needs `JELLYFIN_API_KEY`; without it, or when Jellyfin is unreachable, the preview is empty and the TV shows its default. It shows one person's list (`TERMINAL_PREVIEW_USER`, see above), and leaves out what that person hid from Continue watching.
+- Build the `.wgt` with `TRANSIT_PREVIEW_URL=http://<server-ip>:7335/tv/preview.json` (and `TRANSIT_DEVICE_KEY` when the PIN gate is on: it goes into the URL as `?k=`, as the TV cannot send headers there) and install it again. Older installs keep working without tiles.
+- Samsung documents the preview for 2016-2021 TVs; whether a sideloaded app shows it has not been checked on a real TV yet.
 
 ## Settings
 

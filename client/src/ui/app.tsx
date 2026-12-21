@@ -43,7 +43,8 @@ import { ConfirmDialog } from './confirm'
 import type { ConfirmRequest } from './confirm'
 import { ActionSheet } from './sheet'
 import { UpdateHost } from './update'
-import { markReady } from './transit/src/shell/shell'
+import { markReady, onDeepLink } from './transit/src/shell/shell'
+import { deepLinkRoute, deepLinkStack } from './deep-link'
 import { WindowControls } from './transit/src/WindowControls'
 import * as fullscreen from '../fullscreen'
 import { startMediaToken } from '../auth'
@@ -409,6 +410,9 @@ function useLibraries(api: MediaApi): [Library[], (l: Library[]) => void, boolea
   return [libraries, setLibraries, online]
 }
 
+/** Nav plus what only Main uses: the browser-history pop and the Smart Hub tile jump. */
+type InternalNav = Nav & { pop(): void; link(route: Route): void }
+
 function Main(props: { conn: Connection; onSignOut: () => void }) {
   const { conn } = props
   const api: MediaApi = useMemo(() => {
@@ -454,7 +458,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
       skipPops.current++
       history.go(-count)
     }
-    const n: Nav & { pop(): void } = {
+    const n: InternalNav = {
       pop,
       push(route) {
         apply(stackRef.current.concat([entry(route)]))
@@ -494,9 +498,28 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         else if (item.kind === 'season' && item.seriesId) n.push({ name: 'detail', id: item.seriesId })
         else n.push({ name: 'detail', id: item.id })
       },
+      link(route) {
+        const s = stackRef.current
+        const next = deepLinkStack(s.map((e) => e.route), route)
+        if (!next) return
+        apply(next.map(entry))
+        // Keep the browser history one entry per screen above the root (deep links come from the
+        // TV shell, which has no history; this only matters if a browser ever sends one).
+        if (!useHistory) return
+        if (s.length === 1) history.pushState({ terminal: true }, '')
+        else unwind(s.length - 2)
+      },
     }
     return n
   }, [])
+
+  // Smart Hub Preview tile clicks (deep-link.ts). Main only exists once connected and signed in, so
+  // the click that launched the app stays pending in the TV shell until then; later clicks arrive
+  // while the app runs. A no-op on the web and on shells older than SHELL_VERSION 3.
+  useEffect(() => onDeepLink((data) => {
+    const route = deepLinkRoute(data)
+    if (route) (nav as InternalNav).link(route)
+  }), [])
 
   useEffect(() => {
     if (!useHistory) return
@@ -505,7 +528,7 @@ function Main(props: { conn: Connection; onSignOut: () => void }) {
         skipPops.current--
         return
       }
-      (nav as Nav & { pop(): void }).pop()
+      (nav as InternalNav).pop()
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
