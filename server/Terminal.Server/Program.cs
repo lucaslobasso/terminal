@@ -44,6 +44,8 @@ builder.Services.AddHostedService<LetterboxdSyncService>();
 // Letterboxd averages by TMDB id for every card (LetterboxdRatings.cs): cache + background queue.
 builder.Services.AddSingleton<LetterboxdRatings>();
 builder.Services.AddHostedService<LetterboxdRatingsService>();
+// Samsung Smart Hub Preview tiles (Preview.cs).
+builder.Services.AddSingleton<PreviewService>();
 
 var app = builder.Build();
 var webFound = Directory.Exists(opts.WebDir);
@@ -90,6 +92,8 @@ if (webFound)
 }
 
 app.MapTransitAuth();
+// GET /tv/preview.json + /tv/preview/img/{id}.jpg: the TV home bar tiles (gated like /api; the .wgt sends ?k=).
+app.MapPreview();
 
 var api = app.MapGroup("/api");
 api.MapGet("/config", () => new ConfigResponse(true, true, TerminalOptions.Version, opts.JellyfinUrl));

@@ -114,6 +114,35 @@ public sealed class JellyfinApi(UpstreamHttp http, TerminalOptions opts)
         return await Http.ReadAsync(res, UpstreamJson.Default.ListJfTask, Service, ct);
     }
 
+    /// <summary>GET a path answering {"Items": [...]} (/Items, /UserItems/Resume, /Shows/NextUp).</summary>
+    public async Task<List<JfItem>> GetListAsync(string pathAndQuery, string token, CancellationToken ct)
+    {
+        using var req = Request(HttpMethod.Get, pathAndQuery, token);
+        using var res = await Http.SendAsync(http.Api, req, Service, ct);
+        Http.EnsureOk(res, Service);
+        return (await Http.ReadAsync(res, UpstreamJson.Default.JfItemsResult, Service, ct)).Items;
+    }
+
+    /// <summary>GET a path answering a bare array of items (/Items/Latest).</summary>
+    public async Task<List<JfItem>> GetArrayAsync(string pathAndQuery, string token, CancellationToken ct)
+    {
+        using var req = Request(HttpMethod.Get, pathAndQuery, token);
+        using var res = await Http.SendAsync(http.Api, req, Service, ct);
+        Http.EnsureOk(res, Service);
+        return await Http.ReadAsync(res, UpstreamJson.Default.ListJfItem, Service, ct);
+    }
+
+    /// <summary>An image's bytes (path "/Items/{id}/Images/{type}?..."), or null when Jellyfin has none (4xx).</summary>
+    public async Task<byte[]?> GetImageAsync(string pathAndQuery, string token, CancellationToken ct)
+    {
+        using var req = Request(HttpMethod.Get, pathAndQuery, token);
+        using var res = await Http.SendAsync(http.Api, req, Service, ct);
+        if ((int)res.StatusCode is >= 400 and < 500) return null;
+        Http.EnsureOk(res, Service);
+        if (res.Content.Headers.ContentLength is > 4 * 1024 * 1024) return null;
+        return await res.Content.ReadAsByteArrayAsync(ct);
+    }
+
     /// <summary>The user's Continue Watching (partly played) movies and episodes.</summary>
     public async Task<List<JfItem>> GetResumeAsync(string userId, string token, CancellationToken ct)
     {
